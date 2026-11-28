@@ -28,8 +28,9 @@ import { formatElapsed, isLiveRun, panelDissent } from './story-contract';
 // R4 — the phrase mark comes from the rail's OWN vocabulary list, so "Phrase 2 — Plotlines" is one string in the
 // desk. The projection ships a phrase KEY (`api.ts:RunPhraseKey`), never a label: a rail that renumbers cannot
 // leave the crew panel printing the old number.
-import { ALL_STORY_PHRASES, phraseLabel } from './story-nav';
-import type { ProjectedRun, RunPhraseKey } from '../api';
+import { phraseLabel, phraseSpecFor } from './story-nav';
+// T4 — the catalog rows travel as wire data so a custom phrase's mark shows its title; see `phraseMark`.
+import type { PhraseCatalogEntry, ProjectedRun, RunPhraseKey } from '../api';
 import type { RoleKind, Template } from '../../types';
 
 /** U-8a: the crew that WRITES must never be confused with the crew that judges. */
@@ -43,15 +44,42 @@ function roleClass(role: RoleKind): string {
  *
  * THE HONEST HALF IS THE POINT. `'unknown'` and an absent key both print "phrase not named", and neither falls
  * back to Phrase ①. A shared-family pass (`wi_review_groups_*`, `wi_summary_score_*`, `wi_group_check_*`) is
- * keyed on a group VECTOR hash that both phrases mint, so the desk genuinely cannot say which one it served
- * from the key alone — and quietly showing Phrase ① there is the exact default R4 removes. The tooltip names
- * the witness that WOULD have answered (the group set the thread holds, or the phrase the claim key is keyed
- * on), because "we cannot tell" is only useful if the Author can tell why.
+ * keyed on a group VECTOR hash that ALL THREE phrases mint — Phrase ①'s deep review, Phrase ②'s group review
+ * seats, and Phrase ③'s prose review seats, which arm the same family off their own vector
+ * (`server/loop/work.ts:2088-2093`, and the vector is each phrase's own group-id map,
+ * `server/phrase/revisions.ts:109-116`) — so the desk genuinely cannot say which phrase one served from the key
+ * alone, and quietly showing Phrase ① there is the exact default R4 removes (T13/F8: the copy said "both
+ * phrases" while the rail still had two, and the third phrase joined the family without anyone noticing). The
+ * tooltip names the witness that WOULD have answered (the group set the thread holds, or the phrase the claim
+ * key is keyed on), because "we cannot tell" is only useful if the Author can tell why.
  */
-function phraseMark(key: RunPhraseKey | undefined): { text: string; title: string; tone: RunPhraseKey } {
-    const phrase = key === undefined || key === 'unknown' ? undefined : ALL_STORY_PHRASES.find((row) => row.key === key);
+// T4 — R4/V-3's rule, widened for custom phrases: the words come from `story-nav.phraseSpecFor`, which is the
+// presets' list AND the workspace catalog. A preset prints its numbered rail label exactly as before; a custom
+// key prints its catalog title, and a key whose catalog has not landed prints the KEY — the word the wire sent
+// and the route addresses — rather than the old collapse to "phrase not named", which stays reserved for
+// `'unknown'` and for no key at all (those two are the R4 cases: no attribution exists to print).
+function phraseMark(
+    key: RunPhraseKey | undefined,
+    phrases?: PhraseCatalogEntry[] | null
+): { text: string; title: string; tone: RunPhraseKey } {
+    // THE R4 PAIR FIRST, and it is checked BEFORE any key resolution: `'unknown'` and an absent key are the
+    // two frames in which NO attribution exists to print, so neither may fall through to the bare-key word
+    // below (the first T4 draft let `'unknown'` print as the literal word "unknown" — a name the server
+    // never claimed for any phrase, which is exactly the class of lie R4 retired).
+    if (key === undefined || key === 'unknown') {
+        return {
+            text: 'phrase not named',
+            title:
+                key === 'unknown'
+                    ? 'this pass claims a group-set hash all three phrases mint, and it holds no group rows, so no phrase can be named from it — the desk says so rather than defaulting to Phrase 1 (R4)'
+                    : 'this row came from a route that attributes no phrase; only the crew listing does, and the desk will not invent one (R4)',
+            tone: 'unknown'
+        };
+    }
 
-    if (phrase !== undefined && key !== undefined) {
+    const phrase = phraseSpecFor(key, phrases);
+
+    if (phrase !== undefined) {
         return {
             text: phraseLabel(phrase),
             title: `which phrase this thread belongs to, read off the group rows it holds or the phrase its claim key is keyed on (R4, V-3)`,
@@ -59,13 +87,13 @@ function phraseMark(key: RunPhraseKey | undefined): { text: string; title: strin
         };
     }
 
+    // T4 — a key the desk cannot resolve: name it, do not shrink to the R4 sentence. A real key is a real
+    // attribution; only its TITLE is missing, and the key itself is the word the wire sent (and the word
+    // every phrase route addresses), so printing it beats guessing a preset and beats "phrase not named".
     return {
-        text: 'phrase not named',
-        title:
-            key === 'unknown'
-                ? 'this pass claims a group-set hash both phrases mint, and it holds no group rows, so neither phrase can be named from it — the desk says so rather than defaulting to Phrase 1 (R4)'
-                : 'this row came from a route that attributes no phrase; only the crew listing does, and the desk will not invent one (R4)',
-        tone: 'unknown'
+        text: key,
+        title: `this thread is attributed to the phrase keyed “${key}”; the catalog row that titles it has not been read, so the desk prints the key rather than guessing a preset (T4)`,
+        tone: key
     };
 }
 
@@ -86,9 +114,15 @@ export interface CrewPanelProps {
     /** Injected so elapsed time is deterministic instead of reading the wall clock (a test must know the answer). */
     now: string;
     onKillRun?: (runId: string) => void;
+    /**
+     * T4 (AC2) — the WORKSPACE phrase catalog, for one word: a thread dispatched against a custom phrase
+     * prints that row's TITLE rather than the bare key. Absent is not a failure — the mark then prints the
+     * key, which is the attribution the server actually sent.
+     */
+    phrases?: PhraseCatalogEntry[] | null;
 }
 
-export function CrewPanel({ runs, templates, now, onKillRun }: CrewPanelProps) {
+export function CrewPanel({ runs, templates, now, onKillRun, phrases }: CrewPanelProps) {
     const live = runs.filter(isLiveRun);
     const closed = runs.filter((run) => !isLiveRun(run));
 
@@ -131,7 +165,7 @@ export function CrewPanel({ runs, templates, now, onKillRun }: CrewPanelProps) {
                         nothing about which phrase the crew was actually on. Derived server-side, never guessed
                         here. */}
                     {(() => {
-                        const mark = phraseMark(run.phrase_key);
+                        const mark = phraseMark(run.phrase_key, phrases);
 
                         return (
                             <span className={`sv-run-phrase sv-run-phrase-${mark.tone}`} title={mark.title}>

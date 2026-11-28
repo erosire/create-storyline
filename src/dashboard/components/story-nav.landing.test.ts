@@ -19,7 +19,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_STORY_SELECTION, phraseLandingSelection } from './story-nav';
-import type { StoryViewData } from './story-contract';
+import type { PhaseLockReceipt, StoryViewData } from './story-contract';
 
 /** The smallest frame the rule reads: the projection's two phrase-started flags, or none at all. */
 const frame = (
@@ -77,5 +77,79 @@ describe('the desk lands on the phrase the Author just opened (R4)', () => {
         expect(phraseLandingSelection(frame({ summary: true, plotlines: false }), 'plotlines')).not.toBe(
             DEFAULT_STORY_SELECTION
         );
+    });
+});
+
+// T4 (W4) — THE ACCEPT'S RECEIPT IS THE SECOND PROOF, and on the frame the accept lands on it is the ONLY one.
+//
+// The symptom this closes: `POST /stories/:id/lock` starts Phrase ② in its own commit and answers the Story row
+// whose `phrase_started` map is read BEFORE that commit is visible to the next projection, so a desk that trusts the
+// projection alone stands on Phrase ① after a successful Accept — the click that opened the phrase is the one click
+// that appeared to do nothing. The receipt is the verb's own answer about the same act, so it is evidence the desk
+// is allowed to use, and it is used ONLY as an addition: `false` there never overrides a projection that says the
+// row exists.
+describe('the desk lands on the phrase the accept reported, not only the one the projection re-read (T4)', () => {
+    /** The receipt shape is the wire's (`api.ts:PhaseLockReceipt`); these are the three answers it arrives with. */
+    const receipt = (over: Partial<PhaseLockReceipt> = {}): PhaseLockReceipt => ({
+        phase: 'summary',
+        deleted_ideas: 1,
+        next_phase: 'plotlines',
+        voided_findings: 2,
+        wontfixed_tasks: 0,
+        phrase_started: true,
+        phrase_start_reason: '',
+        ...over
+    });
+
+    it('moves to Phrase 2 on the accept that started it, while the projection still says shut', () => {
+        // THE CASE THE AUTHOR MEETS EVERY DAY: an Accept that succeeded, on a frame whose Story row has not caught
+        // up. The selection is the phrase's overview, exactly as the projection-proof path picks it.
+        expect(
+            phraseLandingSelection(frame({ summary: true, plotlines: false }), 'plotlines', receipt())
+        ).toEqual({ panel: 'plotlines' });
+    });
+
+    it('stays put for an accept that reported the phrase did NOT start', () => {
+        // The route's `phrase_started: false` arms (R11's dial book, a book with no compiled Summary, a build with
+        // Phrase ② switched off) leave the row absent, and a desk that moved here would open an empty Phrase-② pane
+        // and tell the Author the handoff finished when it did not.
+        const shut = frame({ summary: true, plotlines: false });
+
+        expect(phraseLandingSelection(shut, 'plotlines', receipt({ phrase_started: false }))).toBeUndefined();
+        // A `false` with no reason on it is still a `false` — the field, not its explanation, carries the decision.
+        expect(
+            phraseLandingSelection(shut, 'plotlines', receipt({ phrase_started: false, phrase_start_reason: undefined }))
+        ).toBeUndefined();
+    });
+
+    it('ignores a receipt that is not the accept\u2019s, because its `phrase_started` names another phrase', () => {
+        // `phrase_started` refers to the phrase AFTER the locked phase, so on a `plotlines` lock it is Phrase ③ —
+        // true there says nothing about Phrase ②, which is already open on any book that leg can run.
+        const shut = frame({ summary: true, plotlines: false });
+
+        expect(phraseLandingSelection(shut, 'plotlines', receipt({ phase: 'plotlines' }))).toBeUndefined();
+        expect(phraseLandingSelection(shut, 'plotlines', receipt({ phase: 'chapters' }))).toBeUndefined();
+    });
+
+    it('still lands off the projection when no receipt arrives at all', () => {
+        // The pre-receipt wire, and the frame after a page reload: the receipt is the last answer to one question and
+        // is gone, so the standing projection is the proof again. Nothing about this rule depends on the verb.
+        expect(phraseLandingSelection(frame({ summary: true, plotlines: true }), 'plotlines', undefined)).toEqual({
+            panel: 'plotlines'
+        });
+        expect(phraseLandingSelection(frame({ summary: true, plotlines: true }), 'plotlines', null)).toEqual({
+            panel: 'plotlines'
+        });
+        // A projection that says open is not CLOSED by a stale `false`: the receipt predates a Start pressed since.
+        expect(
+            phraseLandingSelection(frame({ summary: true, plotlines: true }), 'plotlines', receipt({ phrase_started: false }))
+        ).toEqual({ panel: 'plotlines' });
+    });
+
+    it('never moves the desk on a Phrase-① act even when the receipt says a phrase opened', () => {
+        // The receipt only ever names the phrase AFTER the locked phase, and the rail's Phrase-① pane is the one
+        // surface the Author is most likely standing on (`summary-group:<uuid>`), so a Phrase-① verb still lands
+        // nowhere.
+        expect(phraseLandingSelection(frame({ summary: true, plotlines: true }), 'summary', receipt())).toBeUndefined();
     });
 });

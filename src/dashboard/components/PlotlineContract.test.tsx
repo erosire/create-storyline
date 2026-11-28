@@ -6,9 +6,10 @@
  * `components/PlotlineChapters.tsx:141`), so the rules it has to keep are pinned here
  * once, rather than twice through two different panes:
  *  - beats render as an ORDERED list in stored order — the order is what C-7 measures;
- *  - dialogue renders under its own label, and an empty list renders NO section at all,
- *    mirroring the route, which omits the `Important dialogue:` block when it is blank
- *    (`server/phrase/plotpoints.ts:chapterEntryContent`);
+ *  - the guardrails render under their own label, and an empty list renders NO section at all,
+ *    mirroring the route, which omits the `Guardrails:` block when it is blank
+ *    (`server/phrase/plotpoints.ts:chapterEntryContent`); T4 renamed that block from
+ *    `Important dialogue:`, and the component reads BOTH keys — see the fold tests below;
  *  - a row written before `beats` still reads, recovered from the legacy `must_happen`
  *    prose by `story-contract.plotlineBeatsOf` — and the desk never invents a longer list;
  *  - a contract with no beats says so in the CALLER's words, and the view stays read-only.
@@ -33,7 +34,7 @@ const viewOf = (plotline: Plotline) =>
 
 describe('PlotlineContract', () => {
     test('renders the beats as an ordered list, in the order the Server stored them', () => {
-        // p1 is the fixture's no-dialogue contract: two beats, the last one the change
+        // p1 is the fixture's no-guardrails contract: two beats, the last one the change
         // C-3 reads, so this one row pins both the order and the omission.
         const [first] = fixturePlotlines();
         const screen = viewOf(first);
@@ -62,19 +63,19 @@ describe('PlotlineContract', () => {
         expect(screen.getByTestId('plot-card-p1-contract').textContent).not.toContain('POV');
     });
 
-    test('omits the dialogue section when the contract owes no lines', () => {
+    test('omits the guardrails section when the contract states none', () => {
         const [first] = fixturePlotlines();
         const screen = viewOf(first);
 
-        // Absent is stated by absence: the route writes no `Important dialogue:` block for
-        // an empty list, so a heading over nothing would be the desk inventing a requirement.
-        expect(screen.queryByTestId('plot-card-p1-dialogue')).toBeNull();
+        // Absent is stated by absence: the route writes no `Guardrails:` block for an empty
+        // list, so a heading over nothing would be the desk inventing a requirement.
+        expect(screen.queryByTestId('plot-card-p1-guardrails')).toBeNull();
         expect(screen.getByTestId('plot-card-p1-contract').querySelectorAll('div')).toHaveLength(1);
         // The beats that do exist are untouched by the omission.
         expect(screen.getByTestId('plot-card-p1-beats').querySelectorAll('li')).toHaveLength(2);
     });
 
-    test('renders dialogue as its own ordered-by-hand list after the beats', () => {
+    test('renders the guardrails as their own list after the beats', () => {
         const [, second] = fixturePlotlines();
         const screen = viewOf(second);
 
@@ -82,21 +83,65 @@ describe('PlotlineContract', () => {
             'The index answers in a voice that is not hers.',
             'She stops trusting the record.',
         ]);
-        // Dialogue is a `ul`, not an `ol`: the lines are a set to land, and only the beats
-        // are a sequence C-7 measures.
-        const dialogue = screen.getByTestId('plot-card-p2-dialogue');
-        expect(dialogue.tagName).toBe('UL');
-        expect(dialogue.className).toBe('sv-contract-dialogue');
-        expect([...dialogue.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+        // Guardrails are a `ul`, not an `ol`: they are a set of things to hold to, and only the
+        // beats are a sequence C-7 measures.
+        const guardrails = screen.getByTestId('plot-card-p2-guardrails');
+        expect(guardrails.tagName).toBe('UL');
+        expect(guardrails.className).toBe('sv-contract-guardrails');
+        expect([...guardrails.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
             '"That is my voice, and it is not in the catalogue."',
         ]);
-        expect(screen.getByTestId('plot-card-p2-dialogue-0').textContent).toBe(
+        expect(screen.getByTestId('plot-card-p2-guardrail-0').textContent).toBe(
             '"That is my voice, and it is not in the catalogue."',
         );
-        // The dialogue rows come AFTER the beats, which is the order the entry text has
+        // The guardrail rows come AFTER the beats, which is the order the entry text has
         // them in, so the two surfaces read the same contract the same way round.
         const order = [...screen.getByTestId('plot-card-p2-contract').querySelectorAll('dt')].map((item) => item.textContent);
-        expect(order).toEqual(['Beats', 'Important dialogue']);
+        expect(order).toEqual(['Beats', 'Guardrails']);
+    });
+
+    // T4 renamed the field, not the data: a row that only has `dialogue` still owes those things, and the label
+    // under which the desk says so is the current one. Both keys read through `story-contract.plotlineGuardrailsOf`
+    // — the same fold the server's composer applies — so the section is one list with each item in it once.
+    test('renders a row that still carries only the legacy `dialogue` key, under the Guardrails label', () => {
+        const [first] = fixturePlotlines();
+        const unmigrated: Plotline = {
+            ...first,
+            id: 'p-old-label',
+            guardrails: undefined,
+            dialogue: ['Hale: "The stack is sealed from the inside."'],
+        };
+        const screen = viewOf(unmigrated);
+
+        expect([...screen.getByTestId('plot-card-p-old-label-guardrails').querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+            'Hale: "The stack is sealed from the inside."',
+        ]);
+        // THE LABEL IS THE POINT: a desk that hid this row's list because the key was old would
+        // tell the Author the chapter owes nothing, and a desk that printed the old label would
+        // put two names on one list.
+        expect([...screen.getByTestId('plot-card-p-old-label-contract').querySelectorAll('dt')].map((item) => item.textContent)).toEqual([
+            'Beats',
+            'Guardrails',
+        ]);
+    });
+
+    test('prints one row per guardrail when a migrated row carries the same item under both keys', () => {
+        const [first] = fixturePlotlines();
+        const both: Plotline = {
+            ...first,
+            id: 'p-both-keys',
+            guardrails: ['a shared line', 'a new one'],
+            dialogue: ['a shared line', 'an old one'],
+        };
+        const screen = viewOf(both);
+
+        // The current list first, in its order, then the legacy items the new list does not already hold — and
+        // `a shared line` once, which is the state a migration that COPIED the array leaves behind.
+        expect([...screen.getByTestId('plot-card-p-both-keys-guardrails').querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+            'a shared line',
+            'a new one',
+            'an old one',
+        ]);
     });
 
     test('recovers beats line by line from a row written before the field', () => {
@@ -151,14 +196,14 @@ describe('PlotlineContract', () => {
         const [first] = fixturePlotlines();
         // No beats, and no legacy prose to recover either: this is the "no contract" state
         // C-1/C-3 fail on, and it has to read as missing rather than as an empty section.
-        const screen = viewOf({ ...first, id: 'p-none', beats: [], must_happen: '', dialogue: [] });
+        const screen = viewOf({ ...first, id: 'p-none', beats: [], must_happen: '', guardrails: [] });
 
         expect(screen.queryByTestId('plot-card-p-none-beats')).toBeNull();
         expect(screen.getByTestId('plot-card-p-none-beats-none').textContent).toBe(
             'No beats recorded on this contract — C-3 has no last beat to read (P4).',
         );
         expect(screen.getByTestId('plot-card-p-none-beats-none').className).toBe('sv-contract-none');
-        expect(screen.queryByTestId('plot-card-p-none-dialogue')).toBeNull();
+        expect(screen.queryByTestId('plot-card-p-none-guardrails')).toBeNull();
     });
 
     test('is read-only: the view offers no input, no button, and no editable field', () => {

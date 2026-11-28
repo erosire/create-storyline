@@ -41,6 +41,12 @@ import {
     // R5 — the two compatibility reads every contract surface shares.
     plotlineBeatsOf,
     plotlineDialogueOf,
+    // T4 — the guardrails list, in the one shape every surface reads it, and the accept's receipt: whether Phrase ②
+    // is open, and what the desk says when the accept did not open it.
+    plotlineGuardrailsOf,
+    isSummaryLockReceipt,
+    phraseTwoIsOpen,
+    phaseLockReceiptNotice,
     plotlinesCustomStartNotice,
     plotlinesCustomStartRefusal,
     plotlinesHandoffRefusal,
@@ -60,7 +66,7 @@ import {
     unconfirmedBlockingFindings
 } from './story-contract';
 import { NOW, fixtureCompletion, fixtureRuns, fixtureTemplates, fixtureView } from '../testing/story-fixtures';
-import type { StoryViewData } from './story-contract';
+import type { PhaseLockReceipt, StoryViewData } from './story-contract';
 // The wire slice (`api.ts:SamplingView`), typed so the fixtures below cannot quietly drop one of the two
 // round numbers the projection sends (T12/P1).
 import type { SamplingView } from '../api';
@@ -220,6 +226,20 @@ describe('story-contract — revisions, spans and undo (U-13, D-23, P11)', () =>
         expect(revisionBodyText(view.revisions.find((revision) => revision.id === 'rv-sum-a')!.body)).toBe(
             'premise: A flooded city keeps its memory in a sealed cathedral of data.\nending: She seals the index with her own voice in it.'
         );
+        // A CHAPTER body is its contract, rendered by the same composer the server used (`chapterEntryText`), so the
+        // compare view shows the text the Author recognises — under the CURRENT label whichever key the revision
+        // carries. A body written after T4 names `guardrails`; a body written before it names `dialogue`; both fold
+        // into the one `Guardrails:` block rather than printing the retired label.
+        expect(
+            revisionBodyText({
+                plotpoints: { heading: 'The Salt Road', beats: ['the crossing is attempted'], guardrails: ['the road collects'] }
+            })
+        ).toBe('Heading: The Salt Road\nBeats:\n- the crossing is attempted\nGuardrails:\n- the road collects');
+        expect(
+            revisionBodyText({
+                plotpoints: { heading: 'The Salt Road', beats: ['the crossing is attempted'], dialogue: ['the road collects'] }
+            })
+        ).toBe('Heading: The Salt Road\nBeats:\n- the crossing is attempted\nGuardrails:\n- the road collects');
     });
 
     it('resolves an Undo target to the §4.4 span it names (P11, D-7)', () => {
@@ -388,6 +408,8 @@ function findingOn(id: string, cost: Cost, state: FindingState, related?: string
         fingerprint: `fp-${id}`,
         state,
         seen_count: 1,
+        // T4 (AC1) — Summary-aimed claims throughout this file: the Summary phrase owns them.
+        phrase_key: 'summary',
         ...(related === undefined ? {} : { related_refs: related })
     };
 }
@@ -1023,21 +1045,32 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
         );
     });
 
-    it('explains the partly-shut card, and names where the crew goes after the start (L-33)', () => {
-        // UNSIGNED — the crew stays on Phrase ①, and the sentence is the Start route's own guard wording
-        // (`routes.ts:openPlotlinesOnSignedOffSummary`), capitalized here because it stands alone.
+    it('explains the partly-shut card, and names the sign-off either press performs (T1 / R-T1b)', () => {
+        // UNSIGNED (T7). The Start does not wait for the Accept and does not leave the crew behind: the route signs
+        // the unsigned phase below the phrase IN THE START'S OWN ACT — `routes.ts:lockAndOpenPhaseOnStart` →
+        // `loop/engine.ts:signOffPhase` runs `lockWrites` + `acceptSummaryLeftovers` (the lock, the emptied tray,
+        // the voided findings, the `wontfix` tasks) and then `killPhaseRuns` ends Phrase ①'s runs — so the sentence
+        // names those writes, and names the two gates that deliberately do NOT gate this press (L-7a's tray,
+        // U-16's Goal). L-33 is unchanged: this press writes the lock Phrase ② is entered with.
         expect(
             plotlinesCustomStartNotice(handoffView({ compiled: false, locked: false }), true)
         ).toBe(
             'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
                 'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
-                'The Summary is not signed off, so the crew stays on Phrase ①: POST /stories/s1/lock is the act that signs phase summary off and opens phase plotlines (L-33: a phase is entered only with every earlier phase locked).'
+                'The Summary is not signed off yet, so this press IS the sign-off: it locks Phase ①, empties its Ideas tray, voids the Summary phrase’s open ' +
+                'findings and closes its open tasks as wontfix, stops every run still working Phrase ①, and opens Phrase ② with it — the Accept’s writes ' +
+                'without the Accept’s two gates, because L-7a’s tray and U-16’s Goal judge whether an artifact may be declared final, and this press is a ' +
+                'different decision (L-33: the lock Phrase ② is entered with is the one this press writes; D-76 / D-84).'
         );
-        // SIGNED OFF — the pointer follows the start, which is the other half of the same rule.
+        // SIGNED OFF — the write splits from the unsigned arm, and the sentence has to split with it:
+        // `signOffPhase`'s idempotent arm returns `null` and writes no lock twice, while its crew sweep STILL runs,
+        // and the pointer is either already in Phase ② (the accept moved it) or moves with this press — which the
+        // route's own `phase_opened` reports, so this file does not guess.
         expect(plotlinesCustomStartNotice(handoffView({ compiled: false }), true)).toBe(
             'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
                 'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
-                'This Summary is signed off, so starting Phrase 2 also moves the crew into Phase 2 (the pointer follows a start only when phase ① is locked, L-33).'
+                'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working Phrase ① — and the ' +
+                'book lands in Phrase ② either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84).'
         );
         // Nothing to explain when both arms are live…
         expect(plotlinesCustomStartNotice(handoffView({ compiled: true }), true)).toBe('');
@@ -1232,25 +1265,44 @@ describe('story-contract — the chapter contract as an ordered list (R5)', () =
         expect(plotlineDialogueOf(undefined)).toEqual([]);
     });
 
-    it('composes the entry text exactly as the route does, labels and omissions included (R5)', () => {
-        // THE FULL BLOCK: heading, beats in order, dialogue in order, one `Label:` line each, bullets `- `.
+    it('composes the entry text exactly as the route does, labels and omissions included (R5, T4)', () => {
+        // THE FULL BLOCK: heading, beats in order, guardrails in order, one `Label:` line each, bullets `- `. The
+        // third block's label is `Guardrails:` — the route renamed it from `Important dialogue:` when the field
+        // widened to any exact-content obligation (T4), and the desk composes what the server stores.
         expect(
             chapterEntryText({
                 heading: 'The Salt Road',
                 beats: ['the crossing is attempted', 'the mentor pays'],
-                dialogue: ['the road collects its own toll']
+                guardrails: ['the road collects its own toll']
             })
         ).toBe(
             'Heading: The Salt Road\n' +
                 'Beats:\n' +
                 '- the crossing is attempted\n' +
                 '- the mentor pays\n' +
-                'Important dialogue:\n' +
+                'Guardrails:\n' +
                 '- the road collects its own toll'
         );
 
-        // AN EMPTY DIALOGUE LIST OMITS ITS LABEL — the route never prints a heading over nothing.
-        expect(chapterEntryText({ heading: 'The Salt Road', beats: ['one'], dialogue: ['  ', ''] })).toBe(
+        // A CALLER STILL PASSING `dialogue` gets the SAME block, not a second one: the fold is the server's rule
+        // (`phrase/plotpoints.ts:plotpointGuardrailsOf`), and it is why a legacy contract can be re-sent through
+        // this composer without ever printing the retired label.
+        expect(
+            chapterEntryText({
+                heading: 'The Salt Road',
+                beats: ['the crossing is attempted'],
+                dialogue: ['the road collects its own toll']
+            })
+        ).toBe('Heading: The Salt Road\nBeats:\n- the crossing is attempted\nGuardrails:\n- the road collects its own toll');
+        // BOTH KEYS, ONE ITEM SHARED: the current list first, then only the legacy items it does not already carry —
+        // so a call that names the same line twice writes one bullet.
+        expect(chapterEntryText({ beats: ['one'], guardrails: ['a', 'b'], dialogue: ['b', 'c'] })).toBe(
+            'Beats:\n- one\nGuardrails:\n- a\n- b\n- c'
+        );
+
+        // AN EMPTY GUARDRAIL LIST OMITS ITS LABEL — the route never prints a heading over nothing, and an empty
+        // section must not wipe the block a loop wrote.
+        expect(chapterEntryText({ heading: 'The Salt Road', beats: ['one'], guardrails: ['  ', ''] })).toBe(
             'Heading: The Salt Road\nBeats:\n- one'
         );
         // A BLANK HEADING emits nothing, and a list of blanks is no block at all (the refusal case, P4).
@@ -1260,8 +1312,22 @@ describe('story-contract — the chapter contract as an ordered list (R5)', () =
         expect(chapterEntryText({ beats: [' two ', 'one'] })).toBe('Beats:\n- two\n- one');
     });
 
-    it('prefills the editor from the stored text, and recovers a legacy block as one beat (R5)', () => {
+    it('prefills the editor from the stored text, and recovers a legacy block as one beat (R5, T4)', () => {
         // THE INVERSE OF THE COMPOSER — the row carries only `content`, so the editor is built from these bytes.
+        // The current label lands in `guardrails`, and the legacy arm stays ABSENT (nothing came in under it).
+        expect(
+            chapterEntryDraft(
+                'Heading: The Salt Road\nBeats:\n- the crossing is attempted\n- the mentor pays\nGuardrails:\n- the road collects'
+            )
+        ).toEqual({
+            heading: 'The Salt Road',
+            beats: ['the crossing is attempted', 'the mentor pays'],
+            guardrails: ['the road collects']
+        });
+
+        // THE LEGACY LABEL PARSES INTO THE SAME SECTION (T4): an entry nobody migrated still prefills whole, its
+        // items in `guardrails` where the editor can show and edit them, and the optional `dialogue` arm naming
+        // which of those items came in under the old label. The send reads `guardrails` only.
         expect(
             chapterEntryDraft(
                 'Heading: The Salt Road\nBeats:\n- the crossing is attempted\n- the mentor pays\nImportant dialogue:\n- the road collects'
@@ -1269,14 +1335,21 @@ describe('story-contract — the chapter contract as an ordered list (R5)', () =
         ).toEqual({
             heading: 'The Salt Road',
             beats: ['the crossing is attempted', 'the mentor pays'],
+            guardrails: ['the road collects'],
             dialogue: ['the road collects']
         });
 
-        // NO DIALOGUE BLOCK is an empty list, not an undefined field: the editor opens with the section closed.
+        // AN ENTRY CARRYING BOTH BLOCKS is the state a half-finished migration leaves: the section is the union in
+        // DOCUMENT ORDER, deduplicated, and only the old block's items are reported as legacy.
+        expect(
+            chapterEntryDraft('Heading: H\nBeats:\n- b\nGuardrails:\n- a\nImportant dialogue:\n- c\n- a')
+        ).toEqual({ heading: 'H', beats: ['b'], guardrails: ['a', 'c'], dialogue: ['c', 'a'] });
+
+        // NO GUARDRAIL BLOCK is an empty list, not an undefined field: the editor opens with the section closed.
         expect(chapterEntryDraft('Heading: The Salt Road\nBeats:\n- one')).toEqual({
             heading: 'The Salt Road',
             beats: ['one'],
-            dialogue: []
+            guardrails: []
         });
 
         // A LEGACY BLOCK (the old `Label: value` generation, or prose from before beats) is not thrown away and not
@@ -1284,28 +1357,182 @@ describe('story-contract — the chapter contract as an ordered list (R5)', () =
         expect(chapterEntryDraft('Must happen: the crossing is attempted; the toll is refused')).toEqual({
             heading: '',
             beats: ['Must happen: the crossing is attempted', 'the toll is refused'],
-            dialogue: []
+            guardrails: []
         });
 
         // AN EMPTY ENTRY opens the editor with nothing in it — the author writes the first beat.
-        expect(chapterEntryDraft('')).toEqual({ heading: '', beats: [], dialogue: [] });
-        expect(chapterEntryDraft(undefined)).toEqual({ heading: '', beats: [], dialogue: [] });
+        expect(chapterEntryDraft('')).toEqual({ heading: '', beats: [], guardrails: [] });
+        expect(chapterEntryDraft(undefined)).toEqual({ heading: '', beats: [], guardrails: [] });
     });
 
-    it('round-trips a composed block back through the editor unchanged (R5)', () => {
+    it('round-trips a composed block back through the editor unchanged (R5, T4)', () => {
         // THE PROPERTY THAT MATTERS: taking the Author's rows, composing them, and parsing the result gives the SAME
         // rows. Anything else means a save moves the contract without the Author touching it.
         const fields = {
             heading: 'Ghost Index',
             beats: ['the index answers', 'she stops trusting the record'],
-            dialogue: ['"That is my voice."']
+            guardrails: ['"That is my voice."']
         };
 
         expect(chapterEntryDraft(chapterEntryText(fields))).toEqual({
             heading: fields.heading,
             beats: fields.beats,
-            dialogue: fields.dialogue
+            guardrails: fields.guardrails
         });
+
+        // THE LEGACY ROUND TRIP, the other half of the same property: text the OLD composer wrote comes back through
+        // the new field, and composing what the editor holds writes the NEW label. That is the migration — a save
+        // moves the block's name, and the items never move on their own.
+        const legacyText = 'Heading: Ghost Index\nBeats:\n- the index answers\nImportant dialogue:\n- "That is my voice."';
+
+        expect(chapterEntryDraft(legacyText).guardrails).toEqual(['"That is my voice."']);
+        expect(chapterEntryText(chapterEntryDraft(legacyText))).toBe(
+            'Heading: Ghost Index\nBeats:\n- the index answers\nGuardrails:\n- "That is my voice."'
+        );
+    });
+
+    it('reads the guardrails list whichever key the row carries, and never twice (T4)', () => {
+        // THE CURRENT KEY, cleaned the way every contract list is cleaned: trim, drop blanks, keep the order.
+        expect(plotlineGuardrailsOf({ guardrails: [' "That is my voice." ', '', 'and it is not in the catalogue'] } as Plotline)).toEqual([
+            '"That is my voice."',
+            'and it is not in the catalogue'
+        ]);
+        // THE LEGACY KEY ALONE still answers — a §4.3 row written before the rename owes the same things, and a
+        // renderer that read only `guardrails` would print nothing for it.
+        expect(plotlineGuardrailsOf({ dialogue: ['the road collects its own toll'] } as Plotline)).toEqual([
+            'the road collects its own toll'
+        ]);
+        // BOTH KEYS ON ONE ROW (the state a copied-array migration leaves): the current list first, then the legacy
+        // items it does not already hold — so an item carried under both names is printed ONCE.
+        expect(
+            plotlineGuardrailsOf({ guardrails: ['a', ' shared '], dialogue: ['shared', 'b', 'a'] } as Plotline)
+        ).toEqual(['a', 'shared', 'b']);
+        // ABSENT is the same fact as EMPTY — the chapter owes nothing beyond its beats — and both answer `[]`.
+        expect(plotlineGuardrailsOf({ must_happen: 'the crossing is attempted' } as Plotline)).toEqual([]);
+        expect(plotlineGuardrailsOf({ guardrails: [], dialogue: [] } as unknown as Plotline)).toEqual([]);
+        expect(plotlineGuardrailsOf(undefined)).toEqual([]);
+    });
+});
+
+// T4 (W4) — THE ACCEPT'S RECEIPT: the landing PROOF, and the sentence for the accept that did not land.
+//
+// `lock_receipt` is the only answer to "what did my click do" (`api.ts:PhaseLockReceipt`), and both of its readers
+// are rules about the wire rather than about a component: whether Phrase ② may be shown as OPEN (which is what the
+// rail's landing decision reads), and the notice under the Accept control when it is not. Both are pinned here,
+// without a DOM; the rail's selection is pinned in `story-nav.test.ts`, and the paragraph's presence on the desk in
+// `StoryView.test.tsx`.
+describe('story-contract — the accept\u2019s receipt decides the landing and the notice (T4)', () => {
+    /** The frame's `phrase_started` map, in the two states the desk meets. */
+    const started = (plotlines: boolean): Pick<StoryViewData, 'phrase_started'> => ({
+        phrase_started: { summary: true, plotlines }
+    });
+    /** The receipt a Summary accept answers with — the wire's own field set, overridable per test. */
+    const accept = (over: Partial<PhaseLockReceipt> = {}): PhaseLockReceipt => ({
+        phase: 'summary',
+        deleted_ideas: 2,
+        next_phase: 'plotlines',
+        voided_findings: 3,
+        wontfixed_tasks: 1,
+        phrase_started: true,
+        phrase_start_reason: '',
+        ...over
+    });
+
+    it('takes Phrase ② as open from either proof, and never from a false receipt alone', () => {
+        // THE PROJECTION ALONE — the standing fact, exactly as the rail read it before the receipt existed.
+        expect(phraseTwoIsOpen(started(true))).toBe(true);
+        expect(phraseTwoIsOpen(started(false))).toBe(false);
+        // THE RECEIPT ALONE, which is the case R-T4a is about: the verb's continuation runs on the frame the accept
+        // landed on, a refresh before the phrase row's own read, so the projection still says "shut". Without this
+        // second proof the desk had no way to see that the click opened the phrase, and the Accept looked dead.
+        expect(phraseTwoIsOpen(started(false), accept())).toBe(true);
+        // A `false` receipt NEVER OPENS anything on its own, and it never CLOSES a projection that says otherwise:
+        // it reports the moment of the click, and a Start pressed since then is the newer fact.
+        expect(phraseTwoIsOpen(started(false), accept({ phrase_started: false }))).toBe(false);
+        expect(phraseTwoIsOpen(started(true), accept({ phrase_started: false }))).toBe(true);
+        // THE OTHER LOCK LEGS are not the accept: `phrase_started` on a `plotlines` lock names Phrase ③, so it is
+        // not proof about Phrase ② at all.
+        expect(phraseTwoIsOpen(started(false), accept({ phase: 'plotlines' }))).toBe(false);
+        // And a frame with no receipt answers off the projection, as it did before.
+        expect(phraseTwoIsOpen(started(false), undefined)).toBe(false);
+        expect(phraseTwoIsOpen(started(false), null)).toBe(false);
+    });
+
+    it('recognises the accept leg, and only the accept leg', () => {
+        expect(isSummaryLockReceipt(accept())).toBe(true);
+        // A phase lock whose acts belong to another pane — and whose leftover keys the route omits entirely (D-78).
+        expect(isSummaryLockReceipt(accept({ phase: 'plotlines' }))).toBe(false);
+        expect(isSummaryLockReceipt(accept({ phase: 'chapters' }))).toBe(false);
+        // The three answers that mean "this verb produced nothing to report".
+        expect(isSummaryLockReceipt(undefined)).toBe(false);
+        expect(isSummaryLockReceipt(null)).toBe(false);
+    });
+
+    it('prints the notice only for a Summary accept whose Phrase ② stayed shut', () => {
+        const shut = started(false);
+
+        // NOTHING TO REPORT, for three different reasons: no receipt at all, a lock that is not the accept, and a
+        // phrase that IS open — the last because the desk has already moved to Phrase ②'s landing card, which is
+        // itself the report, and a paragraph about the click would be a second account of what is on the screen.
+        expect(phaseLockReceiptNotice(undefined, shut)).toBe('');
+        expect(phaseLockReceiptNotice(null, shut)).toBe('');
+        expect(phaseLockReceiptNotice(accept({ phase: 'plotlines' }), shut)).toBe('');
+        expect(phaseLockReceiptNotice(accept(), shut)).toBe('');
+        expect(phaseLockReceiptNotice(accept(), started(true))).toBe('');
+
+        // THE SENTENCE, in the order the Author needs it: the accept landed, the ROUTE'S OWN reason quoted rather
+        // than paraphrased, the receipt's numbers, and the one verb that finishes the handoff.
+        expect(
+            phaseLockReceiptNotice(
+                accept({
+                    phrase_started: false,
+                    phrase_start_reason:
+                        'this Story has no compiled Summary to start the plotlines Phrase from, so the Summary is locked and Phrase ② is unchanged (R5, D-76).'
+                }),
+                shut
+            )
+        ).toBe(
+            'The accept landed: the Summary is signed off, and Phrase 2 did not open — this Story has no compiled Summary ' +
+                'to start the plotlines Phrase from, so the Summary is locked and Phrase ② is unchanged (R5, D-76). ' +
+                'It voided 3 open findings, closed 1 open task as wontfix and deleted 2 Ideas tray rows. ' +
+                '“Start Phrase 2 from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
+        );
+    });
+
+    it('states the receipt\u2019s counts as the receipt has them, and never invents a cause', () => {
+        const shut = started(false);
+        const failed = { phrase_started: false, phrase_start_reason: 'the Plotlines Phrase is not an enabled catalog kind (R1).' };
+
+        // EVERY COUNT PRESENT: the three sets the accept swept, in the receipt's own numbers — which is the point of
+        // printing them, because the confirm line PREDICTS those figures off the phrase read.
+        expect(phaseLockReceiptNotice(accept(failed), shut)).toContain(
+            'It voided 3 open findings, closed 1 open task as wontfix and deleted 2 Ideas tray rows.'
+        );
+        // ONE COUNT ONLY (`deleted_ideas` is the field every leg carries; the leftover pair is absent on a book with
+        // nothing to sweep): one clause, joined by nothing.
+        expect(
+            phaseLockReceiptNotice(
+                { ...accept(failed), voided_findings: 0, wontfixed_tasks: 0, deleted_ideas: 1 },
+                shut
+            )
+        ).toContain('It deleted 1 Ideas tray row.');
+        // NOTHING SWEPT is still a fact, and the sentence says so rather than stopping mid-thought.
+        expect(
+            phaseLockReceiptNotice(
+                { ...accept(failed), voided_findings: 0, wontfixed_tasks: 0, deleted_ideas: 0 },
+                shut
+            )
+        ).toContain('It voided no findings, closed no tasks and left the Ideas tray empty.');
+        // THE ABSENT REASON IS THE ROUTE'S SILENCE. `phrase_start_reason` is `''` exactly when the phrase started, so
+        // an empty one beside `phrase_started: false` is a body from a build that reports the outcome but not the
+        // cause — the desk says it reported no cause, and never guesses one.
+        expect(
+            phaseLockReceiptNotice({ ...accept(failed), phrase_start_reason: '' }, shut)
+        ).toContain('Phrase 2 did not open — the route gave no reason.');
+        // A whitespace-only reason is the same silence.
+        expect(
+            phaseLockReceiptNotice({ ...accept(failed), phrase_start_reason: '   ' }, shut)
+        ).toContain('Phrase 2 did not open — the route gave no reason.');
     });
 });
 

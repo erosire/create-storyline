@@ -25,8 +25,11 @@
 // `custom` start with no text (400) and only then asks whether anything is compiled (the 409), so a non-empty
 // `custom` text starts the phrase on a book whose Summary was never written. Each arm now answers to its own gate
 // (`story-contract.plotlinesHandoffRefusal` for the compiled arm, `plotlinesCustomStartRefusal` for this one), and
-// `plotlinesCustomStartNotice` says what the compiled arm is still waiting for and where the crew goes after the
-// start — which is nowhere new: the pointer follows a start only once phase ① is signed off (L-33).
+// `plotlinesCustomStartNotice` says what the compiled arm is still waiting for and what either press does to the
+// phase below it: a Phrase ② start is the sign-off of Phase ① (its lock, its emptied tray, its voided findings and
+// `wontfix` tasks), the end of every run still working Phrase ①, and the opening of Phrase ②
+// (`routes.ts:lockAndOpenPhaseOnStart` → `loop/engine.ts:signOffPhase` + `:killPhaseRuns`, T7). There is no
+// unsigned-Summary state in which the crew is left behind, and the desk says so rather than promising the Accept.
 //
 // WHY THE STARTED STATE IS SHOWN INSTEAD OF A DEAD BUTTON. The start is one-way: the copied Seed is what every
 // entry, revision and claim key was written against, so a second start is a 409 (D-72). A control that stays on
@@ -337,7 +340,13 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                         canStart
                             ? armed
                                 ? 'The custom Seed form is open — “Keep the compiled Summary” closes it.'
-                                : 'Start Phrase 2 from the compiled Summary — the Overview is copied into the phrase as its Seed (R5).'
+                                : // T7 — the sentence states the WHOLE act, not only the copy. The route signs the
+                                  // phase below this phrase off in this press (`routes.ts:lockAndOpenPhaseOnStart` →
+                                  // `engine.signOffPhase`), kills that phase's runs, and opens the phrase — the
+                                  // accept's writes without the accept's gates — so a title that named only the
+                                  // copied Seed left the Author to discover the lock by finding the Accept refused
+                                  // afterwards (R5 / D-76 / D-84).
+                                  'Start Phrase 2 from the compiled Summary — the Overview is copied into the phrase as its Seed, and this press locks Phase ①, stops its crew and opens Phrase ②, the same act as Accept final Summary without its two gates (R5 / D-76 / D-84).'
                             : refusal
                     }
                     onClick={startCompiled}
@@ -374,9 +383,10 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
             )}
             {/* THE OTHER HALF OF A PARTLY-SHUT CARD (R7). The sentence above is the compiled arm's reason and stays
                 true; this one is what the Author was missing when the card looked blocked but was not — the arm that
-                IS open, and where the crew goes after this start (nowhere new: the pointer follows a start only once
-                phase ① is signed off, L-33). It renders armed or not, because the crew fact matters most at the
-                moment the Author is typing the Seed. */}
+                IS open, and what either arm's press does to the phase under the phrase. It renders armed or not,
+                because the crew fact matters most at the moment the Author is typing the Seed, and it is no longer
+                a "wait for the Accept" sentence: the Start signs Phase ① off, ends its runs and opens Phrase ② in
+                its own act (`routes.ts:lockAndOpenPhaseOnStart`, T1 / R-T1b). */}
             {armNotice === '' ? null : (
                 <p className="sv-group-notice" data-testid="plotlines-handoff-custom-notice">
                     {armNotice}

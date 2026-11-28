@@ -35,8 +35,9 @@ function PlotlineCard({ plotline }: { plotline: Plotline }) {
                 </div>
             </header>
 
-            {/* R5 — the contract as a LIST (see `PlotlineContract.tsx`): the beats in order, the optional dialogue,
-                and the pane's own line when the row states no beat at all. */}
+            {/* R5 — the contract as a LIST (see `PlotlineContract.tsx`): the beats in order, the optional
+                guardrails (T4 renamed that block from `Important dialogue`), and the pane's own line when the row
+                states no beat at all. */}
             <PlotlineContract
                 plotline={plotline}
                 contractClassName="plot-card-fields"

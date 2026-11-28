@@ -76,7 +76,15 @@ describe('story-nav — the Seed is a synthetic child ref, not a panel (U-25)', 
     it('leaves the retired `seed` panel out of the phrase vocabulary it numbers', () => {
         // `selectionTitle` resolves a phrase from `ALL_STORY_PHRASES`; `'seed'` is gone from `StoryPanelKey`, so the
         // only panels left are phrases, folders and the supplementary sheet.
-        expect(ALL_STORY_PHRASES.map((phrase) => phrase.key)).toEqual(['summary', 'plotlines', 'chapters']);
+        // T6 (2026-11-28) — `narrative` joins the vocabulary: it is a PHRASE KEY (the catalog kind whose chapter
+        // entries are phase 3's group loop), while `chapters` stays the loop's PHASE word and the desk's classic-lane
+        // panel. Neither is a Seed, and the promise below is the one this file exists for.
+        expect(ALL_STORY_PHRASES.map((phrase) => phrase.key)).toEqual([
+            'summary',
+            'plotlines',
+            'narrative',
+            'chapters'
+        ]);
         expect(
             ALL_STORY_PHRASES.map((phrase) => phrase.title).includes('Seed')
         ).toBe(false);

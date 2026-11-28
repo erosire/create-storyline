@@ -31,6 +31,9 @@ import type {
     StoryRow,
     StoryView
 } from '../api';
+// T6 (2026-11-28) — the value import (the type-only block above cannot carry it): the fake answers a phrase read by
+// the SAME key constant the routes, the store and the panes use, so a rename cannot leave the fakes behind.
+import { PHRASE_NARRATIVE_KEY } from '../api';
 import { DashboardContext, createDashboardStore, type DashboardStore } from '../state';
 import {
     DEFAULT_AUTO_APPROVE_COSTS,
@@ -40,6 +43,10 @@ import {
     PHRASE_CATALOG_ROWS,
     seedHashOf
 } from './product-values';
+// T2 (2026-11-28) — the workspace knowledge rows, so the fake answers `GET /knowledge` and
+// `GET /knowledge/requests` with the same fixtures the pane tests assert against. One source for both, which is
+// the difference between a shell test that pins the wire and one that pins a fixture nobody shares.
+import { fixtureKnowledgeEntries, fixtureKnowledgeRequests } from './story-fixtures';
 import type { Goal, Story } from '../../types';
 
 /** One STORIES-panel row with §4.1-plausible defaults; override what the test cares about. */
@@ -127,7 +134,9 @@ export function storyView(row: StoryRow, storyOverrides: Partial<Story> = {}): S
         summary: null,
         plotlines: [],
         chapters: [],
-        cast: [],
+        // T2 (2026-11-28) — no `cast` key: the Story payload stopped carrying the cast slice when the
+        // collection was retired. A fake that still sent one would let a shell test pass while the real route
+        // answers nothing, which is how a pane ends up reading rows the server no longer ships.
         ledger: [],
         goal: { goal, phase_progress: row.levels.summary, failing: [], chapter_progress: {} },
         ideas: [],
@@ -381,12 +390,18 @@ export function phraseDetailView(storyId: string, overrides: Partial<PhraseDetai
         description: `The ${n}${n === 1 ? 'st' : n === 2 ? 'nd' : 'rd'} chapter's contract: the beats it has to deliver, in order.`,
         order: n,
         // R5 — the row carries the COMPOSED text, which is what the route stores (`phrase/plotpoints.ts:
-        // chapterEntryContent`): `Heading:`, then `Beats:` with one `- ` bullet per beat IN ORDER, then `Important
-        // dialogue:` ONLY when the chapter owes lines. Chapter 3 owes none, so its block is absent — the shape a
-        // test of "empty dialogue is omitted, not printed empty" needs without a second fixture.
+        // chapterEntryContent`): `Heading:`, then `Beats:` with one `- ` bullet per beat IN ORDER, then the
+        // guardrail block ONLY when the chapter states any. The three chapters are the three shapes R-T4d puts the
+        // desk through, with no second fixture: chapter 3 has NO block (omitted, not printed empty), chapter 1
+        // carries the LEGACY `Important dialogue:` label the route still parses, and chapter 2 carries the current
+        // `Guardrails:` label the composer writes.
         content:
             `Heading: The Salt Road\nBeats:\n- The crossing is attempted.\n- The mentor's price is paid.` +
-            (n === 3 ? '' : `\nImportant dialogue:\n- The road collects its own toll.`),
+            (n === 3
+                ? ''
+                : n === 1
+                  ? `\nImportant dialogue:\n- The road collects its own toll.`
+                  : `\nGuardrails:\n- The road collects its own toll.`),
         revision: 1,
         updated_by: 'writer',
         previous_content: '',
@@ -443,6 +458,196 @@ export function phraseDetailView(storyId: string, overrides: Partial<PhraseDetai
         seed_source: 'compiled',
         brief: { status: 'accepted', chapter_count: 3, accepted_at: '2026-11-09T10:00:00.000Z' },
         ...overrides
+    };
+}
+
+/**
+ * T6 (2026-11-28) — PHRASE ③'s read (`GET /stories/:id/phrases/narrative`), the THIRD entry surface and the one
+ * whose rows are PROSE.
+ *
+ * WHY THE ROWS MIRROR `phraseDetailView`'s chapters, and why their ids do NOT. The same three chapters carry the
+ * same titles and the same `chapter_<n>` keys, because that is the wire's own story: the prose loop expands Phase
+ * ②'s contracts chapter by chapter, so a test that walks the handoff reads one book rather than two. The IDS are
+ * deliberately different (`entry-narrative_chapter_1`, never `entry-chapter_1`) — a prose entry and its contract
+ * twin are two rows with two UUIDs, and the desk addresses each through a prefixed ref. A fixture that reused the
+ * ids would let a cross-phrase ref resolve in both surfaces and hide the mis-slot bug the prefixes exist to prevent.
+ *
+ * WHAT IS DIFFERENT FROM PHRASE ②'s READ, on purpose:
+ *   · `content` is PAGE PROSE, not the composed contract — no `Heading:`/`Beats:` block to decode, which is why the
+ *     pane renders it through the prose editor rather than the plotpoints one;
+ *   · `revision: 2` and a real `previous_content`, because prose gets revised and the pane's diff needs both sides;
+ *   · `scores` ARE present on the rows: the Reader pass scores prose (a contract is scored nowhere), and chapter 3
+ *     carries none — "never scored" and "scored zero" are different claims the rail has to render apart;
+ *   · `brief: null`, because the structure brief is Phrase ②'s artifact; this phrase's Seed is the composed
+ *     Summary-plus-contracts package, so `seed_source` answers where THAT text came from (T10).
+ */
+export function narrativeDetailView(storyId: string, overrides: Partial<PhraseDetailView> = {}): PhraseDetailView {
+    // THE COPIED SEED, shaped the way the SERVER composes it (T10, 2026-11-28): `narrativeSeedOf` puts the accepted
+    // Summary the Phase-② sign-off froze FIRST, then every chapter's contract in chapter order, and copies that
+    // whole text as Phrase ③'s Seed (`routes.ts:568` / `routes.ts:2295` feed it `acceptSeedOf(...).seed`). The
+    // fixture used to carry the contracts alone — the same half-truth the desk's copy carried — which let a pane
+    // prove a "contracts only" sentence the wire never answers. Prose is still expanded from the CONTRACTS beat for
+    // beat, and the Critic still verifies each chapter against the whole text, Overview included.
+    const seed =
+        '## Premise\nA flooded city keeps its memory in a sealed cathedral of data, and the archivist must choose between the record and the person she was.\n\n' +
+        '## Ending\nShe seals the index with her own voice in it.\n\n' +
+        'Heading: The Salt Road\nBeats:\n- The crossing is attempted.\n- The mentor\u2019s price is paid.\n\n' +
+        'Heading: The Tide Ledger\nBeats:\n- The ledger is opened.\n- The debt is named aloud.';
+    const chapters = [1, 2, 3];
+    // The Reader's marks, newest pass first. Chapter 3 has NO score at all, which is the state the rail and the
+    // pane must render as absence rather than as `0%`.
+    const scores: Record<number, number> = { 1: 84, 2: 71 };
+
+    const groups: PhraseGroupRow[] = chapters.map((n) => {
+        const prose =
+            `The smuggler paid the tide in advance, which was the first mistake, because the road keeps ` +
+            `its own accounts and collects at the far end.\n\n` +
+            `Her mentor had named the price on the quay and had not blinked while doing it. ${
+                n === 1 ? 'The crossing began as all of them did: quietly, and with too much rope.' : ''
+            }`;
+
+        return {
+            id: `entry-narrative_chapter_${n}`,
+            key: `chapter_${n}`,
+            title: `Chapter ${n} — The Salt Road`,
+            description: `The ${n}${n === 1 ? 'st' : n === 2 ? 'nd' : 'rd'} chapter's prose: its Plotlines contract expanded beat for beat.`,
+            order: n,
+            content: prose,
+            revision: 2,
+            updated_by: 'writer',
+            previous_content:
+                `The smuggler paid the tide in advance, which was the first mistake.\n\n` +
+                `Her mentor had named the price on the quay.`,
+            history: [
+                {
+                    id: `rev-narrative_chapter_${n}-2`,
+                    number: 2,
+                    state: 'latest',
+                    at: '2026-11-10T09:00:00.000Z',
+                    run_ref: 'run_3',
+                    finding_refs: [],
+                    task_refs: [],
+                    chars: prose.length,
+                    clean: true,
+                    clean_run_ref: `run_clean_narrative_chapter_${n}`
+                },
+                {
+                    id: `rev-narrative_chapter_${n}-1`,
+                    number: 1,
+                    state: 'archived',
+                    at: '2026-11-09T18:00:00.000Z',
+                    run_ref: 'run_2',
+                    finding_refs: [],
+                    task_refs: [],
+                    // Metadata only (R2): the wire sends NO archived prose, which is why the pane diffs against
+                    // `previous_content` rather than against a history row.
+                    chars: 104
+                }
+            ],
+            owed_by_findings: [],
+            writer_busy: false,
+            ...(scores[n] === undefined
+                ? {}
+                : {
+                      scores: [
+                          {
+                              value: scores[n] as number,
+                              vector_hash: `narrative-vector-${n}`,
+                              at: '2026-11-10T10:00:00.000Z',
+                              run_ref: 'run_4',
+                              rationale: `The chapter holds its beats in order; the middle loses the guardrail.`
+                          }
+                      ]
+                  })
+        };
+    });
+
+    return {
+        story_id: storyId,
+        key: 'narrative',
+        mode: 'groups',
+        phrase_id: 'phrase_narrative_1',
+        revision: 2,
+        overview: groups.map((group) => group.content).join('\n\n'),
+        groups,
+        findings: [],
+        tasks: [],
+        review: {
+            mode: 'groups',
+            unwritten_groups: [],
+            written_groups: groups.length,
+            vector: Object.fromEntries(groups.map((group) => [group.id, group.revision])),
+            vector_hash: 'narrative-vector-1',
+            review_seats: 1,
+            reviews_on_current_vector: 1,
+            deep_reviews_on_current_vector: 1,
+            open_findings: 0,
+            blocking_findings: 0,
+            open_tasks: 0
+        },
+        reviewed: reviewedBlock(),
+        seed_head: seed.slice(0, 400),
+        seed_chars: seed.length,
+        seed,
+        // The compiled arm is the ONLY arm this phrase has (T3's pin #5), so the fixture cannot answer `'custom'`:
+        // there is no brief the Author could have typed.
+        seed_source: 'compiled',
+        brief: null,
+        ...overrides
+    };
+}
+
+/**
+ * T6 (2026-11-28) — WHICH READ the fake route answers with, in the two ways the real route picks it.
+ *
+ * `routes.ts:phraseVerbView` chooses the refreshed read from the GROUP ROW's phrase rather than from the verb's name,
+ * and `GET /stories/:id/phrases/:key` chooses it from the key. The fakes have to answer the same way or they cannot
+ * exercise the store's slotting (`state.ts:surfaceOfLockView` / `phraseViewPatch`): a fake that always handed back
+ * Phrase ②'s read would let a prose revise file chapter prose in the contracts cache and the test would still pass.
+ *
+ * THE ROW TEST IS THE FIXTURE's OWN ID, not a rule the desk claims about the wire: `narrativeDetailView` gives its
+ * rows the `entry-narrative_` prefix precisely so the fake can tell the two phrases' rows apart the way the server
+ * does — by which phrase the row belongs to.
+ *
+ * THE CASTS ARE THE PUBLISHED TYPE BEING NARROWER THAN THE ROUTE. `PhraseGroupReviseResult.view` and
+ * `PhraseGroupLockResult.view` name `PhraseView`, while the route answers a chapter row's verb with the phrase's
+ * `PhraseDetailView` (it carries `key`, and `mode`'s word set is per-phrase). The wire shape is the server's, the
+ * assertion is the fixture's, and `state.ts` reads the runtime `key` rather than trusting the field type — which is
+ * the only reading that survives both spellings.
+ */
+function phraseReadForGroupRow(storyId: string, groupId: string): PhraseView {
+    return groupId.startsWith('entry-narrative_')
+        ? (narrativeDetailView(storyId) as unknown as PhraseView)
+        : groupedPhraseView(storyId);
+}
+
+function phraseReadForKey(storyId: string, key: string): PhraseDetailView {
+    return key === PHRASE_NARRATIVE_KEY ? narrativeDetailView(storyId) : phraseDetailView(storyId);
+}
+
+/**
+ * T6 (2026-11-28) — THE LOCK VERB'S ANSWER: the read it was handed, with THIS row's lock fields moved.
+ *
+ * This is what the fake wrote inline for a Summary group before T6, applied to whichever phrase the row belongs to:
+ * the lock fields mean the same thing on a Summary section and on a chapter's prose, so the only change is which row
+ * list it walks. An UNLOCK does not call it — the route answers an unlock with the plain read, and the rows never
+ * gain a `locked: false` key they did not carry, which is what keeps every pre-lock frame a pinned test compares
+ * byte-for-byte.
+ */
+function moveGroupLock(read: PhraseView, groupId: string): PhraseView {
+    return {
+        ...read,
+        groups: read.groups.map((group) =>
+            group.id === groupId
+                ? {
+                      ...group,
+                      locked: true,
+                      locked_revision: group.revision,
+                      locked_by: 'author' as const,
+                      locked_at: '2026-11-09T10:00:00.000Z'
+                  }
+                : group
+        )
     };
 }
 
@@ -775,61 +980,67 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         getPhrase: vi.fn(async (storyId) => phraseView(storyId)),
         // R2 — the Author's rewrite of ONE group. The result carries the fresh `view`, which is what the store
         // commits immediately (one phrases fetch per mutation, so a test can count the calls).
+        //
+        // T6 (2026-11-28) — THE ROW DECIDES WHICH READ COMES BACK, exactly as `routes.ts:phraseVerbView` does. Since
+        // the prose edit goes through this same verb, a fake that always answered the Summary's read would let the
+        // store file a chapter's prose into the Summary's cache and still call the frame green; answering by row is
+        // what lets a test pin the slotting (`state.ts:surfaceOfLockView`/`phraseViewPatch`) against the shape the
+        // server actually sends.
         revisePhraseGroup: vi.fn(
             async (storyId: string, groupId: string, input): Promise<PhraseGroupReviseResult> => ({
                 story_id: storyId,
-                phrase_id: 'phrase_summary_1',
+                phrase_id: groupId.startsWith('entry-narrative_') ? 'phrase_narrative_1' : 'phrase_summary_1',
                 revision: 2,
                 installed: [{ group_id: groupId, group_key: 'premise', revision_id: `rev-${groupId}-2`, number: 2 }],
                 archived: [{ group_id: groupId, group_key: 'premise', revision_id: `rev-${groupId}-1`, number: 1 }],
                 mirror: { summary_id: 'sum_1', fields: ['premise'], written: true },
-                view: groupedPhraseView(storyId)
+                view: phraseReadForGroupRow(storyId, groupId)
             })
         ),
         // R1 — the two lock verbs, defaulted on the revise route's convention: the result carries the
         // refreshed `view` with THIS group's lock fields moved, which is what `state.ts:groupLockWrite`
         // commits. A test that wants a refusal overrides these with a rejecting `vi.fn` (a 409), so the
         // pane's refusal line is pinned against the same shape the server sends.
+        //
+        // T6 (2026-11-28) — and the read is the ROW's phrase's, same as the revise above: the lock route addresses
+        // a row by UUID and answers with the surface that row lives on, so a chapter's lock comes back on the
+        // Narrative read and a Summary section's on the Summary's. `phraseReadForGroupRow` is the one place that
+        // decides, so the two verbs cannot drift apart.
         lockPhraseGroup: vi.fn(
             async (storyId: string, groupId: string): Promise<PhraseGroupLockResult> => ({
                 story_id: storyId,
-                phrase_id: 'phrase_summary_1',
+                phrase_id: groupId.startsWith('entry-narrative_') ? 'phrase_narrative_1' : 'phrase_summary_1',
                 group_id: groupId,
                 locked: true,
                 locked_revision: 1,
                 locked_by: 'author',
                 locked_at: '2026-11-09T10:00:00.000Z',
-                view: groupedPhraseView(storyId, {
-                    groups: groupedPhraseView(storyId).groups.map((group) =>
-                        group.id === groupId
-                            ? {
-                                  ...group,
-                                  locked: true,
-                                  locked_revision: group.revision,
-                                  locked_by: 'author' as const,
-                                  locked_at: '2026-11-09T10:00:00.000Z'
-                              }
-                            : group
-                    )
-                })
+                view: moveGroupLock(phraseReadForGroupRow(storyId, groupId), groupId)
             })
         ),
         unlockPhraseGroup: vi.fn(
             async (storyId: string, groupId: string): Promise<PhraseGroupLockResult> => ({
                 story_id: storyId,
-                phrase_id: 'phrase_summary_1',
+                phrase_id: groupId.startsWith('entry-narrative_') ? 'phrase_narrative_1' : 'phrase_summary_1',
                 group_id: groupId,
                 locked: false,
                 locked_revision: null,
                 locked_by: null,
                 locked_at: null,
-                view: groupedPhraseView(storyId)
+                // The plain read, as this fake always answered: an unlock installs no lock fields, so the rows come
+                // back exactly as the phrase read sends them. The row's phrase still decides WHICH read.
+                view: phraseReadForGroupRow(storyId, groupId)
             })
         ),
         // T-W4 — PHRASE ②'s read, on the same convention as `getPhrase`: a SEPARATE route with its own cache slot
         // (`snapshot.phraseDetails`), so the default is the plain read and a Phrase ② test overrides it
         // (`fakeApi({ getPhraseDetail: vi.fn(async () => phraseDetailView('s1', {…})) })`).
-        getPhraseDetail: vi.fn(async (storyId) => phraseDetailView(storyId)),
+        //
+        // T6 (2026-11-28) — THE KEY IS AN ARGUMENT HERE, and the fake honours it the way `routes.ts` does: asking for
+        // `narrative` answers the chapter-prose read, and every other key keeps Phrase ②'s. A fake that ignored the
+        // key would make the store's third cache unreachable from a shell test — the desk would appear to file the
+        // prose rows somewhere and a slotting test could not tell `narrativeDetails` from `phraseDetails`.
+        getPhraseDetail: vi.fn(async (storyId, key) => phraseReadForKey(storyId, key)),
         // T-W4 — the on-demand start. The default answers the COMPILED arm (what the handoff button sends) with the
         // started phrase read, which is what `state.ts:startPhrase` commits straight away; a test that wants the
         // 409 (already started / no compiled Summary / empty custom text) overrides this with a rejecting `vi.fn`,
@@ -846,12 +1057,20 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
                         ? (input.text ?? '')
                         : 'A smuggler pays the tide to cross the salt road, and the road collects.',
                 started: { phrase_id: 'phrase_plotlines_1', key, started_at: '2026-11-09T10:00:00.000Z' },
-                // R11 — THE TWO POINTER FIELDS ARE ON THE WIRE, so the fake that stands in for the route has to
-                // carry them too. This one never moves the crew (the book's Summary is not signed off in any
-                // fixture), and the reason is the SERVER'S OWN sentence, character for character, so a desk test
-                // that renders it under a successful start is rendering what the route would print (L-13).
-                phase_opened: false,
-                phase_open_reason: `the Summary is not signed off, so the crew stays on Phrase ①: POST /stories/${storyId}/lock is the act that signs phase summary off and opens phase plotlines (L-33: a phase is entered only with every earlier phase locked)`,
+                // R11 / T1 — THE TWO POINTER FIELDS ARE ON THE WIRE, so the fake that stands in for the route has to
+                // carry them too, and T7 re-points them at what the route ACTUALLY answers now: a Phrase ② start
+                // signs the unsigned phase below it (`routes.ts:lockAndOpenPhaseOnStart` → `engine.signOffPhase`),
+                // ends that phase's runs, and moves the pointer, so on a book with an unsigned Summary — every
+                // fixture book here — the press answers `phase_opened: true` with an empty reason. The two arms
+                // that still answer `false`, each with its own sentence pinned by the server's
+                // `api/phrase-start-routes.test.ts`, are: the Story already at or past the phase —
+                // `the Story is already in phase plotlines, which is where the loop's pointer belongs; a Plotlines
+                // Phrase start does not move it again (L-7: each phase transition is the Author's sign-off)` — and
+                // the pointer write failing after the phrase row committed. A test that wants either one overrides
+                // this whole verb with its own `vi.fn` rather than editing the default, which is what keeps the
+                // default a faithful copy of the route (L-13).
+                phase_opened: true,
+                phase_open_reason: '',
                 view: phraseDetailView(storyId)
             })
         ),
@@ -883,6 +1102,27 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         // R1 (W2) — THE CATALOG the create form's selector is built from: the server's own rows, mocked verbatim
         // (`PHRASE_CATALOG_ROWS`). A form that read this list from a fixture of its own would be a second catalog.
         getPhraseCatalog: vi.fn(async (): Promise<PhraseCatalogEntry[]> => PHRASE_CATALOG_ROWS.map((row) => ({ ...row }))),
+        // T4 (AC2a) — the custom ADD. The fake answers a FULL catalog row (the desk's `PhraseCatalogEntry`
+        // needs every field the presets carry) with `custom: true`, echoing the pressed key/title and the
+        // optional description, at the end of the catalog's order. Tests that want a collision refusal
+        // replace this mock; the point here is that a successful add is legible to the rail without the test
+        // hand-assembling a row.
+        createPhrase: vi.fn(async (input) => ({
+            key: input.key,
+            title: input.title,
+            description: input.description ?? '',
+            order: PHRASE_CATALOG_ROWS.length + 1,
+            enabled: true,
+            starts_on_demand: false,
+            starts_on_create: false,
+            entry_policy: 'none' as const,
+            brief_kind: 'none' as const,
+            seed_source: 'story_idea' as const,
+            enters_phase: null,
+            custom: true
+        })),
+        // T4 (AC2c) — the custom REMOVE: `{deleted: <key>}`, the same shape `deleteStory` answers.
+        deletePhrase: vi.fn(async (key) => ({ deleted: key })),
         // T-W4 — ONE CHAPTER ENTRY's hand revision: the revise envelope, but with the PHRASE ② read as `view`
         // (`routes.ts:phraseVerbView` answers the phrase that was written, never the Summary by default).
         revisePhraseEntry: vi.fn(
@@ -948,6 +1188,43 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
             sections: [],
             degraded: false
         })),
+        // T2 (2026-11-28) — THE WORKSPACE KNOWLEDGE SURFACE. The defaults are the fixture rows, so a shell test
+        // that clicks the rail's Characters / Locations / Items rows sees real entries on the first frame; a test
+        // that wants the unread state overrides this with `vi.fn(async () => { throw new ApiError(503, …) })` or
+        // an empty surface, exactly as the phrase reads do.
+        //
+        // THE FAKE CARRIES NO STORY ARGUMENT, because the route does not: the same rows answer for every book,
+        // which is what lets a test pin "knowledge is not filtered by the open Story".
+        getWorkspaceKnowledge: vi.fn(async () => fixtureKnowledgeEntries()),
+        // The POST answers the REQUEST, in `pending`, echoing the body the pane sent — never an entry. A research
+        // pass is a separate thread, so a fake that landed an entry here would let a test assert an entry the
+        // real desk could not have read yet.
+        createKnowledgeRequest: vi.fn(async (input) => ({
+            id: 'kreq_new',
+            rev: 1,
+            created_at: '2026-11-09T10:00:00.000Z',
+            updated_at: '2026-11-09T10:00:00.000Z',
+            kind: input.kind,
+            subject: input.subject,
+            ...(input.brief === undefined ? {} : { brief: input.brief }),
+            // T4 (AC0) — the canonical row: the field is `status`, there is no `requested_by`, and the send
+            // answers in the OPEN state. The `dispatch` half of the 201 (`{request, dispatch}`) is unwrapped
+            // by `api.ts:createKnowledgeRequest`, so the fake answers the row, envelope-free — and the binding
+            // it names rides back on the row itself when the server binds one.
+            status: 'pending' as const,
+            story_id: 's1',
+            // D5 — the pair the mirror now REQUIRES: this send binds a book, so `story_id` names it, and the
+            // queue row does not exist until the bound Story's sweep claims it.
+            work_item_ref: null,
+            requested_at: '2026-11-09T10:00:00.000Z'
+        })),
+        // D1 (2026-11-29) — this fake stands in for the CLIENT, and the client resolves to ROWS
+        // (`api.ts:listKnowledgeRequests` unwraps the route's `{ requests: [...] }` envelope). The envelope
+        // itself is pinned where the wire is: `api.knowledge.test.ts` stubs `fetch` with the envelope, and
+        // `StorylineApp.knowledge.test.tsx` mounts the desk over the REAL client method to prove the pane
+        // paints those envelope rows. A fake of this method that answered the envelope would be the desk
+        // disagreeing with its own client, not the desk agreeing with the server.
+        listKnowledgeRequests: vi.fn(async () => fixtureKnowledgeRequests()),
         listAgents: vi.fn(async () => [
             {
                 kind: 'writer',

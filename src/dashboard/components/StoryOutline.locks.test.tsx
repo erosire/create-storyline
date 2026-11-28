@@ -123,26 +123,26 @@ describe('StoryOutline — a locked group says so in its row (R1)', () => {
             />
         );
 
-        // The name is composed from the row's text: the title, the lock word, then the badge's own label and the
-        // score's. The unlocked fixture's name for the same row is
-        // `'Premise 1 open Critical or Major finding open findings to answer Score 84%'`, so the ONLY difference
+        // The name is composed from the row's text: the title, its current revision, the lock word, then the badge's
+        // own label and the score's. The unlocked fixture's name for the same row is
+        // `'Premise v3 1 open Critical or Major finding open findings to answer Score 84%'`, so the ONLY difference
         // is the one word — which is the whole acceptance ("the user sees which sections are locked").
         expect(
             screen.getByRole('button', {
-                name: 'Premise Locked 1 open Critical or Major finding open findings to answer Score 84%'
+                name: 'Premise v3 Locked 1 open Critical or Major finding open findings to answer Score 84%'
             })
         ).toBeTruthy();
         // An Editor's lock is legible as a lock in the name too; the WHO is on the tooltip, where the rail puts
         // every fact 320px cannot fit.
         expect(
             screen.getByRole('button', {
-                name: 'Theme Locked writer 2 open Critical or Major findings open findings to answer Score 71%'
+                name: 'Theme v1 Locked writer 2 open Critical or Major findings open findings to answer Score 71%'
             })
         ).toBeTruthy();
         // And the two open rows keep the names the suite already pins, with no stray word.
         expect(
             screen.getByRole('button', {
-                name: 'Promise 2 open Critical or Major findings open findings to answer Score 62%'
+                name: 'Promise v2 2 open Critical or Major findings open findings to answer Score 62%'
             })
         ).toBeTruthy();
     });

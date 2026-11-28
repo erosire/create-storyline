@@ -12,8 +12,9 @@
 //     handoff button and the Settings dial decide from what the server projected rather than from row counts;
 //   - the three Phrase ② verbs are bound on the action object in the LOCAL shapes the panes call, and each binding
 //     addresses the pinned route with the Story the Author is standing on;
-//   - the rail lists two phrases (Summary, Plotlines) with Characters moved off the numbered rail into
-//     Supplements, and a Phrase ② row's address is `plotlines-group:<uuid>` beside the Summary's
+//   - the rail lists two phrases (Summary, Plotlines) with Characters in the WORKSPACE Knowledge section
+//     beside Locations and Items (T2, 2026-11-28 — it used to be the "Supplements" sheet), and a Phrase ② row's
+//     address is `plotlines-group:<uuid>` beside the Summary's
 //     `summary-group:<uuid>` — the prefix, not a row count, is what tells the two panes apart.
 import { describe, expect, it, vi } from 'vitest';
 import { act, screen } from '@testing-library/react';
@@ -51,9 +52,15 @@ vi.mock('./components/StoryView', () => {
                 entryId: string,
                 input: { plotpoints: { must_happen: string; must_change: string }; note?: string }
             ) => void;
+            // T2 — the desk-side knowledge request, bound by `shell-binding.ts` with NO Story scope.
+            requestKnowledge?: (input?: { kind?: string; subject?: string; brief?: string }) => unknown;
         };
         selection?: { panel: string; ref?: string };
         onSelect?: (selection: { panel: string; ref?: string }) => void;
+        // T2 (2026-11-28) — the WORKSPACE knowledge frame, threaded as its OWN prop. The stub's `view` type does
+        // not name it, and that is the point: a shell that folded the rows into the per-Story frame would not
+        // compile against this stub, and the desk would be one refactor away from filtering knowledge by book.
+        knowledge?: { entries: Record<string, unknown[]> | null; requests: unknown[]; error?: string | null };
     }) => (
         <div data-testid="story-view">
             {`title:${props.view.story.title}`}
@@ -70,12 +77,30 @@ vi.mock('./components/StoryView', () => {
                 Summary surface exactly as it was, and `phrase:none` beside `detail:none` is a different frame from
                 a book that has neither read. */}
             {`phrase:${props.view.phrase ? props.view.phrase.mode : 'none'}`}
+            {/* T2 — THE WORKSPACE KNOWLEDGE FRAME, printed as the counts of what the shell actually threaded.
+                `absent` (no prop at all), `unread` (the read has not landed), and `3:6` (three entry buckets and
+                six requests) are three different frames, and only the last one lets a pane show rows. */}
+            {`knowledge:${
+                props.knowledge === undefined
+                    ? 'absent'
+                    : props.knowledge.entries === null || props.knowledge.entries === undefined
+                      ? 'unread'
+                      : `${Object.keys(props.knowledge.entries).length}:${props.knowledge.requests.length}`
+            }`}
+            {`knowledgeError:${props.knowledge?.error ?? 'none'}`}
+            {/* The frame is NOT a field of the Story frame. `'knowledge' in view` would be the desk implying a
+                per-book slice again, which is the ownership claim T2 removes. */}
+            {`viewHasKnowledge:${'knowledge' in props.view || 'cast' in props.view ? 'yes' : 'no'}`}
             {/* Phrase ②'s failure must NOT arrive in the Summary read's slot — they are two routes about two
                 surfaces, and the Summary pane may not print a sentence about chapter entries. */}
             {`error:${props.view.phraseError ?? 'none'}`}
             {`setMode:${typeof props.actions?.setPlotlinesMode === 'function' ? 'bound' : 'none'}`}
             {`start:${typeof props.actions?.startPhrase === 'function' ? 'bound' : 'none'}`}
             {`revise:${typeof props.actions?.revisePhraseEntry === 'function' ? 'bound' : 'none'}`}
+            {/* T2 — the request verb has to be bound for the pane's button to be enabled at all
+                (`knowledge-pane.tsx`'s `canAsk` reads exactly this), so the desk-side affordance is pinned here
+                rather than only in the pane test. */}
+            {`requestKnowledge:${typeof props.actions?.requestKnowledge === 'function' ? 'bound' : 'none'}`}
             {`ref:${props.selection?.ref ?? 'header'}`}
             {/* The three writes, fired in the LOCAL shape each pane uses (the shell's binding is what drops the
                 Story id), so a binding that lost the scope would address the wrong book below. */}
@@ -169,10 +194,12 @@ function plotlinesHarness(
                             ? String(input.text ?? '')
                             : 'A smuggler pays the tide to cross the salt road, and the road collects.',
                     started: { phrase_id: 'phrase_plotlines_1', key, started_at: '2026-11-09T10:00:00.000Z' },
-                    // R11 — the two pointer fields every Start receipt carries. This fake's book has an unsigned
-                    // Summary, so the crew does not move, and the reason is the route's own sentence.
-                    phase_opened: false,
-                    phase_open_reason: `the Summary is not signed off, so the crew stays on Phrase ①: POST /stories/${storyId}/lock is the act that signs phase summary off and opens phase plotlines (L-33: a phase is entered only with every earlier phase locked)`,
+                    // R11 / T1 — the two pointer fields every Start receipt carries. This fake's book has an
+                    // unsigned Summary, and a Phrase ② start signs that phase off, ends its crew and moves the
+                    // pointer in its own act (`routes.ts:lockAndOpenPhaseOnStart`), so the press reports the move
+                    // and no reason (T7 corrected the old claim that the crew stayed behind).
+                    phase_opened: true,
+                    phase_open_reason: '',
                     // The receipt's own view is `groups`: the mode the start created is immutable, so the read the
                     // desk commits cannot disagree with the receipt about which pipeline this book is on.
                     view: phraseDetailView(storyId)
@@ -206,6 +233,11 @@ async function mountPlotlines(
 }
 
 const desk = (): string => String(screen.getByTestId('story-view').textContent);
+
+/** The call list of one mocked route, as plain argument tuples (the "no Story in it" pins read this shape). */
+function callsOf(mock: unknown): unknown[][] {
+    return (mock as { mock: { calls: unknown[][] } }).mock.calls;
+}
 
 describe('StorylineApp — Phrase ②’s read reaches the desk’s one model (T-W4)', () => {
     it('carries the chapter entries into the model as their own field, on the story’s own dial', async () => {
@@ -377,26 +409,59 @@ describe('StorylineApp — the Phrase ② verbs are bound on the model’s actio
 });
 
 describe('StorylineApp — the rail lists two phrases and keeps the two addresses apart', () => {
-    it('numbers Summary ① and Plotlines ②, and moves Characters off the rail into Supplements', async () => {
+    // T2 (2026-11-28) — the section Characters moved into is the WORKSPACE Knowledge one, and its testid moved
+    // with it (`outline-supplements` → `outline-knowledge`). What this test exists to keep apart is unchanged:
+    // the numbered rail is the pipeline, and a row that is not a phrase wears no phrase number.
+    it('numbers Summary ① and Plotlines ②, and keeps Characters in the workspace Knowledge section', async () => {
         await mountPlotlines({ mode: 'groups' });
 
         const outline = screen.getByTestId('story-outline');
 
-        // The numbered rail is the pipeline: two phrases, in order. Chapters is not on the rail at all, and
-        // Characters is no longer a numbered phrase.
+        // The numbered rail is the pipeline, in order. Chapters is not on the rail at all, and Characters is no
+        // longer a numbered phrase. T6 (2026-11-28) adds PHRASE ③ — Narrative, the chapter PROSE that IS phase 3 —
+        // so the pipeline reads three rows deep; the two addresses this file exists to keep apart are unaffected.
         expect(
             Array.from(outline.querySelectorAll('.outline-item--phrase .outline-name')).map((row) => row.textContent)
-        ).toEqual(['Summary', 'Plotlines']);
+        ).toEqual(['Summary', 'Plotlines', 'Narrative']);
 
         const characters = Array.from(outline.querySelectorAll<HTMLButtonElement>('button')).find(
             (row) => row.textContent?.includes('Characters')
         );
 
         expect(characters ?? null).not.toBeNull();
-        expect(characters?.closest('[data-testid="outline-supplements"]') ?? null).not.toBeNull();
-        // A supplement wears the folder row's class, not the phrase row's: the tick and the phrase state belong to
-        // the pipeline, and Characters has neither.
+        expect(characters?.closest('[data-testid="outline-knowledge"]') ?? null).not.toBeNull();
+        // A knowledge subdirectory wears the folder row's class, not the phrase row's: the tick and the phrase
+        // state belong to the pipeline, and Characters has neither.
         expect(characters?.className).not.toContain('outline-item--phrase');
+        // T2 — and the section is THREE rows deep, in the wire's kind order, with the old heading gone.
+        expect(
+            Array.from(outline.querySelectorAll('[data-testid="outline-knowledge"] .outline-name')).map(
+                (row) => row.textContent
+            )
+        ).toEqual(['Characters', 'Locations', 'Items']);
+        expect(outline.textContent).not.toContain('Supplements');
+    });
+
+    // T2 (2026-11-28) — R1/R6 at the shell. The pane tests can only prove what they are GIVEN; what they cannot
+    // see is that the desk's frame is the WORKSPACE's: one read, no Story argument, the same rows for every
+    // book, and the frame arriving beside the Story frame rather than inside it.
+    it('threads the workspace knowledge frame beside the Story frame, and binds the request verb', async () => {
+        const { client, store } = await mountPlotlines({ mode: 'groups' });
+
+        // `3:6` — the three entry buckets and the six requests the fake workspace answered. Not `absent` (the
+        // shell forgot to thread it) and not `unread` (the shell never asked).
+        expect(desk()).toContain('knowledge:3:6');
+        expect(desk()).toContain('knowledgeError:none');
+        // The frame is not a field of the Story frame, and the retired `cast` slice is not back either.
+        expect(desk()).toContain('viewHasKnowledge:no');
+        // The pane's button is only as real as this binding.
+        expect(desk()).toContain('requestKnowledge:bound');
+        // ONE workspace read per desk refresh — and it took no Story id. The exact count is `reload()` plus the
+        // shell's own `start()`, which is not the claim; the claim is that no call names a Story, and the per-Story
+        // scoping itself is pinned where the flights are decided (`state.knowledge.test.ts`).
+        expect(callsOf(client.getWorkspaceKnowledge).every((args) => args.length === 0)).toBe(true);
+        expect(client.getWorkspaceKnowledge).toHaveBeenCalled();
+        expect(store.getSnapshot().workspaceKnowledge.entries).not.toBeNull();
     });
 
     it('addresses a Phrase ② entry as plotlines-group:<uuid> beside the Summary’s summary-group:<uuid>', async () => {

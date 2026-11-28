@@ -507,8 +507,23 @@ export interface Plotline extends StoredRecord {
      * R5 (W2) — THE LINES OF DIALOGUE THIS CHAPTER HAS TO LAND, speaker inline (`Mara: "The gate is open."`).
      * Optional; an absent key and an empty list mean the same thing on screen (the chapter owes no lines), and
      * nothing renders a blank row for either.
+     *
+     * T4 (2026-11-28) — THIS IS THE LEGACY SPELLING of {@link guardrails}, not a second list. The field the desk
+     * writes and renders is `guardrails`; a row that carries only `dialogue` is a row nobody migrated, and
+     * `story-contract.ts:plotlineGuardrailsOf` FOLDS these items into the guardrails list rather than treating
+     * them as an alternative. Nothing on this desk sends `dialogue` any more; the server folds the stored rows
+     * the same way on its side of the wire.
      */
     dialogue?: string[];
+    /**
+     * T4 (2026-11-28) — THE THINGS THIS CHAPTER HAS TO LAND EXACTLY. A guardrail is the Author's word for the
+     * part of a contract that leaves no room for guessing — a line of dialogue, a thought, an exchange of tokens
+     * — as opposed to a beat, which the Writer may realize any number of ways and therefore realizes
+     * differently than asked. Optional for the same reason `beats` is optional on the row type: a chapter
+     * contracted before the field carries none, and an absent key and an empty list are the same fact on screen
+     * (the chapter owes nothing exact), so nothing renders a blank section for either.
+     */
+    guardrails?: string[];
     /** DEPRECATED (§4.3's pre-beat shape) — read only through `plotlineBeatsOf`; never written again (R5). */
     must_happen?: string;
     /** DEPRECATED — the "what is different at the end" half of the old contract; its rule is C-3/C-8's last beat now. */
@@ -555,18 +570,13 @@ export interface Chapter extends StoredRecord {
     /** `n/m criteria passed` — rendered, never scored (P6). */
     last_score?: string;
 }
-/** §4.5 / D-9: `state_now` is a TRACKED fact — a reviewer checks behaviour against `arc` + `state_now`, not vibes (C-9). */
-export interface CastMember extends StoredRecord {
-    story_id: string;
-    name: string;
-    want?: string;
-    need?: string;
-    arc?: string;
-    voice?: string;
-    state_now?: string;
-    traits?: string;
-    gender?: string;
-}
+// §4.5 / D-9's `cast` COLLECTION IS RETIRED, and this mirror retires with it. The cast sheet the
+// crew used to build per book (`state_now` as a tracked fact, checked by a reviewer against `arc`)
+// unifies into the WORKSPACE's Knowledge characters — {link WorkspaceKnowledgeEntry} below — so a
+// person is one entry the whole workspace shares instead of one row per Story. There is deliberately
+// NO replacement story-level cast concept here: `GET /stories/:id` stops carrying a `cast` slice, the
+// desk reads `GET /knowledge`, and a desk type invented for "the story's characters" would be a second
+// owner of a fact the workspace already owns.
 /**
  * §4.6 / D-10: the continuity facts. Mechanical checks over this collection (a setup with
  * no payoff, a timeline out of order, a fact contradiction on a shared key) are CODE
@@ -677,6 +687,20 @@ export interface Verdict extends StoredRecord {
  */
 export interface Finding extends StoredRecord {
     story_id: string;
+    /**
+     * R10 (2026-11-29) — WHICH PHRASE this claim belongs to, and it is NOT optional: the server answers a
+     * non-null key on EVERY finding row of every response (`server/api/projections.ts` derives it from the
+     * unit the row names — the phrase whose group set holds the target, else the phrase the target's own
+     * record belongs to). The desk's Findings folder used to be one story-level list, which is the surface
+     * the Author rejected: a finding is about one phrase's artifact, so it renders inside that phrase and
+     * the rail lists it nowhere else.
+     *
+     * WHY THE TYPE IS `string` AND NOT A CLOSED UNION. Since R11 an Author may add a custom phrase through
+     * `GET /phrases`, so the key set is workspace data, not a compile-time list (the same P15 rule that put
+     * `story.phrase_started` on `Record<string, boolean>`). Every surface that reads it must therefore
+     * handle a key it has no row for — the fallback words live in `story-nav.phraseSpecFor`.
+     */
+    phrase_key: string;
     target_ref: string;
     criterion_ref: string;
     title: string;
@@ -1073,6 +1097,137 @@ export interface KnowledgeEntry extends StoredRecord {
     seen_count: number;
     /** The Researcher role name/run that last wrote it (P11 attribution). */
     author: string;
+}
+// ---------------------------------------------------------------------------
+// WORKSPACE KNOWLEDGE — the desk's mirror of `GET /v1/storyline/knowledge` (T2, 2026-11-28)
+//
+// WHY THIS IS NOT `KnowledgeEntry` ABOVE, and why the names differ on purpose. §3.2's
+// `KnowledgeEntry` is the RESEARCHER's per-Story artifact: it carries `story_id`, a `topic`/`claim`
+// dedupe pair, an `importance` for the prompt compiler's filter, and it dies with the book. The
+// surface below is the workspace's: three canonical kinds the Author and the Editor browse —
+// Characters, Locations, Items — one row per subject, shared by every Story, and it SURVIVES a Story
+// deletion precisely because no row names a Story. A single name for both would make
+// `GET /knowledge` and `GET /stories/:id/knowledge` ({@link StoryKnowledgeTree}, the 9-section story
+// projection in `api.ts`) look like two routes over one record. They are not.
+//
+// NEITHER IS A STORY COLLECTION. These rows are not in `CollectionName`/`CollectionRecords` below —
+// that registry is the per-Story §4 model, and a workspace row has no `story_id` to be scoped by.
+// ---------------------------------------------------------------------------
+
+/**
+ * The canonical knowledge kinds the workspace rail offers as subdirectories: `characters`,
+ * `locations`, `items`.
+ *
+ * A knowledge row is whatever the Author or the Editor asked for, NOT a verified real-world thing: a
+ * "character" may be invented, or a portrait of someone alive written as fiction, and a "location"
+ * may be a room in a house that does not exist. The kind says which SHEET the subject belongs on,
+ * never whether it is true.
+ */
+export type WorkspaceKnowledgeCategory = 'characters' | 'locations' | 'items';
+
+/**
+ * The three kinds in rail order (Characters, Locations, Items). Exported as data so the rail's
+ * subdirectories, the request form's selector and the fixtures all enumerate the wire vocabulary from
+ * one place — the same reason `CollectionName` is a union rather than three hand-written lists.
+ */
+export const WORKSPACE_KNOWLEDGE_CATEGORIES: readonly WorkspaceKnowledgeCategory[] = [
+    'characters',
+    'locations',
+    'items'
+];
+
+/**
+ * One workspace knowledge row: a subject, and what the workspace knows about it.
+ *
+ * `kind` + `title` + `detail` is the whole contract the desk needs, and the desk renders exactly that:
+ * a character's want/need/arc, a location's geography, an item's provenance all arrive as `detail`
+ * text, so a pane never has to know the shape of one kind's payload to show it. `author` is the
+ * attribution the desk prints (P11's rule: the Author sees who wrote the row); `request_id` is the
+ * research request that produced it, when one did — the desk links a fulfilled row back to the request
+ * without a second join.
+ */
+export interface WorkspaceKnowledgeEntry extends StoredRecord {
+    kind: WorkspaceKnowledgeCategory;
+    /** The subject as the workspace names it ("Hale", "The sealed stack", "The refusal citation"). */
+    title: string;
+    /** What is known about the subject. Absent means the row was opened without content yet. */
+    detail?: string;
+    /** Who wrote it last: an employee role, or `author` for an Author's own note. */
+    author?: string;
+    /** The `WorkspaceKnowledgeRequest` that produced this row, when research answered one. */
+    request_id?: string;
+}
+
+/**
+ * `knowledge_requests.status` — where a research request stands.
+ *
+ * T4 (2026-11-29) — the WIRE FIELD IS `status` (the mirror used to call it `state`); these are the four
+ * words the server answers with, and the type keeps its name because it names the LADDER, not the key.
+ *
+ * `pending` is queued and nothing has been read; `researching` is a live Researcher thread;
+ * `fulfilled` means an entry exists (and `entry_id` names it); `refused` means the Researcher answered
+ * "nothing to find" or the route gave up, and `note` says which in the server's own words (L-13).
+ */
+export type WorkspaceKnowledgeRequestState = 'pending' | 'researching' | 'fulfilled' | 'refused';
+
+/**
+ * A request for knowledge, from the Author's pane or the Editor's directive: "find out about X".
+ *
+ * It is the desk's only write into the knowledge surface — the desk never edits an entry itself, which
+ * is the same rule the cast sheet lived by (a pane may ask, the crew writes). The ROW is workspace-scoped
+ * (it is not keyed by a Story and it survives one), while the WORK is bound: since the R2 reconciliation
+ * the server answers a `POST /knowledge/requests` with the request plus a `dispatch` naming the book it
+ * bound the research to, and `story_id`/`work_item_ref` here are that binding read back.
+ */
+export interface WorkspaceKnowledgeRequest extends StoredRecord {
+    kind: WorkspaceKnowledgeCategory;
+    /** What to research, in the requester's words. */
+    subject: string;
+    /** Optional scope: what the answer has to be good for. */
+    brief?: string;
+    /**
+     * T4 (2026-11-29) — THE FIELD IS `status`, NOT `state`. The desk mirrored `state` through T2 and the
+     * canonical wire says `status`; the four WORDS are unchanged (`WorkspaceKnowledgeRequestState`). The
+     * rename is not cosmetic: a row that arrives carrying `status` and is read as `.state` renders an EMPTY
+     * status chip — the silent-drift failure this reconciliation closes — so every read site in the desk
+     * (`knowledge-pane.tsx`, the fixtures, the fakes) now says `status` too.
+     */
+    status: WorkspaceKnowledgeRequestState;
+    /** The entry research produced, once the request is `fulfilled`. */
+    entry_id?: string;
+    /** The server's own sentence for a refusal or an open wait (L-13: quoted, never rewritten). */
+    note?: string;
+    /**
+     * R2 — the book the request is bound to. The Author's form sends NO story scope
+     * (`api.ts:KnowledgeRequestInput` is `{kind, subject, brief?}`); the SERVER binds one — an explicit
+     * story, else the lowest-id open story, else the request stays open — and this field is the read-back of
+     * that binding.
+     *
+     * D5 (2026-11-29) — it is `string | null`, NOT optional. The create route always writes the binding
+     * (`packages/underload/storyline/src/server/api/routes.ts:2129` sends `story_id: bound`, and `bound` is
+     * `null` when no Story is open), and the row view spreads that column verbatim
+     * (`api/projections.ts:knowledgeRequestRowView:2715`), so an unbound request answers a LITERAL `null`
+     * rather than omitting the key. An optional prop models "the server said nothing" as a legal read, which
+     * is how a consumer ends up printing `undefined` where the wire said `null` — the same drift D4 closed on
+     * the dispatch half of the receipt. Consumers that only ask "is it bound?" keep working: `null` is falsy.
+     */
+    story_id: string | null;
+    /**
+     * D5 (2026-11-29) — the queue row research hangs off, and "none yet" is a VALUE here, not a missing prop.
+     * The canonical server shape is `story_id?`/`work_item_ref?: string | null`
+     * (`packages/underload/storyline/src/shared/types.ts:1459`/`:1461`); the create route writes `story_id`
+     * ALWAYS — a literal `null` when no Story is open — and the row view spreads that column verbatim
+     * (`api/projections.ts:knowledgeRequestRowView:2715`), so an unbound request answers `null` rather than
+     * omitting the key. `work_item_ref` is the one key the wire may still leave off, before the loop's sweep
+     * arms it; both readings mean "unbound", so the desk mirror pins the pair as required `string | null`: a
+     * consumer of an unbound row gets `null` (falsy, printable as "none") instead of a THIRD state spelled
+     * `undefined`, and a fixture has to say which one it means.
+     */
+    work_item_ref: string | null;
+    /** When the request was filed, in the server's words; `created_at` stays the row's own revision instant. */
+    requested_at?: string;
+    /** When it reached `fulfilled`/`refused`; absent while the row is still open. */
+    resolved_at?: string;
 }
 /**
  * `seed_briefs.status` — `draft` while the Editor is still structuring, `accepted` once the
@@ -1600,19 +1755,24 @@ export interface SummaryScore extends StoredRecord {
     work_item_ref: string;
 }
 /**
- * The 20 §4 collection names plus the five this redesign appends, in §4 order.
+ * The 20 §4 collection names plus the ones this redesign appends, in §4 order — MINUS `cast` and
+ * `knowledge`, the two names the workspace Knowledge surface retired from the STORY registry (see the note
+ * where `CastMember` used to stand above, and the workspace-knowledge header under §3.2): the cast sheet and
+ * the knowledge rows are one WORKSPACE row each now, not one per Story, so the per-Story registry has no
+ * place to put them. The desk mirror drops both because the server does — `COLLECTION_NAMES`
+ * (`packages/underload/storyline/src/shared/types.ts:2192`) lists neither; `WORKSPACE_COLLECTION_NAMES`
+ * holds them instead.
  * Exported as data so the store, the persistence
  * layer and the dashboard can enumerate the model without hardcoding the list in three
  * places (P15: adding a collection must touch one file).
  *
- * The last three are the Phase-1 research pipeline's (§3.2-§3.4): `knowledge`, `seed_briefs`,
- * `sample_reviews`. They are APPENDED, never inserted, because the original 17 are pinned §4
- * names and their relative order is what old snapshots were written in. New collections are
- * additive: every snapshot reader walks this registry, so an old `store.json` loads with the
- * new collections empty (§11.1).
+ * The remaining Phase-1 names are `seed_briefs` and `sample_reviews` (§3.2-§3.4). They are APPENDED, never
+ * inserted, because the original 17 are pinned §4 names and their relative order is what old snapshots were
+ * written in. New collections are additive: every snapshot reader walks this registry, so an old `store.json`
+ * loads with the new collections empty (§11.1).
  */
 
-export type CollectionName = 'stories' | 'summaries' | 'plotlines' | 'chapters' | 'cast' | 'ledger' | 'tasks' | 'digests' | 'verdicts' | 'findings' | 'goals' | 'templates' | 'runs' | 'directives' | 'revisions' | 'ideas' | 'proposals' | 'knowledge' | 'seed_briefs' | 'sample_reviews' | 'phrases' | 'phrase_groups' | 'group_revisions' | 'summary_scores' | 'plotline_briefs';
+export type CollectionName = 'stories' | 'summaries' | 'plotlines' | 'chapters' | 'ledger' | 'tasks' | 'digests' | 'verdicts' | 'findings' | 'goals' | 'templates' | 'runs' | 'directives' | 'revisions' | 'ideas' | 'proposals' | 'seed_briefs' | 'sample_reviews' | 'phrases' | 'phrase_groups' | 'group_revisions' | 'summary_scores' | 'plotline_briefs';
 /**
  * `collection -> record type`. The store's typed accessors and the snapshot format both
  * derive from this map, so a new collection is one entry here plus one Store field.
@@ -1622,7 +1782,6 @@ export interface CollectionRecords {
     summaries: Summary;
     plotlines: Plotline;
     chapters: Chapter;
-    cast: CastMember;
     ledger: LedgerEntry;
     tasks: Task;
     digests: Digest;
@@ -1648,8 +1807,8 @@ export interface CollectionRecords {
 export type AnyRecord = CollectionRecords[CollectionName];
 /**
  * `collection -> id singular`, used for the store's `${singular}_${n}` ids (W1). Two
- * collections need a real singular rather than a de-pluralised name (`cast` → a character
- * row, `ledger` → one entry), which is exactly why the map is explicit.
+ * collections need a real singular rather than a de-pluralised name (`ledger` → one entry, and
+ * `cast` did → a character row until the workspace Knowledge surface replaced it), which is exactly why the map is explicit.
  */
 
 /**

@@ -13,8 +13,9 @@
 //      `state.ts:groupLockErrors` map; absent means "no refusals", which is NOT the same claim as success, and the
 //      pane looks one group's sentence up by `api.ts:groupLockKey` (this file pins the map reaching the frame;
 //      `SummaryGroupPane.locks.test.tsx` pins the sentence rendering).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { shellActions, storyViewData } from './shell-binding';
+import { ApiError, type PhaseLockReceipt, type PhaseLockResult } from './api';
 import { fakeHarness, storyRow, storyView } from './testing/shell-fakes';
 
 /** A loaded Story whose shell scope is `story_1` — the shape every binding resolves against. */
@@ -156,5 +157,96 @@ describe('shell-binding — the refusal set rides the frame, absent when there i
         expect(all.phraseError).toBe('this Story has no Summary Phrase');
         expect(all.reviewedError).toBe('no Reviewed Summary to choose');
         expect(all.groupLockErrors).toEqual({ 'story_1:grp-ending': refusal });
+    });
+});
+
+// ---------------------------------------------------------------------------
+// T4 (W4) — THE ACCEPT'S RECEIPT REACHES THE SHELL THAT LANDS THE RAIL
+//
+// `onPhraseOpened` is the one event the binding sends up, and the rail's landing is decided from it. Before T4 the
+// Accept handed up only "a lock succeeded", and the shell had to ask the projection whether Phrase ② existed — a
+// read of the book a commit behind the verb that just created it, which is the desk standing on Phrase ① after the
+// click that opened Phrase ②. The receipt rides with the event, read by the SAME tolerant reader the store uses
+// (`api.ts:lockReceiptOf`), so the two consumers of one body cannot disagree about whether there was one.
+//
+// The other half of the rule stays pinned here too: the hook fires on SUCCESS only. A 409 from the lock is a refusal
+// (`mutate` answers `null`), and a rail that jumped on a refused accept moved the Author out of the phase that
+// raised the sentence.
+// ---------------------------------------------------------------------------
+describe('shell-binding — the accept hands its receipt to the landing hook (T4)', () => {
+    /** The same bound Story, with the shell's landing hook recorded. The stub is typed as the real verb
+     *  (`ApiClient.lockPhase`) so a body that stops matching `PhaseLockResult` fails HERE rather than silently
+     *  widening the fake past the wire it is standing in for. */
+    async function boundWithHooks(lockPhase?: (storyId: string) => Promise<PhaseLockResult>) {
+        const opened: Array<[string, unknown]> = [];
+        const harness = fakeHarness([storyRow('story_1')], [], {
+            ...(lockPhase === undefined ? {} : { lockPhase: vi.fn(lockPhase) })
+        });
+
+        await harness.store.openStory('story_1');
+
+        return {
+            ...harness,
+            opened,
+            actions: shellActions(harness.store, 'story_1', {
+                onPhraseOpened: (phrase, receipt) => opened.push([phrase, receipt])
+            })
+        };
+    }
+
+    const summaryReceipt: PhaseLockReceipt = {
+        phase: 'summary',
+        deleted_ideas: 2,
+        next_phase: 'plotlines',
+        voided_findings: 3,
+        wontfixed_tasks: 1,
+        phrase_started: true,
+        phrase_start_reason: ''
+    };
+
+    it('hands up the phrase and the receipt together for an accept that started it', async () => {
+        const { actions, opened } = await boundWithHooks(async (storyId) => ({
+            ...storyRow(storyId, { status: 'ready', pending_kind: 'none' }),
+            lock_receipt: summaryReceipt
+        }));
+
+        await actions.lockPhase();
+
+        // The phrase the rail lands on (`plotlines` — the accept's NEXT phrase), plus the verb's own proof that it
+        // opened. The shell decides from the pair; the binding decides nothing.
+        expect(opened).toEqual([['plotlines', summaryReceipt]]);
+    });
+
+    it('hands up `undefined` for a body that carries no receipt, so the projection stays the only proof', async () => {
+        // Three answers mean the same thing at the wire — no nested object, a nested `null`, and a nested object
+        // without the `phase` discriminator — and all three arrive as `undefined` here rather than as an object with
+        // invented defaults. A `phrase_started: false` conjured out of an absent field would put the desk in the
+        // "did not start" branch on a server that never stated one.
+        for (const body of [
+            async (storyId: string) => storyRow(storyId, { status: 'ready', pending_kind: 'none' }),
+            async (storyId: string) => ({
+                ...storyRow(storyId, { status: 'ready', pending_kind: 'none' }),
+                lock_receipt: null
+            }),
+            async (storyId: string) => ({
+                ...storyRow(storyId, { status: 'ready', pending_kind: 'none' }),
+                lock_receipt: { deleted_ideas: 0, next_phase: 'plotlines' }
+            })
+        ]) {
+            const { actions, opened } = await boundWithHooks(body);
+
+            await actions.lockPhase();
+
+            expect(opened).toEqual([['plotlines', undefined]]);
+        }
+    });
+
+    it('fires no hook for a refused accept, so the rail stays in the phase that raised the sentence', async () => {
+        const { actions, opened } = await boundWithHooks(async () => {
+            throw new ApiError(409, 'cannot lock phase summary: 3 Ideas still in the tray (L-7a)');
+        });
+
+        expect(await actions.lockPhase()).toBeNull();
+        expect(opened).toEqual([]);
     });
 });

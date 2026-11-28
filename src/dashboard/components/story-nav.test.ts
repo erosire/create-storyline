@@ -52,6 +52,8 @@ const FINDING = (id: string, related: string, cost: Finding['cost'] = 'major'): 
     fingerprint: `fp-${id}`,
     state: 'confirmed',
     seen_count: 1,
+    // T4 (AC1) — every row these nav cases build is aimed at a Summary artifact: Summary-phrase claim.
+    phrase_key: 'summary',
     related_refs: [related]
 });
 
@@ -238,8 +240,11 @@ describe('summaryRevisions — the pane and the Accept gate decide the same thin
             reasons: [
                 '1 critical/major finding on the selected Summary awaiting your approval — nothing is queued until the Author decides (D-34)'
             ],
+            // T4 — an UNSIGNED Summary's statement is the ACCEPT's sentence, not the bare lock's: the verb signs
+            // phase ① off, sweeps the leftovers, and starts Phrase ② from the compiled text (D-72). The counts are
+            // absent here because this fixture has no phrase read to count — the grouped book's version names them.
             statement:
-                'Locking the Summary makes it read-only for every agent (P5, L-30) and deletes this phase\u2019s Ideas tray in the same commit (D-36).'
+                'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Phrase 2 from the compiled Summary (D-72).'
         });
 
         // The rail's tick reads the same predicate, so it never claims readiness over the blocker.
@@ -261,8 +266,11 @@ describe('summaryRevisions — the pane and the Accept gate decide the same thin
             phase: 'summary',
             canLock: true,
             reasons: [],
+            // T4 — an UNSIGNED Summary's statement is the ACCEPT's sentence, not the bare lock's: the verb signs
+            // phase ① off, sweeps the leftovers, and starts Phrase ② from the compiled text (D-72). The counts are
+            // absent here because this fixture has no phrase read to count — the grouped book's version names them.
             statement:
-                'Locking the Summary makes it read-only for every agent (P5, L-30) and deletes this phase\u2019s Ideas tray in the same commit (D-36).'
+                'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Phrase 2 from the compiled Summary (D-72).'
         });
         expect(summaryReadyForReview(view)).toBe(true);
     });

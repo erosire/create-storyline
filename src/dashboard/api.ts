@@ -29,7 +29,6 @@
 // source of truth for something the proxy already decides.
 
 import type {
-    CastMember,
     Cost,
     Criterion,
     CriterionChecker,
@@ -53,7 +52,14 @@ import type {
     Template,
     PendingKind,
     Trend,
-    Verdict
+    Verdict,
+    // T2 (2026-11-28) — the WORKSPACE knowledge records. `src/types.ts` owns the row shapes (P3: one
+    // mirror of the server's §4/§3 vocabulary); this file adds only the read PROJECTION around them.
+    // `WorkspaceKnowledgeEntry` is NOT `KnowledgeEntry` (the Researcher's per-Story §3.2 artifact) and
+    // not the `StoryKnowledgeTree` below (the 9-section STORY projection on `GET /stories/:id/knowledge`).
+    WorkspaceKnowledgeCategory,
+    WorkspaceKnowledgeEntry,
+    WorkspaceKnowledgeRequest
 } from '../types';
 
 /** The one root the UI dials (dev proxy → gateway; see `vite.config.ts`). */
@@ -134,12 +140,31 @@ export interface StoryRow {
  * `plotlines` or `chapters` lock voids no finding, closes no task and starts no phrase, so a `0` there would
  * report a decision the Author never took — absent means "that leg writes no such rows" (L-25b's accounting,
  * recorded from inside the lock commit by `loop/invalidation.ts:lockWrites`). Likewise `phrase_started: false`
- * on the summary leg is a successful NO-OP with its reason beside it (already started, nothing compiled to
- * copy, or the classic lane), never a failed lock.
+ * on the summary leg is a successful NO-OP with its reason beside it — the catalog does not carry Phrase ② (R1),
+ * the dial says the classic lane (R11), there was no Phrase-① text to copy, or the start threw — never a failed
+ * lock, and `server/api/routes.ts:startPlotlinesFromAcceptedSummary` REPORTS every one of those rather than
+ * rewinding the accept.
  *
- * TYPING ONLY — NOTHING RENDERS IT. The desk computes the accept's counts off its own phrase read
- * (`story-contract.ts:summaryAcceptLeftovers`), so this type exists so the client and the wire agree, not so
- * the rail can read the receipt instead.
+ * T1 / R-T1a (2026-11-28) — `phrase_started` answers the Author's question, not the request's. It is TRUE whenever
+ * a Plotlines Phrase row exists at the end of the accept: one this press created, OR one it found already started
+ * (the idempotent arm, which now says `true` with a reason naming the row it left alone). `false` therefore means
+ * exactly one thing: the row is NOT there, so the book is not in Phrase ②. That is the reading the desk's landing
+ * rule and its receipt line both use, and it is why a `true` beside a NON-EMPTY `phrase_start_reason` renders no
+ * notice at all — the reason is there to tell "I just started it" from "it was already started", not to report a
+ * no-op.
+ *
+ * THE DESK RENDERS IT, since 2026-11-28 (T4). Two surfaces read this object rather than ignoring it:
+ *   - `shell-binding.ts:lockPhase` → `story-nav.ts:phraseLandingSelection` takes the receipt as the SECOND proof
+ *     that Phrase ② opened, so the desk follows the book into Phrase ② even when the projection re-read has not
+ *     caught up with the commit that started it — which is what the Author means by "the accept seems to do
+ *     nothing";
+ *   - `story-contract.ts:phaseLockReceiptNotice` → `story-phase-controls.tsx` prints the receipt under the Accept
+ *     button whenever it says Phrase ② did NOT open: the route's own `phrase_start_reason`, beside what the accept
+ *     DID do (`voided_findings`, `wontfixed_tasks`, `deleted_ideas`), so a successful accept that started nothing
+ *     is never a silent stay.
+ *
+ * The confirm line still counts the leftovers off the desk's own phrase read (`summaryAcceptLeftovers`) — that is
+ * the BEFORE-click promise; this receipt is the AFTER-click answer the promise is checked against.
  */
 export interface PhaseLockReceipt {
     /** The phase the lock closed — the phase the Story was on when the request landed. */
@@ -152,14 +177,60 @@ export interface PhaseLockReceipt {
     voided_findings?: number;
     /** R3 — queued jobs the accept closed as `wontfix`. Summary leg only. */
     wontfixed_tasks?: number;
-    /** R4 — true only when THIS accept created the Plotlines Phrase, seeded from the compiled Summary. */
+    /** R4 / T1 — TRUE WHEN THE BOOK IS IN PHRASE ② WHEN THE ACCEPT FINISHED: either this press created the
+     *  Plotlines Phrase from the Summary text the accept just froze, or it found the phrase ALREADY started and
+     *  left it alone (R-T1a's truth rule — the field answers "am I in Phrase ② now?", not "did this request
+     *  create a row"). `false` means the row is not there, and `phrase_start_reason` says why.
+     *  WHICH PHRASE IT REFERS TO: the phrase AFTER the locked phase (`next_phase`), so on a `summary` lock it is
+     *  Phrase ② and on a `plotlines` lock it is Phrase ③. The desk only reads it off a `summary` lock, which is
+     *  the only lock whose next phrase has a desk surface to land on (T4). */
     phrase_started?: boolean;
-    /** `''` when it started; otherwise the sentence the rail shows under a successful accept. */
+    /** `''` when THIS accept created the row; otherwise the sentence the rail shows under a successful accept.
+     *  Since R-T1a a `phrase_started: true` body CAN carry a reason — the already-started arm names the row it
+     *  left alone — so this field is a CAUSE, never a verdict: the desk reads it only while the phrase is shut
+     *  (`story-contract.ts:phaseTwoIsOpen`), and a reason beside a started phrase prints nothing. */
     phrase_start_reason?: string;
 }
 
-/** `POST /stories/:id/lock` — the Story row the desk already reads, plus the receipt beside it. */
-export type PhaseLockResult = StoryRow & { lock_receipt?: PhaseLockReceipt };
+/**
+ * T4 — the accept's receipt, read out of a lock verb's RESULT, TOLERANTLY. It lives in the wire layer because
+ * BOTH readers of that body need it: `state.ts:lockPhase` (which files the receipt in the snapshot so the desk
+ * can print it) and `shell-binding.ts:lockPhase` (which hands it to the landing rule). Two tolerant reads of one
+ * optional field is where a `phrase_started: false` gets invented by one of them.
+ *
+ * `POST /stories/:id/lock` answers the Story row the desk has always read, and the receipt is an ADDITIVE object
+ * beside it (`api.ts:PhaseLockResult`). Three answers have to survive that sentence: a body from before the
+ * receipt exists, a body whose `lock_receipt` is `null`, and a body from a phase leg that answers the receipt
+ * without the phrase fields. All three mean "this verb produced nothing to report", and all three answer
+ * `undefined` here rather than an object with defaulted fields — an invented `phrase_started: false` would put
+ * the desk in the "did not start" branch on a server that never stated one, which is the same defect the receipt
+ * line exists to fix, wearing the opposite coat.
+ *
+ * It takes `unknown` because the store's verb surface returns whatever the route answered, and the discriminator
+ * here is the nested key itself, never a cast of the whole row.
+ */
+export function lockReceiptOf(result: unknown): PhaseLockReceipt | undefined {
+    const body = result as (PhaseLockResult & { lock_receipt?: PhaseLockReceipt | null }) | null | undefined;
+    const receipt = body?.lock_receipt;
+
+    // `phase` is the receipt's own discriminator: the enclosing Story row has a `phase` FIELD, so a body without
+    // the nested object must not be mistaken for one, and a nested object without a `phase` string is not a
+    // receipt either.
+    if (receipt === undefined || receipt === null || typeof receipt.phase !== 'string') return undefined;
+
+    return receipt;
+}
+
+/**
+ * `POST /stories/:id/lock` — the Story row the desk already reads, plus the receipt beside it.
+ *
+ * `null` IS PART OF THE WIRE, not a convenience: §6.3a's response type declares `lock_receipt: PhaseLockReceipt |
+ * null`, and `lockReceiptOf`'s own contract names the three answers that have to survive (`null`, an absent key, and
+ * a leg whose receipt carries no phrase fields). Declaring only `PhaseLockReceipt` here would make the store's
+ * tolerant read a lie about the type it accepts, and a caller that trusts the narrow type gets a `null` it was never
+ * told to expect.
+ */
+export type PhaseLockResult = StoryRow & { lock_receipt?: PhaseLockReceipt | null };
 
 /** §10.2 U-6 — one failing criterion with the smallest change that would clear it (G-2). */
 export interface FailingCriterion {
@@ -341,12 +412,11 @@ export interface StoryView {
     summary: Summary | null;
     plotlines: Plotline[];
     chapters: Chapter[];
-    /**
-     * §4.5 — the cast sheet. The Characters phrase reads it as the story's people and the state
-     * they carry; the records themselves are Writer-owned (§7), so this is a projection, never a
-     * second copy the dashboard may edit directly.
-     */
-    cast: CastMember[];
+    // T2 (2026-11-28) — THE `cast` SLICE IS GONE, and with it the last per-story cast concept on this
+    // side of the wire. The cast sheet unifies into the workspace's Knowledge characters
+    // (`GET /knowledge`, `WorkspaceKnowledgeSurface` below): a person is one row the whole workspace
+    // shares, reachable from every Story and kept when a Story is deleted. A pane that still wants
+    // "the story's people" reads the workspace frame — it does not get a story-scoped list back.
     /**
      * §4.6 — the continuity facts. The Continuity folder renders the ledger as it stands; the
      * mechanical checks C-5/C-6 stay on the server (G-3).
@@ -974,11 +1044,19 @@ export interface PhraseStartInput {
 }
 
 /**
- * What the start verb answers — a receipt, not a second write.
+ * What the start verb answers — a receipt, and a report of writes that happened in SEVERAL commits.
  *
  * `seed_head`/`seed_chars` are read back off the phrase row AFTER the commit (the projection's own fields), so the
  * receipt and the rail cannot disagree about what was copied. `view` is the refreshed `PhraseDetailView`, which is
  * what the store commits; the desk re-reads nothing by hand.
+ *
+ * T1 (2026-11-28) corrected a sentence this type used to carry: the verb is not "one write". Its commits, in the
+ * order the Author experienced them, are the phrase row (`phrase_start`), then — for a phrase that enters a phase
+ * — the sign-off of the unsigned phase below it (`lock_phase`, the accept's writes without the accept's gates),
+ * then the pointer (`open_plotlines_phase`) when the lock did not already move it, and the crew sweep runs after
+ * whichever write stopped Phase ① being the book's work. `phase_opened` / `phase_open_reason` below are how the
+ * receipt reports the phase half, and `routes.ts:2222` reaches them from ONE place, so the compiled and custom
+ * arms answer the same shape and say the same thing about the phase they just locked.
  */
 export interface PhraseStartResult {
     story_id: string;
@@ -991,18 +1069,29 @@ export interface PhraseStartResult {
     /** The domain's own start record (the journal line), so the rail's tick has a source row. */
     started: unknown;
     /**
-     * R11 — TRUE ONLY WHEN THIS PRESS MOVED THE CREW, i.e. the Story entered phase `plotlines` because of it
-     * (L-33). The pointer follows a Phrase ② start only once the Summary is signed off, so `false` is the
-     * ORDINARY answer on a book whose Summary is not accepted yet, and it is not a failure: the phrase started,
-     * the crew stays on Phrase ①, and `phase_open_reason` says so. Documented in
-     * `storyline-server.swagger.yaml:StartPhraseResult` and pinned field-for-field by `server/api/contract.test.ts`.
+     * R11 / T1 — TRUE WHEN THIS PRESS LEFT THE BOOK IN THE PHASE THE PHRASE OWNS, i.e. phase `plotlines` for a
+     * Phrase ② start. It is the ORDINARY answer, and it does not wait for the Accept: `routes.ts` feeds every
+     * successful start through `:lockAndOpenPhaseOnStart`, which calls `loop/engine.ts:signOffPhase` on the
+     * earliest unsigned phase below this phrase's own (`loop/phase-transition.ts:phasesBelow`), and that write is
+     * `lockWrites` + `acceptSummaryLeftovers` + the pointer step — the Accept's writes, without L-7a's tray gate
+     * or U-16's Goal gate — followed by `:killPhaseRuns`, which aborts every live run whose lane is the phase
+     * being left. So the crew moves WITH the start on a book whose Summary was never accepted, and pressing Start
+     * is equivalent to accepting the Summary for everything the lock does.
+     *
+     * `false` survives, and each `false` is a specific state rather than a wait: the Story is ALREADY at or past
+     * the phase (the Accept moved it, or a hand-Start in the same book did), the phrase kind owns no phase of its
+     * own (R1 catalog data), or the pointer write failed after the phrase row committed. `phase_open_reason` is
+     * the sentence that says which. None of them is a failure of the start: the phrase started in every case, so
+     * the desk must not render this as an error strip. Pinned field-for-field by `server/api/contract.test.ts`
+     * and arm-for-arm by `server/api/phrase-start-routes.test.ts`.
      */
     phase_opened: boolean;
     /**
-     * R11 — `''` when `phase_opened` is true; otherwise the sentence to print UNDER A SUCCESSFUL START, naming
-     * which no-move state this is (Summary not signed off, another phase already current, or the phrase owns no
-     * phase). The start succeeded in every case: a pointer the start could not move is reported, never rewound,
-     * so the desk must not turn this into an error strip.
+     * R11 / T1 — `''` when `phase_opened` is true; otherwise the sentence to print UNDER A SUCCESSFUL START,
+     * naming which no-move state this is (the phase is already current — the sentence names `POST /stories/:id/lock`
+     * as the verb that moved it — the phrase owns no phase, or the pointer write failed). The start succeeded in
+     * every case: a pointer the start could not move is reported, never rewound. The desk reads the field and
+     * prints nothing yet; §18.11's OPEN bullet records that.
      */
     phase_open_reason: string;
     view: PhraseDetailView;
@@ -1056,17 +1145,41 @@ export type SeedCleanupProposal =
  *
  * R5 (W2) — THE CONTRACT IS TWO ORDERED LISTS, not prose and not five prose boxes. `beats` is the events the
  * chapter has to deliver IN ORDER (array order IS the content: the beats are chronological, so a redraft that
- * re-orders them is a different contract), and `dialogue` is the lines it has to land, speaker inline. A chapter
- * entry's stored text is a DERIVATION of these fields — `chapterEntryContent` composes `Heading:`, `Beats:` with
- * `- ` items, and `Important dialogue:` with `- ` items — so the revise body carries the fields and never the
- * prose, and a `content` key beside `plotpoints` is not read (P4: deriving the text is the point).
+ * re-orders them is a different contract), and `guardrails` is the things it has to hold to EXACTLY — a line of
+ * dialogue, a thought, an event — speaker inline (T4, 2026-11-28). `dialogue` is the ACCEPTED spelling of the same
+ * list: the route folds it into `guardrails` (`phrase/plotpoints.ts:plotpointGuardrailsOf`), and this desk sends
+ * `guardrails` and never sends the old key. A chapter entry's stored text is a DERIVATION of these fields —
+ * `chapterEntryContent` composes `Heading:`, `Beats:` with `- ` items, and `Guardrails:` with `- ` items — so the
+ * revise body carries the fields and never the prose, and a `content` key beside `plotpoints` is not read (P4:
+ * deriving the text is the point).
  *
  * THE ROUTE'S RULES, MIRRORED ON THE WAY OUT (so the desk never sends a body it knows will be refused):
  *   - `beats` must hold AT LEAST ONE non-blank item — `['', '  ']` is a non-empty array that carries no beat, and
  *     the route 400s on it (`contractListOf` drops blanks and keeps the order, which is what makes "one beat" a
  *     real requirement rather than a type check);
- *   - `heading` and `dialogue` travel ONLY when they say something; a blank optional field is omitted rather than
- *     sent empty, so an empty dialogue box cannot wipe a contract the loop wrote.
+ *   - `heading` and `guardrails` travel ONLY when they say something, because the route folds an absent key, an
+ *     empty list and an all-blank list into ONE answer (`routes.ts:plotpointsFromBody`'s `list` returns
+ *     `undefined` for all three; a MALFORMED list is `null`, and that is the 400). Omitting is therefore the tidy
+ *     spelling of "this chapter carries nothing exact" — it is not a shield.
+ *
+ * THE SERVER, NOT THE OMISSION, DECIDES WHAT AN EMPTY `guardrails` DOES: it CLEARS. The install writes the
+ * `plotlines` row's `guardrails` from `phrase/plotpoints.ts:plotpointGuardrailsOf(fields)` on EVERY path, blank
+ * included (`syncPlotlineContract`, whose own header says "EVERY FIELD IS WRITTEN, blank included"), because a
+ * revise body is a COMPLETE statement of that chapter's contract: an exact-content line the body does not carry is
+ * a line the chapter no longer owes. That is pinned server-side in `phrase/plotlines.test.ts:682-702`, where a
+ * redraft with empty exact-content lists leaves BOTH `guardrails` and `dialogue` as `[]`. So the Author who deletes
+ * every guardrail line in the editor really does wipe the field, and that is the behaviour the editor relies on
+ * (T13/F6 — the desk's first version of this comment claimed the opposite, "an empty guardrails box cannot wipe a
+ * contract the loop wrote", which inverted the authority and would have read as a bug to the Author watching the
+ * row). The "absent means leave the field alone" rule belongs to the STORE/record-tool patch layer, where only the
+ * keys a patch carries are written; it is not the rule on this body.
+ *
+ * GUARDRAILS, NOT DIALOGUE (T4, 2026-11-28). The Author's word for what a chapter OWES is broader than quoted
+ * speech: a guardrail is anything that has to happen EXACTLY — a line of dialogue, a thought, an exchange of
+ * tokens — while a beat leaves room for interpretation, which is where unintended elements creep in. So the field
+ * the desk SENDS is `guardrails`. `dialogue` stays on the type as the LEGACY SPELLING the server still accepts
+ * (it folds those items into the guardrails list), and this desk no longer writes it: sending both would be two
+ * names for one list, and the second one wins silently on the way in.
  *
  * THE DEPRECATED PROSE (`must_happen`/`must_change`) is NOT on this type: the route still accepts it from a client
  * that has not caught up and recovers beats from it (`plotlineBeatsOf`), which is compatibility on the server's
@@ -1075,6 +1188,9 @@ export type SeedCleanupProposal =
 export interface PhrasePlotpointsInput {
     heading?: string;
     beats: string[];
+    /** The things this chapter has to land EXACTLY. Sent only when the list carries a non-blank item. */
+    guardrails?: string[];
+    /** LEGACY spelling of `guardrails`; accepted by the route, never written by this desk (see the header). */
     dialogue?: string[];
 }
 
@@ -1120,14 +1236,35 @@ export interface PhraseEntryReviseResult extends Omit<PhraseGroupReviseResult, '
 // which is why `NewStoryForm` addresses the proofread at the on-create row when the Author pressed nothing.
 // ---------------------------------------------------------------------------
 
-/** How a phrase's entry set is decided (`shared/phrase.ts:PhraseEntryPolicy`) — enumerated, or counted by its brief. */
-export type PhraseEntryPolicy = 'static_groups' | 'chapter_entries';
+/** How a phrase's entry set is decided (`shared/phrase.ts:PhraseEntryPolicy`) — enumerated, or counted by its brief.
+ *  T4 widens the union with the `(string & {})` idiom: an Author-created phrase carries whatever entry policy the
+ *  workspace's catalog gives it, and a closed union would turn an unknown-but-real wire value into a type error.
+ *  The two preset words stay literals; nothing in the desk may branch on a word OUTSIDE them. */
+export type PhraseEntryPolicy = 'static_groups' | 'chapter_entries' | (string & {});
 
-/** The structure pass that reads a phrase's Seed (`shared/phrase.ts:PhraseBriefKind`). */
-export type PhraseBriefKind = 'seed_brief' | 'plotline_brief';
+/**
+ * The structure pass that reads a phrase's Seed (`shared/phrase.ts:PhraseBriefKind`).
+ *
+ * `'none'` (2026-11-28, T9) is PHRASE ③'s word and it is CATALOG DATA, not an absence: the prose phrase inherits
+ * the chapter SET Phrase ②'s accepted brief already declared, so a second structuring seat here would be a second
+ * author of `summaries.chapter_count` (D-3b). Every caller that asks "does this phrase need a brief?" asks THIS
+ * field server-side (`phrase/controller.ts:phraseStructureSeatOf` reads its empty structure seat the same way), so
+ * the desk carries the word rather than casting the row into a two-word union it no longer matches.
+ */
+export type PhraseBriefKind = 'seed_brief' | 'plotline_brief' | 'none';
 
-/** Where the copied Seed comes from (`shared/phrase.ts:PhraseSeedSource`). */
-export type PhraseSeedSource = 'story_idea' | 'supplied';
+/**
+ * Where the copied Seed comes from (`shared/phrase.ts:PhraseSeedSource`).
+ *
+ * `'derived'` (2026-11-28, T9) is PHRASE ③'s word: the server COMPOSES that phrase's Seed at the Start — the
+ * compiled Summary plus every chapter's heading, beats and guardrails, in chapter order
+ * (`server/phrase/narrative.ts:narrativeSeedOf`) — rather than copying text a caller handed in. The field is also
+ * what makes the start verb's arms legal by data: `source:'custom'` is accepted only on a `'supplied'` definition,
+ * which is the desk's "Narrative has the compiled arm only" rule read off the catalog instead of a phrase-name
+ * branch. THE ROW VOCABULARY IS DIFFERENT AND STAYS SEPARATE: `PhraseDetailView.seed_source` is
+ * `'custom' | 'compiled'` provenance (`types.ts`), not this definition field.
+ */
+export type PhraseSeedSource = 'story_idea' | 'supplied' | 'derived';
 
 /**
  * One row of `GET /phrases` — a phrase kind an Author may open a book on, as the catalog states it
@@ -1160,6 +1297,24 @@ export interface PhraseCatalogEntry {
     seed_source: PhraseSeedSource;
     /** The phase this phrase IS work, or `null` when its work lives inside a phase somebody else owns. */
     enters_phase: StoryPhase | null;
+    /**
+     * T4 (AC2a) — `true` on a phrase the AUTHOR created with `POST /phrases`; the built-in rows omit the key.
+     * The rail renders both kinds, and only the custom rows carry a remove affordance, so the flag is READ
+     * (a missing key is `undefined`, which is not `true`) — never inferred from the key or the row's order.
+     */
+    custom?: boolean;
+}
+
+/**
+ * T4 (AC2a) — the body of `POST /phrases`: a phrase the AUTHOR adds to their workspace. `key` is the stable
+ * rail id every phrase-addressable route takes (it must not collide with a built-in key — the desk refuses
+ * the press before sending, and the server owns the final word), `title` is what the rail prints, and
+ * `description` is the optional one-line brief the pane shows under the title.
+ */
+export interface PhraseCreateInput {
+    key: string;
+    title: string;
+    description?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -1185,10 +1340,24 @@ export interface PhraseCatalogEntry {
  *
  * `'unknown'` is AN ANSWER, not a shrug: it means the row carries neither a group set nor a key the desk can
  * read a phrase out of — every shared-family pass (`wi_review_groups_*`, `wi_summary_score_*`,
- * `wi_group_check_*`) whose claim key is a group VECTOR hash that both phrases can mint. A surface that got
+ * `wi_group_check_*`) whose claim key is a group VECTOR hash that all THREE phrases can mint (T13/F8 — Phrase ③'s
+ * prose review seats arm the same family, `server/loop/work.ts:2088-2093`). A surface that got
  * `'unknown'` says so; it may not fall back to Phrase ①, which is the defect R4 names.
+ *
+ * T6 (2026-11-28) adds `'narrative'` for the same reason the list has every other word: the projection derives the
+ * key from the GROUP ROWS a run holds (`runPhraseKeyOf`), and Phrase ③'s prose entries are rows of the `narrative`
+ * phrase, so a Writer filling a chapter on the desk's ③ pane attributes as `'narrative'` — which the crew line and
+ * the rail print as `Phrase 3 — Narrative` (`story-nav.crewPhraseMarks` resolves the word off the rail's own list,
+ * so the number cannot drift when the rail renumbers). A build whose catalog has no Narrative kind never answers
+ * this word; adding it to the union is what lets the desk read a phase-③ row WITHOUT misfiling it under Phrase ①.
+ *
+ * T4 (2026-11-29) WIDENS THE UNION FOR CUSTOM PHRASES (`| (string & {})`). A run dispatched against a phrase the
+ * Author created attributes with THAT key, and a closed union would make the wire answer a type error; the
+ * widening idiom keeps the preset words as literals for autocomplete while accepting any key. Consumers must
+ * resolve a word through `story-nav.ts:phraseTitleFor` (preset → rail label, custom → catalog title, bare key →
+ * the key) — never through a lookup that assumes one of the four known words.
  */
-export type RunPhraseKey = 'summary' | 'plotlines' | 'unknown';
+export type RunPhraseKey = 'summary' | 'plotlines' | 'narrative' | 'unknown' | (string & {});
 
 /**
  * One `GET /runs` row: the §4.13 record plus the phrase attribution.
@@ -1304,6 +1473,22 @@ export interface CreateStoryInput {
  */
 export const PHRASE_PLOTLINES_KEY = 'plotlines';
 
+/**
+ * T6 (2026-11-28) — PHRASE ③'s catalog kind: the NARRATIVE phrase, the chapter PROSE.
+ *
+ * Same rule as the alias above: the server's catalog owns the word (`shared/phrase.ts:PHRASE_NARRATIVE_KEY` once T3
+ * lands it), the routes take it in the path, and the desk's rail row, pane, store slots and fakes all address the
+ * phrase through this ONE spelling. `'chapters'` is NOT this key — `chapters` is the loop's PHASE (and the desk's
+ * classic-lane panel), while `narrative` is the phrase whose chapter-entry rows are that phase's group loop. Two
+ * spellings for what looks like one noun is deliberate, and it is the pair the catalog already states for Phrase ②:
+ * kind `plotlines` enters phase `plotlines`, kind `narrative` enters phase `chapters`.
+ *
+ * IT IS A KEY, NOT A CLAIM THAT THE BUILD HAS THE PHRASE. The desk learns which kinds exist from `GET /phrases`
+ * (R1/P15) and learns whether THIS book has the row from `story.phrase_started.narrative`; a build without the
+ * catalog entry simply never answers this key, and every read of it falls back to the honest "not started" line.
+ */
+export const PHRASE_NARRATIVE_KEY = 'narrative';
+
 export interface StoryPatch {
     title?: string;
     idea?: string;
@@ -1416,6 +1601,149 @@ export interface StoryKnowledgeTree {
     sections: StoryKnowledgeSection[];
     /** True when a section article could not be materialised (the knowledge store is unavailable). */
     degraded: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// T2 (2026-11-28) — THE WORKSPACE KNOWLEDGE SURFACE
+//
+// THREE ROUTES, ONE SURFACE, NO STORY IN THE PATH:
+//   * `GET  /knowledge`            → the entries, grouped by canonical kind
+//   * `POST /knowledge/requests`   → a request for knowledge the Researcher has not been asked for
+//   * `GET  /knowledge/requests`   → every request and where it stands
+//
+// WHY THE READ IS GROUPED BY KIND RATHER THAN ONE FLAT LIST. The rail section this feeds is three
+// subdirectories (Characters, Locations, Items), and a flat array would make each pane filter one list
+// by a `kind` field the server already grouped on — three copies of the same filter, three chances to
+// disagree with the wire about which rows are locations. Grouping is also the shape that survives an
+// empty kind: `locations: []` says "no locations yet" while an absent key says "the build has no such
+// kind", and the pane answers differently for each.
+//
+// WHY NOTHING HERE IS SCOPED TO A STORY. These rows are shared across every Story and survive a Story
+// deletion, exactly because no row carries a `story_id`. So the desk must not filter them by the open
+// Story, and the read is NOT part of `StoryView` — it is its own cache slot in the store
+// (`state.ts:workspaceKnowledge`), read once for the workspace.
+//
+// WHY NOT `StoryKnowledgeTree` ABOVE. That type is the STORY projection on
+// `GET /stories/:id/knowledge` (harness articles, nine sections, one book). Same word "knowledge",
+// different surface, different owner — hence `Workspace*` on everything below, so a reader cannot mix
+// the two up and a rename of one cannot silently retarget the other.
+// ---------------------------------------------------------------------------
+
+/**
+ * `GET /knowledge` — the workspace's entries, keyed by the canonical kind.
+ *
+ * Every key of {@link WorkspaceKnowledgeCategory} is present in the response the desk expects; a kind
+ * with no rows answers an empty array rather than dropping its key. `degraded` mirrors the story
+ * directory's flag: the store could not answer, which the pane reports as itself rather than as "no
+ * knowledge yet".
+ *
+ * T4 (2026-11-29) RE-CONFIRMED AGAINST THE CANONICAL CONTRACT: the flag is OPTIONAL AND THE SERVER NEVER
+ * SENDS IT — an absent `degraded` IS a full read, and the desk keeps its handling exactly as T2 wrote it
+ * (`knowledge-pane.tsx` prints a partial-read line only when a row is literally `true`). Dropping the
+ * field from the mirror would have been the wrong "cleanup": it costs nothing to carry and a future
+ * partial read would need it.
+ */
+export interface WorkspaceKnowledgeSurface {
+    characters: WorkspaceKnowledgeEntry[];
+    locations: WorkspaceKnowledgeEntry[];
+    items: WorkspaceKnowledgeEntry[];
+    /** True when the knowledge store could not answer at all (the read is a partial, not an empty). */
+    degraded?: boolean;
+}
+
+/**
+ * `POST /knowledge/requests` — the body the route takes: which sheet, which subject, and the optional
+ * scope the answer has to be good for.
+ *
+ * `subject` is required and is free text on purpose: the desk cannot know whether the Author is naming
+ * a real place, an invented one, or a living person written as fiction — that is the Researcher's
+ * question, not the form's.
+ *
+ * AND THERE IS NO STORY IN IT. R2 puts the binding on the SERVER: an explicit story, else the lowest-id
+ * open story, else the request simply waits open. A desk that sent `story_id` because the Author pressed
+ * the button inside a book would be re-deciding that rule from the wrong side of the wire, so the body
+ * stays exactly `{kind, subject, brief?}` (`shell-binding.ts:requestKnowledge` is the one caller and it
+ * is the ONE binding that does not fill in the shell's Story id).
+ */
+export interface KnowledgeRequestInput {
+    kind: WorkspaceKnowledgeCategory;
+    subject: string;
+    brief?: string;
+}
+
+/**
+ * R2 (2026-11-29) — the BINDING half of a `POST /knowledge/requests` answer: where the server put the work.
+ *
+ * The desk renders the REQUEST row, not this, and that is deliberate: the row is what the requests list
+ * shows, and the binding is the server's decision about which book research runs against. It is typed and
+ * kept anyway, for two honest reasons — the pane's "which book is this research for?" line can come from
+ * here without a second read, and a client that did not model it would silently drop the answer the route
+ * gives. `note` is the server's own sentence when the request is left waiting open (L-13).
+ *
+ * D4 (2026-11-29) — `story_id` is NULLABLE, and the earlier comment here was FALSE. It claimed the route
+ * "always names the book"; the canonical mirror is `KnowledgeRequestDispatch`
+ * (`packages/underload/storyline/src/server/api/contract.ts:397`) and it answers `story_id: string | null` —
+ * the swagger marks the same field `nullable: true`. The route binds an explicit id, else the lowest OPEN
+ * Story, and a workspace with no open Story leaves the request unbound: the receipt then says so with a
+ * literal `null`, so a desk typed `string` would hand a `story_id`-printing surface a string-shaped nothing.
+ */
+export interface KnowledgeRequestDispatch {
+    /** The book the request is bound to, or `null` when nothing is open to bind it to. */
+    story_id: string | null;
+    /** The queue row the Researcher picked the work up under, when one was armed. */
+    work_item_ref?: string;
+    /** The server's sentence for the binding, most usefully when the request stays open. */
+    note?: string;
+}
+
+/**
+ * R2 — THE SHAPE `POST /knowledge/requests` ANSWERS: 201 `{ request, dispatch }`.
+ *
+ * WHY THE DESK UNWRAPS IT. The store's `requestKnowledge` verb answers the REQUEST, because that is the
+ * row the pane confirms and tracks; a client that returned the wrapper would push the unwrap into the
+ * store and the pane, which is two places to get the field wrong. The wrapper is exported so a caller that
+ * wants the dispatch can ask for it without re-deriving the route's shape.
+ */
+export interface KnowledgeRequestResponse {
+    request: WorkspaceKnowledgeRequest;
+    dispatch: KnowledgeRequestDispatch;
+}
+
+/**
+ * D1 (2026-11-29) — `GET /knowledge/requests` answers an ENVELOPE, not a bare array.
+ *
+ * The canonical mirror is the server's own `KnowledgeRequestList`
+ * (`packages/underload/storyline/src/server/api/contract.ts:358`), and the route builds it that way
+ * (`src/server/api/routes.ts:2035`): `{ requests: [...] }` with `requests` REQUIRED — an empty workspace answers
+ * `{ requests: [] }`, never a bare `[]`, exactly like the POST's `{ request, dispatch }` above. The desk client
+ * used to type this response as `WorkspaceKnowledgeRequest[]`, which is why both desk suites stayed green
+ * against a shape no real server sends: every fake answered an array, while the real route hands
+ * `state.ts:refreshKnowledgeRequests` an object whose `.length` is undefined and whose `.map` is not a function
+ * (`components/knowledge-pane.tsx:264` reads `requests.length`). THIS mirror is the fix, and the unwrap lives in
+ * `listKnowledgeRequests` below for the same reason `createKnowledgeRequest` unwraps `.request` — one place
+ * reads the envelope, so the store verb and the requests pane keep their plain-array contract.
+ */
+export interface KnowledgeRequestList {
+    requests: WorkspaceKnowledgeRequest[];
+}
+
+/**
+ * The frame the three knowledge panes and the request form read: the entries (or `null` while the read
+ * has not landed / refused), the requests, and the read's own refusal.
+ *
+ * WHY A SEPARATE FRAME OBJECT RATHER THAN FIELDS ON `StoryViewData`. `StoryViewData` is one STORY's
+ * projection, assembled per book (`shell-binding.storyViewData`); knowledge belongs to the workspace,
+ * so threading it through the story frame would make it look like another per-story slice and invite a
+ * filter by `story.id`. The shell assembles this from the store's workspace slots and hands it to the
+ * rail and to the panes beside the story frame — two sources, named apart, no implied ownership.
+ */
+export interface WorkspaceKnowledgeFrame {
+    /** The grouped entries; `null`/absent means the read has not landed (or refused — see `error`). */
+    entries: WorkspaceKnowledgeSurface | null;
+    /** Every request and where it stands, newest first as the server sent it. */
+    requests: WorkspaceKnowledgeRequest[];
+    /** The read's own refusal, in the server's words (L-13) — absent when the read answered. */
+    error?: string | null;
 }
 
 /**
@@ -1665,9 +1993,25 @@ export interface ApiClient {
      * start (the default, and what an absent body means) copies the same text `StoryView.summary_compiled` is
      * computed from — the button and the route cannot disagree about whether there is anything to copy.
      *
+     * THE PRESS IS ALSO THE SIGN-OFF (T1 / R-T1b, 2026-11-28), AND BOTH ARMS DO IT. `routes.ts` hands every
+     * successful start to `:lockAndOpenPhaseOnStart`, which signs the earliest unsigned phase below the phrase's
+     * own (`loop/phase-transition.ts:phasesBelow`) through `loop/engine.ts:signOffPhase` — `lockWrites` and
+     * `acceptSummaryLeftovers`, so the lock flag, its mirrors, the emptied Ideas tray, the voided findings and the
+     * `wontfix` tasks — then aborts every run still working that phase (`:killPhaseRuns`, killed through the
+     * executor with reason `'phase'`, so the row closes through its own teardown), then moves the loop's pointer.
+     * `source: 'custom'` is not exempt: the arm is about WHICH TEXT the phrase copies, not about whether the phase
+     * moves. The two gates the Accept shows (L-7a's tray, U-16's Goal) deliberately do not gate this press — they
+     * judge whether an artifact may be declared final, which is the Accept's decision and not this one — so the
+     * Author who presses Start on a Summary the Accept button still refuses is not doing something the server
+     * considers half-done. THE CONSEQUENCE THE DESK HAS TO LIVE WITH: after this press the Summary IS signed off,
+     * so `Accept final Summary` has nothing left to sign and its own verb refuses with the Goal sentence (the desk
+     * sees the new `summary_locked` on the re-read and stops offering the accept, which is why no client rule is
+     * needed here).
+     *
      * THE REFUSALS THE DESK PRINTS VERBATIM (L-13): 409 when the phrase is already started; 409 when a `'compiled'`
      * start has no compiled Summary to copy; 400 when `source` is `'custom'` and `text` is empty; 409 for a phrase
-     * the loop writes (Phrase ①), which has no seed for an Author to hand over.
+     * the loop writes (Phrase ①), which has no seed for an Author to hand over. THERE IS NO PHASE REFUSAL: the verb
+     * never answers "phase ① is not locked yet", because locking it is part of the verb (T1 removed the last one).
      */
     startPhrase(storyId: string, key: string, input?: PhraseStartInput): Promise<PhraseStartResult>;
     /**
@@ -1685,6 +2029,20 @@ export interface ApiClient {
      * its "start nothing" arm rather than a phrase list it does not have.
      */
     getPhraseCatalog(): Promise<PhraseCatalogEntry[]>;
+    /**
+     * T4 (AC2a) — the CUSTOM PHRASE ADD: `POST /phrases`, body exactly `{ key, title, description? }`, answered
+     * with the created catalog row (a workspace row, so no Story in the path — the same bare `/phrases` target
+     * the catalog GET uses). The desk refuses a blank title and a preset key BEFORE sending; the server owns
+     * the collision answer, and a refusal arrives as an error like every other write.
+     */
+    createPhrase(input: PhraseCreateInput): Promise<PhraseCatalogEntry>;
+    /**
+     * T4 (AC2c) — the CUSTOM PHRASE REMOVE: `DELETE /phrases/:key`, CUSTOMS ONLY. A built-in key is not a
+     * deletable row and the server refuses it; the desk renders the affordance on custom rows alone so the
+     * refusal is a wire fact the UI never invites. Like the add, it is workspace-scoped: the key is the whole
+     * address.
+     */
+    deletePhrase(key: string): Promise<{ deleted: string }>;
     /**
      * R7 / R6 (W2) — the ONE-TIME Seed cleanup on a Story that exists: `POST /stories/:id/phrases/:key/seed/cleanup`,
      * body `{ seed }`.
@@ -1733,7 +2091,7 @@ export interface ApiClient {
      * T-W4 — the Author rewrites ONE CHAPTER ENTRY (`POST …/phrases/groups/:groupId/revise`, the entry leg).
      *
      * Same route as the Summary group's revise, different body: an entry's text is composed from its contract
-     * fields, so this verb sends `plotpoints` — the two ORDERED lists, `beats` and `dialogue` (R5) — and the route
+     * fields, so this verb sends `plotpoints` — the two ORDERED lists, `beats` and `guardrails` (R5, T4) — and the route
      * derives the prose (`phrase/plotpoints.ts:chapterEntryContent`). It refuses a plotlines entry with no
      * plotpoints rather than mirroring a stale `plotlines` contract under new prose (P4), and the refreshed `view`
      * is the PHRASE ② read rather than the Summary's.
@@ -1745,6 +2103,42 @@ export interface ApiClient {
     ): Promise<PhraseEntryReviseResult>;
     /** The durable knowledge directory for one Story (eight section articles, harness-owned). */
     getStoryKnowledge(storyId: string): Promise<StoryKnowledgeTree>;
+    /**
+     * T2 — `GET /knowledge`: the WORKSPACE's knowledge entries, grouped by kind (Characters /
+     * Locations / Items).
+     *
+     * There is deliberately no Story argument: the rows are shared by every Story and survive a Story
+     * deletion, so a story-scoped route would imply ownership the product does not have. The desk keeps
+     * this in its own store slot and never filters it by the open Story.
+     */
+    getWorkspaceKnowledge(): Promise<WorkspaceKnowledgeSurface>;
+    /**
+     * T2 — `POST /knowledge/requests`: ask for knowledge. The Author's pane and the Editor's directive
+     * both land here, and it is the desk's ONLY write into the knowledge surface — the desk never edits
+     * an entry itself.
+     *
+     * The answer is the REQUEST, not an entry: research is asynchronous, so the row that comes back
+     * carries a status and the pane shows that status until the entries re-read.
+     *
+     * R2 (2026-11-29) — THE ROUTE ANSWERS MORE THAN THE ROW, AND THE CLIENT DOES THE UNWRAPPING. The
+     * canonical body is `201 { request, dispatch }` (`KnowledgeRequestResponse`): the row, plus the book
+     * the SERVER bound the research to. This method still resolves to the REQUEST, because that is what
+     * the store's verb, the pane's confirmation line and the requests list all read, and pushing the
+     * unwrap into those three surfaces is three chances to read `.state` off a wrapper. The envelope is
+     * typed in full rather than cast to the row, so a server that renamed `request` fails the cast here
+     * instead of quietly handing every pane an `undefined`.
+     */
+    createKnowledgeRequest(input: KnowledgeRequestInput): Promise<WorkspaceKnowledgeRequest>;
+    /**
+     * T2 — `GET /knowledge/requests`: every request and where it stands, in the server's order.
+     *
+     * D1 (2026-11-29) — resolves to the ROWS, but the WIRE answers `{ requests: [...] }`. The route's body is
+     * the server's `KnowledgeRequestList` (`contract.ts:358`, built at `routes.ts:2035`), and this method does
+     * the unwrap so the store and the pane keep their array contract — the same division of labour as
+     * `createKnowledgeRequest` two rows above. See `KnowledgeRequestList` for why typing this as a bare array
+     * was a real integration break rather than a paperwork fix.
+     */
+    listKnowledgeRequests(options?: PageOptions): Promise<WorkspaceKnowledgeRequest[]>;
     /** The global employee roster: Writer/Editor/Critic/Reader, their models and live threads. */
     listAgents(): Promise<AgentStatusRow[]>;
     /** U-8 — the provider's model catalog, the roster dropdown's only choices. */
@@ -2041,6 +2435,12 @@ export const api: ApiClient = {
     // the route answers `phraseCatalogView()` directly (`routes.ts`), so a client that unwrapped `{phrases: []}`
     // would be inventing an envelope the server never sends.
     getPhraseCatalog: () => request<PhraseCatalogEntry[]>('/phrases'),
+    // T4 (AC2a) — the custom add. Bare `/phrases`, like the catalog GET: the row is WORKSPACE-owned, and a
+    // path under a Story would claim the phrase belongs to one book when every book's rail lists it.
+    createPhrase: (input) => post<PhraseCatalogEntry>('/phrases', input),
+    // T4 (AC2c) — the custom remove. The KEY is the address (same encodeURIComponent rule as every uuid
+    // leg in this file), and customs-only is the server's refusal, not a client-side guess.
+    deletePhrase: (key) => del<{ deleted: string }>(`/phrases/${encodeURIComponent(key)}`),
     // R2 — the Author's hand edit of ONE group. The group is addressed by its UUID, so a refetch that
     // reorders the catalog cannot move the write onto a sibling group.
     revisePhraseGroup: (storyId, groupId, input) =>
@@ -2108,6 +2508,30 @@ export const api: ApiClient = {
                 : { plotpoints: input.plotpoints, note: input.note }
         ),
     getStoryKnowledge: (storyId) => request<StoryKnowledgeTree>(storyPath(storyId, '/knowledge')),
+    // T2 — THE WORKSPACE KNOWLEDGE ROUTES. Note the absent `storyPath`: these three are the desk's only
+    // knowledge reads/writes with no Story in the path, which is the whole point — the rows are shared by
+    // every Story and outlive one. `/knowledge` (this) is the workspace surface;
+    // `storyPath(storyId, '/knowledge')` above is the STORY's 9-section article tree. Two routes, two
+    // names, and the path spells the difference.
+    getWorkspaceKnowledge: () => request<WorkspaceKnowledgeSurface>('/knowledge'),
+    // The POST answers the REQUEST record with its status, never an entry: the research pass is a separate
+    // thread, and the pane shows the status until the entries re-read (see `state.ts:requestKnowledge`).
+    // R2 (2026-11-29) — THE UNWRAP LIVES HERE. The route answers `201 { request, dispatch }`; every caller
+    // of this method wants the request row, and a client that handed back the envelope would make the
+    // store's verb, the pane's confirmation line and the requests list each reach for `.request` (three
+    // places to read a status off the wrong object). `KnowledgeRequestResponse` is typed in full, so the
+    // `dispatch` half is part of the contract even though the desk renders only the row.
+    createKnowledgeRequest: (input) =>
+        post<KnowledgeRequestResponse>('/knowledge/requests', input).then((answer) => answer.request),
+    // D1 (2026-11-29) — THE ENVELOPE, UNWRAPPED HERE. The route answers `200 { requests: [...] }`
+    // (`KnowledgeRequestList` in the server's contract, built at `routes.ts:2035`); this client answers the ROWS,
+    // so `state.ts:refreshKnowledgeRequests` and the pane's `requests.length` / `requests.map` keep working and
+    // only ONE place knows the wire wraps them. Typing the RESPONSE as the envelope is what matters: the fetch
+    // stub in `api.knowledge.test.ts` now has to answer the body the route really emits, which is the drift the
+    // array-shaped stub hid — and `StorylineApp.knowledge.test.tsx` drives that envelope through THIS method to
+    // the pane, so the unwrap is pinned at both ends.
+    listKnowledgeRequests: (options) =>
+        request<KnowledgeRequestList>(`/knowledge/requests${pageQuery(options)}`).then((answer) => answer.requests),
     listAgents: () => request<AgentStatusRow[]>('/agents'),
     listAgentModels: () => request<AgentModelCatalog>('/agents/models'),
     listAgentThreads: (kind, options) =>

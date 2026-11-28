@@ -107,8 +107,12 @@ describe('PlotlinesHandoff — the compiled arm (R5)', () => {
         const button = screen.getByTestId('plotlines-handoff-compiled');
 
         expect(button.hasAttribute('disabled')).toBe(false);
+        // T7 — the `title` states the WHOLE press. The verb copies the Seed AND signs phase ① off, ends its crew
+        // and opens phrase ② (`routes.ts:lockAndOpenPhaseOnStart`), which is the accept's act without the accept's
+        // gates; a title that named only the copy left the Author to learn the lock from a refused Accept later.
         expect(button.getAttribute('title')).toBe(
-            'Start Phrase 2 from the compiled Summary — the Overview is copied into the phrase as its Seed (R5).'
+            'Start Phrase 2 from the compiled Summary — the Overview is copied into the phrase as its Seed, and this press locks Phase ①, stops its crew ' +
+                'and opens Phrase ②, the same act as Accept final Summary without its two gates (R5 / D-76 / D-84).'
         );
         expect(button.textContent).toBe('Start Phrase 2 from the compiled Summary');
 
@@ -479,8 +483,11 @@ describe('PlotlinesHandoff — the copied Seed head renders as Markdown, cut or 
 // start Phrase ② on a book whose Summary was never written — while the card held the button shut on
 // `summary_compiled`, the COMPILED arm's problem. The card now answers each arm to its own gate
 // (`story-contract.ts:plotlinesHandoffRefusal` / `plotlinesCustomStartRefusal`), and prints the half of the fact
-// the Author was missing (`plotlinesCustomStartNotice`): the arm is open, and the crew does not follow the start
-// until phase ① is signed off (L-33).
+// the Author was missing (`plotlinesCustomStartNotice`): the arm is open, and the press itself is what signs the
+// phase below the phrase off — its lock, its emptied tray, its voided findings and `wontfix` tasks, the end of that
+// phase's runs, and the pointer (T1 / R-T1b, `routes.ts:lockAndOpenPhaseOnStart`), so the crew moves WITH the start
+// on a book the Accept has never touched. T7 corrected this block's original sentence, which said the crew waited
+// for the sign-off; that was the route as it stood when the desk change was written, and it is no longer the wire.
 // ---------------------------------------------------------------------------
 describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary (R7)', () => {
     it('opens the skip arm while the compiled arm stays shut, and says which is which', () => {
@@ -518,7 +525,8 @@ describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary
         expect(notice.textContent).toBe(
             'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
                 'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
-                'This Summary is signed off, so starting Phrase 2 also moves the crew into Phase 2 (the pointer follows a start only when phase ① is locked, L-33).'
+                'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working Phrase ① — and the ' +
+                'book lands in Phrase ② either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84).'
         );
         expect(notice.textContent).toBe(plotlinesCustomStartNotice(view, true));
 

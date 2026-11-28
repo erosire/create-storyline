@@ -17,7 +17,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDashboardStore } from './state';
-import { ApiError, type ApiClient, type PhraseGroupLockResult, type PhraseView } from './api';
+import {
+    ApiError,
+    type ApiClient,
+    type PhaseLockReceipt,
+    type PhaseLockResult,
+    type PhraseGroupLockResult,
+    type PhraseView
+} from './api';
 import { fakeHarness, groupedPhraseView, storyRow } from './testing/shell-fakes';
 
 /** The grouped read with Tone locked in — the body the lock route answers with. */
@@ -264,5 +271,110 @@ describe('the store — the Editor-locking Setting is one Story patch (R2)', () 
             ['s1', { editor_group_locking: true }],
             ['s1', { editor_group_locking: false }]
         ]);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// T4 (W4) — THE PHASE LOCK'S RECEIPT, FILED IN THE STORE
+//
+// `POST /stories/:id/lock` answers the Story row the desk has always read AND a `lock_receipt` beside it, and the
+// row alone cannot answer the question the Accept raises: which leftovers the route actually swept, and whether the
+// Phrase ② it promises opened. Only the receipt says, and it says ONCE — so the store files it per Story, in the
+// same place the per-group refusals live, because the pane that has to print it is the pane the click happened on
+// and `mutate`'s refetch replaces every row the receipt describes.
+//
+// What a component test cannot pin: the CLEAR. A receipt is the last answer to one question, not a journal, so a
+// later lock that reports nothing must leave NOTHING standing — otherwise a Summary pane months later would still
+// account for an accept this book has moved past.
+// ---------------------------------------------------------------------------
+describe('the store — the phase lock files its receipt per Story, and a bare lock clears it (T4)', () => {
+    /** The Summary leg's receipt, in the shape the route answers (`api.ts:PhaseLockReceipt`). */
+    const summaryReceipt: PhaseLockReceipt = {
+        phase: 'summary',
+        deleted_ideas: 2,
+        next_phase: 'plotlines',
+        voided_findings: 3,
+        wontfixed_tasks: 1,
+        phrase_started: false,
+        phrase_start_reason: 'this Story has no compiled Summary to start the plotlines Phrase from (R5, D-76).'
+    };
+    /** The lock route's body: the row plus the receipt, or the row alone. */
+    const lockBody = (storyId: string, receipt?: PhaseLockReceipt | null): PhaseLockResult => ({
+        ...storyRow(storyId, { status: 'ready', pending_kind: 'none' }),
+        ...(receipt === undefined ? {} : { lock_receipt: receipt })
+    });
+
+    it('files the receipt the accept answered with, keyed by the Story that was locked', async () => {
+        const lockPhase = vi.fn(async (storyId: string) => lockBody(storyId, summaryReceipt));
+        const { client, store } = harness({ lockPhase });
+
+        await store.openStory('s1');
+        await store.lockPhase('s1');
+
+        // The verb still calls the same route with the same one argument — the receipt is an added READ, not a new
+        // call, so no pane had to change to get it.
+        expect(calls(client, 'lockPhase')).toEqual([['s1']]);
+        expect(store.getSnapshot().phaseLockReceipts).toEqual({ s1: summaryReceipt });
+        // Keyed per Story, so the second book's Summary pane cannot print this book's accept.
+        await store.openStory('s2');
+        expect(store.getSnapshot().phaseLockReceipts.s2).toBeUndefined();
+    });
+
+    it('clears the entry when the next lock answers a body with no receipt on it', async () => {
+        let body = lockBody('s1', summaryReceipt);
+        const lockPhase = vi.fn(async (storyId: string) => body);
+        const { store } = harness({ lockPhase });
+
+        await store.openStory('s1');
+        await store.lockPhase('s1');
+        expect(store.getSnapshot().phaseLockReceipts.s1).toEqual(summaryReceipt);
+
+        // THE NEXT LOCK, on a build that answers the row without the nested object. Keeping the old receipt here
+        // would print an account of an accept this Story did not just make.
+        body = lockBody('s1');
+        await store.lockPhase('s1');
+        expect('s1' in store.getSnapshot().phaseLockReceipts).toBe(false);
+
+        // `lock_receipt: null` is the same answer as an absent key — the route reported nothing, so there is nothing
+        // to print — and the store does not invent a `phrase_started: false` on the strength of it.
+        body = lockBody('s1', summaryReceipt);
+        await store.lockPhase('s1');
+        body = lockBody('s1', null);
+        await store.lockPhase('s1');
+        expect('s1' in store.getSnapshot().phaseLockReceipts).toBe(false);
+    });
+
+    it('files nothing for a refused lock, so the last accept keeps its account', async () => {
+        // `mutate`'s contract: a refusal answers `null`, and the server's sentence goes to the shell's error line
+        // (L-13). A refused lock produced no act, so it must not overwrite or erase the receipt of the accept that
+        // is still this Story's last one.
+        let refuse = false;
+        const lockPhase = vi.fn(async (storyId: string) => {
+            if (refuse) throw new ApiError(409, 'cannot lock phase summary: its Goal is not met (U-16)');
+
+            return lockBody(storyId, summaryReceipt);
+        });
+        const { store } = harness({ lockPhase });
+
+        await store.openStory('s1');
+        await store.lockPhase('s1');
+        refuse = true;
+        expect(await store.lockPhase('s1')).toBeNull();
+
+        expect(store.getSnapshot().phaseLockReceipts).toEqual({ s1: summaryReceipt });
+        expect(store.getSnapshot().error).toBe('cannot lock phase summary: its Goal is not met (U-16)');
+    });
+
+    it('drops the receipt with the Story, so a deleted book leaves no answer behind', async () => {
+        const lockPhase = vi.fn(async (storyId: string) => lockBody(storyId, summaryReceipt));
+        const { store } = harness({ lockPhase });
+
+        await store.openStory('s1');
+        await store.lockPhase('s1');
+        expect(store.getSnapshot().phaseLockReceipts.s1).toBeDefined();
+
+        await store.deleteStory('s1');
+
+        expect(store.getSnapshot().phaseLockReceipts).toEqual({});
     });
 });

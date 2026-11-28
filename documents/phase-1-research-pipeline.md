@@ -14,6 +14,23 @@ and `documents/specifications.md` §17 is the normative version. Sections below 
 winner, a wave or a plateau are the legacy book's rules — retained, not deleted, and still enforced for
 `'sampling'` Stories.
 
+**Read this first (2026-11-29) — where the Knowledge rows live, and what the pane is.** The `knowledge`
+collection §3.2 describes left the Story book on this date: the entries a Researcher writes are
+**workspace** rows now, stored on three shelves — `characters` · `locations` · `items` — beside a fourth
+collection of research **requests** (`packages/underload/storyline/src/shared/types.ts:2330`;
+`documents/specifications.md` §4.18 and §10.2's U-29 are the normative statement, and that file's opening
+note says where the server's tree lives). Nothing else in this document changed: the seven `kind` words,
+`importance`, `sources`, D-16's fingerprint dedupe, T-10's citation rule, §7.1's five tools and the
+byte-stable prompt compiler all still apply, because the fields moved VERBATIM onto
+`WorkspaceKnowledgeEntry` (`shared/types.ts:1369-1427`). Two consequences this document cannot state from
+its own date: the `kind` vocabulary **widened** (the three shelf words are the wire's words, and
+`shared/types.ts:knowledgeKindOf` maps `person`→Characters, `place`→Locations and every other world fact
+to Items, total on purpose so a v4 row still lands on a shelf); and a research **request** is now an input
+the loop can act on **in any phase** — `POST /knowledge/requests` binds the row to an open Story and that
+book's next sweep offers a research pass wherever the book stands, which is the one way this phase-①
+pipeline reaches into a book that is not in phase ①. §10's dashboard bullets are plan-era and were never
+built as written; they carry superseded markers there rather than being deleted.
+
 **Scope:** Phase 1 (`summary`, the UI's "phrase 1") end to end, plus the parts of the whole design
 that the new pipeline forces: a Researcher employee, a durable Knowledge collection, structured
 one-turn sampling, a screening Critic mode, deterministic sample selection, and the refinement loop
@@ -146,10 +163,20 @@ export interface KnowledgeEntry extends StoredRecord {
 
 Registered in `COLLECTION_NAMES`, `CollectionRecords`, `COLLECTION_SINGULARS`, and `Store` as
 `readonly knowledge: Collection<KnowledgeEntry>` (`src/server/store/store.ts:455-472`). No existing
-collection is renamed or dropped.
+collection is renamed or dropped. **Superseded in one clause, 2026-11-29 (T1, specifications.md §4.18):
+`knowledge` is the exception this sentence did not foresee — it left `COLLECTION_NAMES` altogether and
+moved to the workspace book's shelves, so the story reader has no `knowledge` collection to hydrate; the
+last sentence stands for everything else this pipeline added (`seed_briefs`, `sample_reviews`), and
+`SNAPSHOT_VERSION` moved to 5 because a MOVE between books is not something an "absent means
+not-yet-implemented" load rule can absorb.**
 
 `StoryKnowledge` (`src/server/knowledge/story-knowledge.ts`) mirrors these rows into the durable
 directory as a `Research` article, so the Author's knowledge pane shows the same entries.
+**Amended 2026-11-29 (T1): the article, its reading cap and the projection rule are unchanged; only the
+rows' home moved.** The `research` and `cast` legs of that projection now read the workspace book through
+one scoped reader — `knowledge/workspace-knowledge.ts:workspaceKnowledgeOf(store).view(storyId)`, at
+`story-knowledge.ts:515-520` and `:536-538` — which is how a Story's own Research folder keeps showing
+what concerns that book while the rows themselves belong to no book.
 
 ### 3.3 `seed_briefs` — the Editor's structured Seed (new collection)
 
@@ -762,17 +789,30 @@ Author's three grouped verbs and their refusals are §17.9 of `specifications.md
 
 - `GET /stories/:id/knowledge` already exists; extend the projection with `importance`, `sources`
   and the entry ids so the pane can filter. The `knowledge` tool read path is unchanged.
+  **Superseded in its scope, 2026-11-29 (T2): the surface this bullet planned for reads a WORKSPACE route now.** The three shelves answer `GET /knowledge` — the whole workspace book as `{characters, locations, items}` — with the open questions on `GET /knowledge/requests` (`packages/underload/storyline/src/server/api/routes.ts:2007`/`:2034`), and `importance`, `sources` and the entry ids ride on each row there; they simply stopped belonging to one Story. **What did NOT happen is the other reading of this bullet: `GET /stories/:id/knowledge` was neither extended nor deleted** — it still answers the Story's own nine-section article tree, `knowledgeFor(storyId).tree(storyId)` (`routes.ts:2430` → `knowledge/story-knowledge.ts:StoryKnowledge.tree`, `:691`), whose Characters and Research legs are themselves built FROM the workspace book since T1 (`knowledge/story-knowledge.ts:58-61`, through `workspaceKnowledgeOf`; the Findings leg is not, because findings were never shelf rows) — the wave changed what that projection is fed from and left its route and its shape alone. The desk still refreshes it per Story (`state.ts:refreshKnowledge`, `:476`, refetched at `:715`/`:1053`/`:1089`) and no component reads that slot in this tree — the shell threads the workspace frame (`StorylineApp.tsx:350`) — so the honest state is one live route whose desk consumer is now only the store, not a retired read (specifications.md §4.18 and §10.1).
 - `GET /stories/:id` projection gains `seed_brief` (accepted row, read-only) and `sampling`
   (current round, samples, issue counts, selected id).
 - `GET /agents` gains the Researcher row.
 - Swagger: `RoleKind` + the two new schemas (`KnowledgeEntry`, `SampleReview`) + the revision
   additions.
-- Dashboard:
-  - the Stories panel's phrase rail shows `Research` between the Seed and the Summary;
-  - the Knowledge pane renders importance badges and sources;
+- Dashboard: **the four bullets below are the plan's, and by 2026-11-29 only the third resembles what
+  shipped; they are marked rather than deleted, because each names a decision worth remembering.**
+  - the Stories panel's phrase rail shows `Research` between the Seed and the Summary; **SUPERSEDED, and
+    never built that way: research is a Work Item, not a phrase, so it has no rail row. What the rail got
+    is a `Knowledge` section outside the numbered pipeline — `components/story-nav.ts:STORY_KNOWLEDGE`
+    rendered as `outline-knowledge-characters` / `-locations` / `-items` — and its rows are the
+    workspace's three shelves (specifications.md §10.1, U-29).**
+  - the Knowledge pane renders importance badges and sources; **SUPERSEDED on both halves: the pane is one
+    component, `components/knowledge-pane.tsx`, behind the three thin wrappers, and what it renders is an
+    entry's `title` — derived by `shared/types.ts:knowledgeSubjectOf`, a character's name or a researched
+    fact's topic — its `detail`, its `author`, and the request that produced it (`knowledge-entry-request-<id>`). `importance` and
+    `sources` are on the wire and are NOT printed: they feed prompts and the dedupe, not the shelf. The
+    footer ASKS instead of editing — one directive, and `POST /knowledge/requests`.**
   - the revision comparison (U-13) shows `critical/high` counts per sample and which one the system
     chose;
-  - a `Pipeline` badge on the Story view says `classic` or `research`.
+  - a `Pipeline` badge on the Story view says `classic` or `research`. **NEVER SHIPPED as a badge: what the
+    desk shows is the two dials this document predates — `summary_mode` and `plotlines_mode` — and
+    `sampling` is the legacy book's audit projection, not a badge (specifications.md §17, §18.9).**
 
 ---
 

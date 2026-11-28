@@ -17,7 +17,11 @@
 // selection_rules — which is what makes a boolean with a citation possible at all (P6).
 
 import type { PhraseCatalogEntry, StoryVocabulary } from '../api';
-import type { Criterion, Goal } from '../../types';
+import { type Criterion, type Goal, WORKSPACE_KNOWLEDGE_CATEGORIES } from '../../types';
+// T2 (2026-11-28) — the rail's KNOWLEDGE labels, imported so `KNOWLEDGE_CATEGORY_ROWS` below cannot hold a
+// title the rail no longer prints. `story-nav` is a pure module (no DOM, no fetch) and imports nothing from this
+// file, so this edge does not cycle.
+import { knowledgeCategoryTitle } from '../components/story-nav';
 
 // The shape itself lives in ./types (so §4.11's `goals.criteria` can hold it without an
 // import cycle); it is re-exported here so a consumer of the Goal contract reads it from the
@@ -146,7 +150,10 @@ export const BUILT_IN_CRITERIA: Criterion[] = [
             'Does every character act consistently with their arc and state_now, or is there a scene that owns the change when they do not?',
         checker: 'judge',
         hard: false,
-        fix_hint: 'Add the scene that owns the change, or bring the behaviour back to the cast record (D-9).'
+        // T2 (2026-11-28) — the sentence used to point at "the cast record", the per-Story sheet that left with
+        // the `cast` collection. The record the behaviour belongs in is the workspace's Characters knowledge now,
+        // and a fixture that still named the old one would teach the next reader a concept the product retired.
+        fix_hint: 'Add the scene that owns the change, or bring the behaviour back to the workspace Characters knowledge (D-9).'
     },
     {
         id: 'C-10',
@@ -409,16 +416,20 @@ export function seedHashOf(text: string): string {
 
 /**
  * The stored content format of one chapter entry, copied for fixtures only — the server's composer
- * (`server/phrase/plotpoints.ts:chapterEntryContent`), R5 shape: `Heading:` when a heading is given, `Beats:` with
- * one `- ` bullet per beat IN ARRAY ORDER, then `Important dialogue:` the same way and ONLY when the list has a
- * non-blank item. A blank heading or an empty list emits nothing at all rather than a label over nothing, which is
- * why a fixture that wants "no contract" passes `beats: []`.
+ * (`server/phrase/plotpoints.ts:chapterEntryContent`), R-T4d shape: `Heading:` when a heading is given, `Beats:`
+ * with one `- ` bullet per beat IN ARRAY ORDER, then `Guardrails:` the same way and ONLY when the list has a
+ * non-blank item. The block used to be labelled `Important dialogue:`; a caller still passing `dialogue` is folded
+ * into the guardrail list exactly as the server's `plotpointGuardrailsOf` folds it, so a fixture can state either
+ * key and get the text this build stores. A blank heading or an empty list emits nothing at all rather than a label
+ * over nothing, which is why a fixture that wants "no contract" passes `beats: []`.
  */
 export function chapterEntryContent(
     _group: unknown,
     fields: {
         heading?: string;
         beats: string[];
+        guardrails?: string[];
+        /** ACCEPTED, not preferred — folded into `guardrails` on the way in, as the server folds it. */
         dialogue?: string[];
     }
 ): string {
@@ -428,12 +439,16 @@ export function chapterEntryContent(
 
     const heading = typeof fields.heading === 'string' ? fields.heading.trim() : '';
     const beats = listOf(fields.beats);
-    const dialogue = listOf(fields.dialogue);
+    // `guardrails` first, then any `dialogue` item that is not already in it (server:
+    // `phrase/plotpoints.ts:plotpointGuardrailsOf`) — a fixture that states both keys gets one block, not two.
+    const guardrails = listOf(fields.guardrails);
+    const legacy = listOf(fields.dialogue);
     const blocks: string[] = [];
 
     if (heading !== '') blocks.push(`Heading: ${heading}`);
     if (beats.length > 0) blocks.push(['Beats:', ...beats.map((beat) => `- ${beat}`)].join('\n'));
-    if (dialogue.length > 0) blocks.push(['Important dialogue:', ...dialogue.map((line) => `- ${line}`)].join('\n'));
+    const rows = legacy.length === 0 ? guardrails : [...guardrails, ...legacy.filter((item) => !guardrails.includes(item))];
+    if (rows.length > 0) blocks.push(['Guardrails:', ...rows.map((item) => `- ${item}`)].join('\n'));
 
     return blocks.join('\n');
 }
@@ -468,7 +483,7 @@ export const PHRASE_CATALOG_ROWS: PhraseCatalogEntry[] = [
         key: 'plotlines',
         title: 'Plotlines Phrase',
         description:
-            'The book\u2019s chapter contracts, one entry per chapter: each entry holds that chapter\u2019s precise plotpoints \u2014 the beats it has to deliver, in order, and the lines of dialogue it has to land \u2014 and the `plotlines` rows are the mirror the loop already reads.',
+            'The book\'s chapter contracts, one entry per chapter: each entry holds that chapter\'s precise plotpoints \u2014 the beats it has to deliver, in order, and the guardrails that have to happen exactly as stated (lines, thoughts, events), owner written inline \u2014 and the `plotlines` rows are the mirror the loop already reads.',
         order: 2,
         enabled: true,
         starts_on_demand: true,
@@ -477,8 +492,72 @@ export const PHRASE_CATALOG_ROWS: PhraseCatalogEntry[] = [
         brief_kind: 'plotline_brief',
         seed_source: 'supplied',
         enters_phase: 'plotlines'
+    },
+    // T6 (2026-11-28) — PHRASE ③, the chapter PROSE loop. The pins this row carries are the contract's: `order: 3`,
+    // `starts_on_demand: true` (the plotlines accept opens it, and the desk's Open card is the edge-case arm),
+    // `enters_phase:'chapters'` (the prose IS phase 3, and phase 3's sign-off stays `status:'completed'` — L-25a
+    // gains no fourth phase), `starts_on_create: false` (a create cannot start a phrase whose Seed is a phrase that
+    // has not run yet), and `entry_policy:'chapter_entries'` — one entry per chapter, keyed `chapter_<n>`, the same
+    // row model as Phrase ② with prose instead of a contract.
+    //
+    // THIS LIST IS THE DESK'S MIRROR OF THE SERVER'S CATALOG, not a second authority: the create form renders
+    // whatever `GET /phrases` answers, and these rows are what the fakes answer with.
+    //
+    // RE-SYNCED 2026-11-28 (T9) against the server's row, which has now landed:
+    // `packages/underload/storyline/src/shared/phrase.ts:PHRASE_DEFINITIONS`' third entry. `title` and `description`
+    // are copied VERBATIM (escape for escape, including the curly apostrophes and the `\u2461`), and the two fields
+    // the desk had to guess are now the wire's own words: `brief_kind:'none'` and `seed_source:'derived'`. The
+    // desk's unions carry them additively (`api.ts:PhraseBriefKind` / `api.ts:PhraseSeedSource`) rather than casting
+    // the row into a narrower union, because `GET /phrases` answers these values at runtime. Two facts the widened
+    // words carry, because the desk's copy leans on them: `'none'` means NO structuring pass — the chapter SET is
+    // Phrase ②'s accepted decision, and a second structuring seat would re-author `summaries.chapter_count` (D-3b);
+    // and `'derived'` means the SERVER composes this Seed at the Start (the compiled Summary plus every chapter's
+    // heading, beats and guardrails, `server/phrase/narrative.ts:narrativeSeedOf`), which is also the field the
+    // route reads when it refuses `source:'custom'` here — the desk's compiled-arm-only control is that rule, not a
+    // phrase-name branch.
+    {
+        key: 'narrative',
+        title: 'Narrative Phrase',
+        description:
+            'The book\u2019s prose, one entry per chapter: each entry is that chapter\u2019s finished Markdown, drafted beat for beat against the contract Phrase \u2461 settled and verified against it, and the `chapters` rows are the mirror the loop and §4.4 already read.',
+        order: 3,
+        enabled: true,
+        starts_on_demand: true,
+        starts_on_create: false,
+        entry_policy: 'chapter_entries',
+        // NO BRIEF, as catalog data: the prose phrase inherits the chapter count Phrase ②'s accepted brief declared.
+        brief_kind: 'none',
+        // COMPOSED by the server at the Start — the compiled Summary PLUS the chapter contracts — not handed in by
+        // the caller, and not the Author's `story.idea`.
+        seed_source: 'derived',
+        enters_phase: 'chapters'
     }
 ];
+
+/**
+ * T4 (AC2) — ONE CUSTOM PHRASE CATALOG ROW, for tests that want the rail to hold a phrase the Author added.
+ *
+ * WHY IT IS SEPARATE FROM `PHRASE_CATALOG_ROWS` AND NOT APPENDED TO IT: that list is the desk's mirror of the
+ * SERVER's built-in catalog, and every create-form and catalog pin counts it. A custom row is workspace data
+ * one desk has ADDED, not a kind the server ships, so tests spread this row into their own fake's
+ * `getPhraseCatalog` answer (`[...PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW]`) instead of restacking the
+ * built-ins. `custom: true` is the only flag the rail needs; the remaining fields state the honest shape of a
+ * phrase with no loop behind it — not pressable at create, no phase of its own.
+ */
+export const PHRASE_CUSTOM_ROW: PhraseCatalogEntry = {
+    key: 'world-bible',
+    title: 'World Bible',
+    description: 'What the workspace knows about the world itself — geography, era, rules nothing may break.',
+    order: 4,
+    enabled: true,
+    starts_on_demand: false,
+    starts_on_create: false,
+    entry_policy: 'none',
+    brief_kind: 'none',
+    seed_source: 'story_idea',
+    enters_phase: null,
+    custom: true
+};
 
 /** The server's sample/critic defaults, mocked for fixtures. */
 export const DEFAULT_SUMMARY_SAMPLING = 3;export const DEFAULT_SUMMARY_CRITICS = 5;
@@ -494,6 +573,20 @@ export const CRITERION_CHECKERS = ['code', 'judge'] as const;
 
 /** The server's accepted bound for a Summary review count, mocked for fixtures. */
 export const SUMMARY_REVIEW_LIMIT = 20;
+
+/**
+ * T2 (2026-11-28) — the WORKSPACE KNOWLEDGE categories, mirrored for fixtures and for any test that has to
+ * enumerate the three subdirectories without importing the rail's vocabulary.
+ *
+ * WHY THIS IS A DERIVED COPY AND NOT A SECOND LIST. The canonical kinds are the wire mirror's
+ * (`src/types.ts:WORKSPACE_KNOWLEDGE_CATEGORIES`), and the rail's labels are the rail's
+ * (`story-nav.ts:STORY_KNOWLEDGE`). This rows the two together for tests, so a test asserting "the panes cover
+ * every kind" walks the wire's list rather than a hand-typed array that can silently stop matching it.
+ */
+export const KNOWLEDGE_CATEGORY_ROWS = WORKSPACE_KNOWLEDGE_CATEGORIES.map((key) => ({
+    key,
+    title: knowledgeCategoryTitle(key)
+}));
 
 
 /** The server's Story-frame vocabulary, mocked for fixtures. */

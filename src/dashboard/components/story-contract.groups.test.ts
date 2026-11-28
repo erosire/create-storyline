@@ -934,7 +934,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         });
     });
 
-    it('leaves the sampling gate exactly as it was (U1, U3)', () => {
+    it('keeps the sampling gate\u2019s own clauses, and gives the accept the sentence the route has (U1, U3, T4)', () => {
         const sampling = signOffFrame(fixtureView());
 
         expect(sampling.phrase).toBeUndefined();
@@ -949,11 +949,13 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
                 (reason) => reason.includes('Summary revision') || reason.includes('deep-review')
             )
         ).toBe(true);
-        // AC6's other half: the leftover clauses and the Phrase 2 promise are the GROUPED accept's server acts
-        // (T12), so the sampler's Summary keeps the sentence it has always printed. A grouped-only promise
-        // spelled onto this book would be the desk inventing a consequence the route does not have.
+        // AC6's other half, restated for T4: the leftover clauses and the Phrase 2 promise are the ACCEPT's server
+        // acts, not the grouped pipeline's, so they belong on the sampler's Summary too — accepting ANY final Summary
+        // voids the open findings and tasks and starts Phrase ② from the compiled text (D-72). What stays mode-specific
+        // is the clause about the accept's COUNTS: those read the phrase rows, and a sampling book has none, so its
+        // sentence is the short D-72 one rather than the grouped book's "voids N findings and closes M tasks".
         expect(lockCheck(sampling).statement).toBe(
-            'Locking the Summary makes it read-only for every agent (P5, L-30) and deletes this phase\u2019s Ideas tray in the same commit (D-36).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Phrase 2 from the compiled Summary (D-72).'
         );
     });
 });

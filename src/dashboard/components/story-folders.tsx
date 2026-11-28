@@ -1,5 +1,6 @@
-// The supporting folders under the phrases: Continuity, Goal, Ideas, Findings, Digest, Settings — plus the Seed
-// pane, which the rail no longer lists as a folder (U-25 moved the Seed under its phrase); `StoryView` routes it
+// The supporting folders under the phrases: Continuity, Goal, Ideas, Digest, Settings — the per-phrase Findings
+// list (T4 moved it OUT of the folder row and INTO each phrase's pane) — plus the Seed pane, which the rail no
+// longer lists as a folder (U-25 moved the Seed under its phrase); `StoryView` routes it
 // for `{panel:'summary', ref: phraseSeedRef()}` and nothing else.
 //
 // WHY THEY ARE PANES AND NOT A STACK: each one answers a different question (what the book is
@@ -7,8 +8,12 @@
 // broken, what the engine sees, how the machine is allowed to act). Putting them in the rail keeps
 // the content area to the one question the Author is asking.
 import { CostDistributionPanel } from './story-cost-distribution';
-import { phraseSeedTitle } from './story-nav';
-import type { StoryPhraseSpec } from './story-nav';
+// T4 (AC1) — the per-phrase findings filter and the phrase-title rule, both the RAIL's vocabulary: a pane's
+// heading and the rail's lit row must be one fact (`phraseTitleFor`), and the pane's list and the rail's badge
+// must be one filter (`phraseFindings`).
+import { phraseFindings, phraseSeedTitle, phraseTitleFor } from './story-nav';
+import type { StoryPhraseKey, StoryPhraseSpec } from './story-nav';
+import type { PhraseCatalogEntry } from '../api';
 import {
     EDITOR_GROUP_LOCKING_LABEL,
     EDITOR_GROUP_LOCKING_NOTE,
@@ -305,29 +310,66 @@ export function ContinuityPane({ view }: { view: StoryViewData }) {
     );
 }
 
-export function FindingsPane({ view }: { view: StoryViewData }) {
-    const open = view.findings.filter(isOpenFinding);
-    const closed = view.findings.filter((finding) => !isOpenFinding(finding));
+/**
+ * T4 (AC1) — THE FINDINGS LIST OF ONE PHRASE, rendered INSIDE that phrase's pane.
+ *
+ * WHY THE STORY-LEVEL FOLDER IS GONE. `panel:'findings'` collected every phrase's claims into one flat list,
+ * which read across a book whose loop runs on THREE phrases at once: an Author approving a Summary finding
+ * scrolled past chapter defects that are nobody's decision yet, and the rail's mark had to guess a folder.
+ * The finding's own `phrase_key` (types.ts:Finding.phrase_key) says where a claim lives, and
+ * `story-nav.phraseFindings` is the single filter — the pane and the rail's badge cannot disagree. A row with
+ * no key is UNSCOPED and shows everywhere, because hiding an unattributed claim makes it unanswerable.
+ *
+ * THE ROW MARKUP IS THE OLD FOLDER'S, CLASS FOR CLASS (T3's kind chip, cost/state tags, closed list): the
+ * tests that pin WHAT a row claims keep answering the same question, only scoped to one phrase now. The
+ * approve/discard pair is the folder's verb, moved home — an open row on ITS phrase gets its verdict buttons
+ * (the Author standing on Summary decides Summary claims); when the shell wires no verb the row stays plain
+ * text, as the folder always did without one.
+ */
+export function PhraseFindings({
+    view,
+    phraseKey,
+    phrases,
+    actions = {}
+}: {
+    view: StoryViewData;
+    phraseKey: StoryPhraseKey;
+    phrases?: PhraseCatalogEntry[] | null;
+    actions?: StoryActions;
+}) {
+    const rows = phraseFindings(view, phraseKey);
+    const open = rows.filter(isOpenFinding);
+    const closed = rows.filter((finding) => !isOpenFinding(finding));
+    // T4 — the heading names the PHRASE, off the rail's own vocabulary (`phraseTitleFor`: preset title,
+    // custom catalog title, or the bare key when the catalog has not landed). "Findings — Narrative" and the
+    // rail's lit row are one fact, never two spellings.
+    const phraseTitle = phraseTitleFor(phraseKey, phrases);
+    const { story } = view;
+    // The verdict pair, only when the shell actually binds it (every StoryActions verb is optional).
+    const approve = actions.approveFinding
+        ? (findingId: string) => void actions.approveFinding?.(story.id, findingId, 'approved by the Author')
+        : undefined;
+    const discard = actions.discardFinding
+        ? (findingId: string) => void actions.discardFinding?.(story.id, findingId, 'discarded by the Author')
+        : undefined;
 
     return (
-        <section className="sv-pane sv-findings" aria-label="Findings">
+        <section className="sv-pane sv-findings" aria-label={`Findings — ${phraseTitle}`} data-testid="phrase-findings">
             <header className="sv-pane-head">
                 <h3 className="sv-pane-title">Findings — what is broken, and what was fixed</h3>
                 <span className="sv-pane-badge">a finding is raised, verified, approved, then fixed (D-33, D-34)</span>
             </header>
 
             {open.length === 0 ? (
-                <p className="sv-chapters-none">No open findings on this story.</p>
+                <p className="sv-chapters-none">No open findings on this phrase.</p>
             ) : (
                 <ul className="find-list">
                     {open.map((finding) => (
                         <li className={`find-row find-row--${finding.cost}`} key={finding.id}>
                             <div className="find-head">
-                                {/* T3 — WHAT the row claims, ahead of what it costs. This folder is the desk's whole
-                                    findings list, so it is where the two types are read side by side: an Issue is a
-                                    contradiction the text has to repair, a Proposal is a change worth weighing. The
-                                    heading already says "what is broken, and what was fixed", and until now an
-                                    improvement was indistinguishable from a defect in here. */}
+                                {/* T3 — WHAT the row claims, ahead of what it costs: an Issue is a contradiction
+                                    the text has to repair, a Proposal is a change worth weighing. The kind survives
+                                    the move into the phrase pane untouched. */}
                                 <span
                                     className={`sv-finding-kind sv-finding-kind--${findingKindToken(finding.kind)}`}
                                     data-testid={`finding-${finding.id}-kind`}
@@ -349,6 +391,31 @@ export function FindingsPane({ view }: { view: StoryViewData }) {
                             </p>
                             {finding.detail ? <p className="find-detail">{finding.detail}</p> : null}
                             <p className="find-evidence">evidence — {finding.evidence}</p>
+                            {/* AC1 — the verdict, on the phrase that owns the claim. */}
+                            {approve || discard ? (
+                                <div className="find-actions">
+                                    {approve ? (
+                                        <button
+                                            type="button"
+                                            className="button button--ghost"
+                                            data-testid={`finding-${finding.id}-approve`}
+                                            onClick={() => approve(finding.id)}
+                                        >
+                                            Approve
+                                        </button>
+                                    ) : null}
+                                    {discard ? (
+                                        <button
+                                            type="button"
+                                            className="button button--ghost"
+                                            data-testid={`finding-${finding.id}-discard`}
+                                            onClick={() => discard(finding.id)}
+                                        >
+                                            Discard
+                                        </button>
+                                    ) : null}
+                                </div>
+                            ) : null}
                         </li>
                     ))}
                 </ul>

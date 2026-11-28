@@ -168,20 +168,20 @@ function renderedLines(root: ParentNode): string[] {
 }
 
 /**
- * One chapter entry's contract, as R5 records it — the input `chapterEntryContent` composes from. A heading, an
- * ORDERED beat list, and the optional dialogue; the five prose fields this used to carry are the previous
- * generation's and no longer reach the composer.
+ * One chapter entry's contract, as the route records it — the input `chapterEntryContent` composes from. A heading,
+ * an ORDERED beat list, and the optional guardrails (T4 renamed the `Important dialogue:` block); the five prose
+ * fields this used to carry are the previous generation's and no longer reach the composer.
  */
 const CHAPTER_FIELDS = {
     heading: 'The Salt Road',
     beats: ['the crossing is attempted', 'Wren loses the map', 'the gate is reached'],
-    dialogue: ['the bridge is burned']
+    guardrails: ['the bridge is burned']
 };
 
 describe('MarkdownText — every line break the writer installed survives rendering', () => {
     it('puts one line on the page per line of a real chapter entry (`chapterEntryContent`)', () => {
         // THE PRODUCER'S OWN BYTES, not a re-typed fixture: `server/phrase/plotpoints.ts:chapterEntryContent` joins
-        // `Heading:`, then `Beats:` with one `- ` bullet per beat, then `Important dialogue:` the same way — all with
+        // `Heading:`, then `Beats:` with one `- ` bullet per beat, then `Guardrails:` the same way — all with
         // a SINGLE `\n` and no blank lines. R5 changed what that means for the renderer: the beat bullets ARE markdown
         // list items now, so the honest expectation is the list they render as, with the two label lines still on
         // their own lines. What has NOT changed is the guarantee this suite exists for: no line of the producer's
@@ -197,7 +197,7 @@ describe('MarkdownText — every line break the writer installed survives render
                 '- the crossing is attempted\n' +
                 '- Wren loses the map\n' +
                 '- the gate is reached\n' +
-                'Important dialogue:\n' +
+                'Guardrails:\n' +
                 '- the bridge is burned'
         );
 
@@ -207,13 +207,13 @@ describe('MarkdownText — every line break the writer installed survives render
         // THE BEATS SURVIVE AS A LIST, in order — a contract whose order vanished would be a different contract.
         // WHAT THE FORMAT COSTS, pinned rather than glossed: `chapterEntryContent` joins its blocks with a single
         // `\n` and no blank line, so the line after the last bullet is a LAZY CONTINUATION of that bullet's item —
-        // `Important dialogue:` lands inside the third `<li>`, on its own line, and its bullet starts a fourth item.
+        // `Guardrails:` lands inside the third `<li>`, on its own line, and its bullet starts a fourth item.
         // Nothing is lost and no text moves (this suite's actual guarantee), and the surface that reads a contract
         // STRUCTURALLY is `PlotlineContract.tsx`, which is why the panes do not render this block as prose.
         expect(Array.from(wrapper.querySelectorAll('ul > li')).map((item) => item.textContent)).toEqual([
             'the crossing is attempted',
             'Wren loses the map',
-            'the gate is reached\nImportant dialogue:',
+            'the gate is reached\nGuardrails:',
             'the bridge is burned'
         ]);
         // The `## ` marker case this renderer was written for, and the labels: both still print, on their own lines.
@@ -224,7 +224,7 @@ describe('MarkdownText — every line break the writer installed survives render
             'the crossing is attempted',
             'Wren loses the map',
             'the gate is reached',
-            'Important dialogue:',
+            'Guardrails:',
             'the bridge is burned'
         ]);
     });

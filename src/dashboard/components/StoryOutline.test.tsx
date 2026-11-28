@@ -11,7 +11,17 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { StoryOutline } from './StoryOutline';
 import { DEFAULT_STORY_SELECTION, phraseSeedRef } from './story-nav';
 import type { StorySelection } from './story-nav';
-import { fixturePhrase, fixtureStory, fixtureSummary, fixtureView } from '../testing/story-fixtures';
+import {
+    fixtureKnowledgeFrame,
+    fixturePhrase,
+    fixtureStory,
+    fixtureSummary,
+    fixtureView
+} from '../testing/story-fixtures';
+// The rail's Knowledge section is compared against the CANONICAL kind list (the table over
+// `types.ts:WORKSPACE_KNOWLEDGE_CATEGORIES`), never against another hand-typed array in this file: that is what
+// fails when the rail offers a subdirectory no route backs, or drops one the desk can read.
+import { KNOWLEDGE_CATEGORY_ROWS } from '../testing/product-values';
 // R-T2/F1 + F2: the rail's ready tick and its phrase-read line are driven by the same frame the gate reads,
 // so the regression is pinned on the real rail — the five clean rows coming from the wire-shaped projection.
 import { groupedPhraseView, phraseDetailView } from '../testing/shell-fakes';
@@ -84,7 +94,8 @@ function discardRound() {
 describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
     // R6 / U1 + T-W4 — the rail is the desk's table of contents, and a desk opens a PHRASE pane, one of its
     // entries, a supplementary sheet, or a folder. T-W4 moves Plotlines onto the rail as Phrase ②, so the rail
-    // carries TWO phrase rows, and Characters leaves the numbered rail for the Supplements section. Every row must
+    // carries TWO phrase rows, and Characters leaves the numbered rail for the workspace Knowledge section (T2).
+    // Every row must
     // be a pane the content column can open — that is the defect the acceptance names ("no nav to hidden
     // phrases") — so the phrase count and the phrase names below are the assertion: an extra header would be an
     // unreachable row, and a wrong name would be a rail pointing at the wrong pane.
@@ -97,10 +108,10 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         expect(screen.getByText('Phrase 2')).toBeTruthy();
         expect(screen.getAllByText('Summary').length).toBeGreaterThan(0);
 
-        // Plotlines is a rail row and Characters — which left the numbered rail — is a row of the Supplements
-        // section, still one click and still the same `{panel:'characters'}` selection. Chapters is not on the rail
-        // at all: it was not before this phase either (the rail reaches it from a pane's own link), and T-W4 does
-        // not change that.
+        // Plotlines is a rail row and Characters — which left the numbered rail — is a row of the KNOWLEDGE
+        // section (T2: the workspace's three subdirectories), still one click and still the same
+        // `{panel:'characters'}` selection. Chapters is not on the rail at all: it was not before this phase
+        // either (the rail reaches it from a pane's own link), and T-W4 does not change that.
         for (const shown of ['Plotlines', 'Characters']) {
             expect(screen.getAllByText(shown).length).toBeGreaterThan(0);
         }
@@ -109,28 +120,43 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
 
         const charactersRow = screen.getByRole('button', { name: 'Characters' });
 
-        expect(charactersRow.closest('[data-testid="outline-supplements"]')).not.toBeNull();
+        // T2 (2026-11-28) — R1: the section is `outline-knowledge` (it was `outline-supplements`), and the row sits
+        // under the "Knowledge" heading rather than under a phrase header.
+        expect(charactersRow.closest('[data-testid="outline-knowledge"]')).not.toBeNull();
+        expect(screen.getByText('Knowledge')).toBeTruthy();
         // Phrase ② is Plotlines, not Characters: the numbered rail's second row is the one the loop writes.
+        // T6 (2026-11-28) adds PHRASE ③ — Narrative, the chapter prose, which IS phase 3 — so the numbered rail is
+        // three rows deep. `Chapters` is still absent: it has no rail row (it is the loop's phase word and the
+        // classic-lane pane), and Characters is workspace knowledge, not a phrase.
         expect(
             Array.from(document.querySelectorAll<HTMLElement>('.outline-item--phrase')).map(
                 (row) => row.querySelector('.outline-name')?.textContent
             )
-        ).toEqual(['Summary', 'Plotlines']);
+        ).toEqual(['Summary', 'Plotlines', 'Narrative']);
 
-        for (const folder of ['Continuity', 'Goal', 'Ideas', 'Findings', 'Digest', 'Settings']) {
+        // T4 (AC1) — THE FINDINGS ROW IS GONE, and this is the rail-level half of the move: the claims live inside
+        // the phrase panes that own them, so a folder row named `Findings` would be a row into a pane that no
+        // longer exists. The five folders that remain are the desk's, in rail order.
+        for (const folder of ['Continuity', 'Goal', 'Ideas', 'Digest', 'Settings']) {
             expect(screen.getAllByText(folder).length).toBeGreaterThan(0);
         }
+
+        expect(screen.queryByText('Findings')).toBeNull();
 
         // U-25 — the Seed is a PHRASE CHILD now, one row under each phrase, and the row the rail used to pin above
         // `Phrases` is gone: no "The Author's idea" row, and exactly one `.outline-item--seed` per phrase list.
         const seedRows = Array.from(container.querySelectorAll<HTMLElement>('[data-testid="outline-seed"]'));
 
-        expect(seedRows).toHaveLength(2);
+        // T6 (2026-11-28) — three phrases, three Seed rows: Phrase ③ inherits its row from the phrase list rather
+        // than from a branch of its own, which is what this count pins.
+        expect(seedRows).toHaveLength(3);
         expect(
             seedRows.map((row) => row.querySelector('.outline-name')?.textContent)
-        ).toEqual(['Seed', 'Seed']);
+        ).toEqual(['Seed', 'Seed', 'Seed']);
         expect(container.querySelector('#outline-children-summary [data-testid="outline-seed"]')).toBeTruthy();
         expect(container.querySelector('#outline-children-plotlines [data-testid="outline-seed"]')).toBeTruthy();
+        // The third one belongs to Phrase ③, and it is that list's FIRST child like every other phrase's.
+        expect(container.querySelector('#outline-children-narrative [data-testid="outline-seed"]')).toBeTruthy();
         // The old top-level row, and the sentence it printed, are nowhere in the rail.
         expect(screen.queryByText("The Author's idea")).toBeNull();
         expect(container.querySelector('.outline-group > .outline-item--seed')).toBeNull();
@@ -223,14 +249,17 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         // A sampling book's rows are its Revisions (U1 keeps that rail for books the group model never took
         // over), and the row's ref is the draft's own id — the address the pane and the override both use.
         fireEvent.click(getByText('Revision 1'));
-        const findingsFolder = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).find(
-            (element) => element.textContent?.includes('Findings')
+        // T4 (AC1) — `Digest` replaces `Findings` as the folder this case clicks: the Findings row is off the
+        // rail, and the point of the case is the SHAPE of what a row emits (a bare panel, no ref), which any
+        // folder row can show.
+        const digestFolder = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).find(
+            (element) => element.textContent?.includes('Digest')
         )!;
-        fireEvent.click(findingsFolder);
+        fireEvent.click(digestFolder);
 
         expect(selections).toEqual([
             { panel: 'summary', ref: 'revision:rv-sum-a' },
-            { panel: 'findings' }
+            { panel: 'digest' }
         ]);
     });
 
@@ -295,6 +324,8 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
             fingerprint: `fp-${id}`,
             state,
             seen_count: 1,
+            // T4 (AC1) — these rows are aimed at a Summary draft, so they belong to the Summary phrase.
+            phrase_key: 'summary',
             related_refs: [revisionId]
         });
 
@@ -336,6 +367,8 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
             fingerprint: 'fp-minor',
             state: 'unconfirmed',
             seen_count: 1,
+            // T4 (AC1) — Summary-phrase claim (see the badge case above).
+            phrase_key: 'summary',
             related_refs: [revisionId]
         };
 
@@ -746,10 +779,12 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
     // R6 retitles this test rather than weakening it, and U-25 restates the SEED half of its name: the rail no
     // longer pins a top-level Seed row, so the Seed a fold may not disturb is the OTHER phrase's. Folding Summary
     // removes that phrase's own rows — its Seed row included, because U-25 put the Seed INSIDE the fold — and it
-    // leaves Phrase ②'s Seed, the supplements and the folders exactly where they were. T-W4 moves Characters into
-    // a Supplements section that reuses the folder row's class, so the folder-class count below is seven (six
-    // folders + Characters); what the fold may still not do is leak: it removes one phrase's rows and nothing else,
-    // and it is not undone by navigating to a folder.
+    // leaves Phrase ②'s Seed, the Knowledge rows and the folders exactly where they were. T-W4 moved Characters
+    // into a section that reuses the folder row's class and T2 (2026-11-28) adds two more rows to it (Locations,
+    // Items); T4 (AC1) drops the Findings folder, so the folder-class count below is EIGHT (five folders + three
+    // knowledge subdirectories); what the fold
+    // may still not do is leak: it removes one phrase's rows and nothing else, and it is not undone by navigating
+    // to a folder.
     it('folds the Summary phrase with its own Seed row and leaves the other phrase and the folders alone (U-25)', () => {
         const { container } = render(
             <StoryOutline view={fixtureView()} selection={DEFAULT_STORY_SELECTION} onSelect={() => undefined} />
@@ -772,19 +807,51 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
                 (element) => element.closest('li.outline-phase')?.querySelector('.outline-name')?.textContent ?? null
             );
 
-        expect(container.querySelectorAll('.outline-item--folder')).toHaveLength(7);
-        expect(seedOwners()).toEqual(['Summary', 'Plotlines']);
+        // T2 (2026-11-28) — R1, read off the DOM rather than off a component's props: the folder-class rows are the
+        // Folders PLUS the three Knowledge subdirectories, and the Knowledge section is its OWN list under its own
+        // heading, between Phrases and Folders. The knowledge rows deliberately reuse the folder row's class
+        // (`outline-item--folder`) because they are un-numbered one-click panes — the same claim the folders make —
+        // and the count below is what catches a fourth subdirectory appearing without a wire kind behind it.
+        // T4 (AC1) takes `findings` out of the FOLDERS list (`story-nav.ts:STORY_FOLDERS`), so the section is five
+        // rows and the folder-class total is EIGHT — five folders + three knowledge subdirectories.
+        expect(container.querySelectorAll('.outline-item--folder')).toHaveLength(8);
+        expect(
+            Array.from(container.querySelectorAll('[data-testid="outline-knowledge"] .outline-item--folder')).map(
+                (row) => row.querySelector('.outline-name')?.textContent
+            )
+        ).toEqual(['Characters', 'Locations', 'Items']);
+        // THE RAIL IS THE WIRE'S KIND LIST, rendered. `KNOWLEDGE_CATEGORY_ROWS` rows the canonical kinds
+        // (`types.ts:WORKSPACE_KNOWLEDGE_CATEGORIES`) against the rail's labels, and comparing the section to it —
+        // rather than to another hand-typed array — is what fails when the rail offers a subdirectory no route
+        // backs, or drops one the desk can read.
+        expect(
+            Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="outline-knowledge"] button')).map(
+                (row) => ({
+                    key: String(row.getAttribute('data-testid')).replace('outline-knowledge-', ''),
+                    title: row.querySelector('.outline-name')?.textContent
+                })
+            )
+        ).toEqual(KNOWLEDGE_CATEGORY_ROWS);
+        expect(screen.getByText('Knowledge')).toBeTruthy();
+        expect(folderRows().filter((text) => /Characters|Locations|Items/.test(text ?? '')).length).toBe(3);
+        // T6 (2026-11-28) — THREE phrases now, and every one of them still carries its own Seed row: the promise this
+        // file pins is that no phrase is Seed-less, and Phrase ③ inherits it from the phrase list rather than from a
+        // branch (`seedChild()` is prepended to whatever children a phrase has).
+        expect(seedOwners()).toEqual(['Summary', 'Plotlines', 'Narrative']);
 
         fireEvent.click(summary);
 
         // The Summary's list is gone, and it took its rows with it — the Seed row of THAT phrase included, since it
-        // lives in the folded `<ul>` (U-25 + U-21). Every row the rail still offers is untouched: same seven
-        // folders, same order, same names, and Phrase ②'s Seed still in place.
+        // lives in the folded `<ul>` (U-25 + U-21). Every row OUTSIDE that list is untouched: the Knowledge section
+        // and the nine folder-class rows (T2 adds Locations and Items) are all still there, same order, same names,
+        // and Phrase ②'s Seed still in place.
         expect(summary.getAttribute('aria-expanded')).toBe('false');
         expect(summary.hasAttribute('aria-controls')).toBe(false);
         expect(container.querySelector('#outline-children-summary')).toBeNull();
         expect(folderRows()).toEqual(foldersBefore);
-        expect(seedOwners()).toEqual(['Plotlines']);
+        // T6 (2026-11-28) — the fold takes only the Summary's own rows: Phrase ②'s Seed AND Phrase ③'s Seed are still
+        // there, in their own lists, in the rail's order.
+        expect(seedOwners()).toEqual(['Plotlines', 'Narrative']);
 
         // Navigating to a folder does not unfold the phrase: the fold is the rail's own view state, and the
         // selection is a separate one (the same separation `aria-current` is pinned behind in the test above).
@@ -820,12 +887,12 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
 
         // The row's accessible name is its title, then the findings badge's own label (R6's rule for a row: the
         // name is composed from its text, never an `aria-label` that would swallow the badge). Premise is written
-        // and holds nothing of its own, so the ONLY words after its title are the one blocking finding the
-        // Reviewer never scoped to a group — which by R3 stands against every group of this book — and the score
-        // the latest pass gave it (T3, `84%` of `[84, 78]`, newest first on the wire).
+        // and holds nothing of its own, so the words after its title and current revision (`v3`) are the one
+        // blocking finding the Reviewer never scoped to a group — which by R3 stands against every group of
+        // this book — and the score the latest pass gave it (T3, `84%` of `[84, 78]`, newest first on the wire).
         fireEvent.click(
             screen.getByRole('button', {
-                name: 'Premise 1 open Critical or Major finding open findings to answer Score 84%'
+                name: 'Premise v3 1 open Critical or Major finding open findings to answer Score 84%'
             })
         );
 
@@ -849,7 +916,7 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
 // flags — `summary_compiled` and `phrase_started.plotlines` — never from a row count, because an unstarted
 // phrase and a phrase whose read failed both have zero rows. The entry rows and the read lines come from the
 // phrase read the shell caches (`state.ts:phraseDetails`), which the rail reaches through
-// `story-contract.plotlinesSurfaceView`, and Characters now lives in the Supplements section.
+// `story-contract.plotlinesSurfaceView`, and Characters now lives in the workspace Knowledge section (T2).
 // ---------------------------------------------------------------------------
 describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
     /**
@@ -985,6 +1052,15 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
             )
             // U-25 — the Seed is Phrase ②'s first child, then the server's chapter entries in composition order.
         ).toEqual(['Seed', 'Chapter 1 — The Salt Road', 'Chapter 2 — The Salt Road', 'Chapter 3 — The Salt Road']);
+        // Each chapter entry carries its contract's current revision beside the title — the same `Revision N`
+        // the entry pane's head prints, read from the same `PhraseGroupRow`.
+        expect(
+            Array.from(
+                container.querySelectorAll(
+                    '#outline-children-plotlines .outline-child [data-testid="outline-group-version"]'
+                )
+            ).map((row) => row.textContent)
+        ).toEqual(['v1', 'v1', 'v1']);
 
         // The rail's children are under Phrase ②, never under the Summary's list: two entry lists, two parents.
         expect(container.querySelectorAll('#outline-children-plotlines .outline-child')).toHaveLength(4);
@@ -1082,10 +1158,11 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
         expect(empty.queryByTestId('outline-plotlines-pending')).toBeNull();
     });
 
-    // Characters left the numbered rail but did not disappear: the sheet is one click away in the Supplements
-    // section, and the selection it emits is byte-for-byte the one it always emitted, so the pane, its rows and
-    // its tests need no change.
-    it('opens the Characters sheet from the supplements row without a phrase number', () => {
+    // T2 (2026-11-28) — R1. The three subdirectories left the numbered rail's vocabulary but did not disappear:
+    // each is one click away in the KNOWLEDGE section, and each emits byte-for-byte the selection its pane
+    // answers, so the panes and their tests need no change. The row carries NO phrase number — a "Phrase 2"
+    // beside Characters (or a number beside Locations/Items) is the claim T-W4 retired and T2 keeps retired.
+    it('opens each Knowledge subdirectory from its own rail row, with no phrase number, in the wire kind order', () => {
         const selections: StorySelection[] = [];
         const { container } = render(
             <StoryOutline
@@ -1097,7 +1174,7 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
 
         const row = screen.getByRole('button', { name: 'Characters' });
 
-        expect(row.closest('[data-testid="outline-supplements"]')).not.toBeNull();
+        expect(row.closest('[data-testid="outline-knowledge"]')).not.toBeNull();
         expect(row.className).not.toContain('outline-item--phrase');
         // It is the selection the pane already answers, and `aria-current` marks it as the open one.
         expect(row.getAttribute('aria-current')).toBe('page');
@@ -1105,10 +1182,102 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
         fireEvent.click(row);
 
         expect(selections).toEqual([{ panel: 'characters' }]);
-        // And the numbered rail itself holds no Characters row to compete with it.
+        // And the numbered rail itself holds no Characters row to compete with it. T6 (2026-11-28) adds Phrase ③,
+        // Narrative — a third phrase, and still no Characters row anywhere on the numbered rail.
         expect(
             Array.from(container.querySelectorAll('.outline-item--phrase .outline-name')).map((name) => name.textContent)
-        ).toEqual(['Summary', 'Plotlines']);
+        ).toEqual(['Summary', 'Plotlines', 'Narrative']);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// T2 (2026-11-28) — R1: THE RAIL'S KNOWLEDGE SECTION.
+//
+// The section replaced "Supplements", and the rule behind it is the one the acceptance names: three
+// subdirectories, one click each, and NOTHING story-shaped about them. Two things make this section
+// different from the phrase list, and both are pinned here rather than left to a screenshot:
+//   - the rows come from the WIRE's kind list (`WORKSPACE_KNOWLEDGE_CATEGORIES`), so the rail cannot offer a
+//     fourth subdirectory the desk has no route for, and a kind the server adds shows up without a client edit;
+//   - the rows are FLAT. An entry is not a rail row: the pane lists entries, and a rail that listed them too
+//     would grow a second, unsynchronised copy of `GET /knowledge` in the sidebar — and imply a per-story
+//     filter by counting them next to a book.
+// The frame is deliberately NOT part of the Story payload, and the rail is not handed it AT ALL: the section's
+// rows are the wire's kinds, never the rows themselves (the pane owns the entry list, and a rail that counted
+// entries beside a book would imply the per-story filter T2 forbids).
+// ---------------------------------------------------------------------------
+describe('StoryOutline — the rail\'s Knowledge section (T2, R1)', () => {
+    /** The section as the rail draws it, over any story frame the caller names. */
+    function renderKnowledge(view: StoryViewData = fixtureView()) {
+        const selections: StorySelection[] = [];
+        const rendered = render(
+            <StoryOutline
+                view={view}
+                selection={DEFAULT_STORY_SELECTION}
+                onSelect={(next) => selections.push(next)}
+            />
+        );
+
+        return { ...rendered, selections };
+    }
+
+    it('replaces the Supplements section with Knowledge and its three subdirectories, in the wire kind order', () => {
+        const { container } = renderKnowledge();
+
+        // The old heading and its testid are GONE, not hidden: a rail that still printed "Supplements" next to
+        // "Knowledge" would be the rename half-done.
+        expect(screen.queryByText('Supplements')).toBeNull();
+        expect(container.querySelector('[data-testid="outline-supplements"]')).toBeNull();
+        expect(container.querySelector('[data-testid="outline-knowledge"]')).toBeTruthy();
+        expect(
+            Array.from(container.querySelectorAll('[data-testid="outline-knowledge"] button')).map(
+                (row) => row.querySelector('.outline-name')?.textContent
+            )
+        ).toEqual(['Characters', 'Locations', 'Items']);
+        // One row per kind, and the row's testid is the kind — a test that clicks a subdirectory never
+        // reaches for a positional selector.
+        for (const key of ['characters', 'locations', 'items']) {
+            expect(container.querySelectorAll(`[data-testid="outline-knowledge-${key}"]`)).toHaveLength(1);
+        }
+        // No phrase number anywhere in the section (the claim T-W4 retired, restated for all three kinds).
+        expect(container.querySelector('[data-testid="outline-knowledge"] .outline-index')).toBeNull();
+    });
+
+    it('opens each subdirectory with its own selection, and marks the open one', () => {
+        const { container, selections } = renderKnowledge();
+
+        for (const key of ['characters', 'locations', 'items'] as const) {
+            fireEvent.click(container.querySelector(`[data-testid="outline-knowledge-${key}"]`) as HTMLElement);
+        }
+
+        expect(selections).toEqual([{ panel: 'characters' }, { panel: 'locations' }, { panel: 'items' }]);
+    });
+
+    // The rail is a NAVIGATOR here, not a counter, and the section draws no children for ANY book: the entry
+    // list belongs to the pane, which is the only surface that can also say "unread" honestly. Three different
+    // story frames — the fixture book, a book with no rows of its own, and a book with no Summary yet — all
+    // render the same three rows, because the rail is never handed the knowledge frame at all (its props have no
+    // such field). A count beside a subdirectory would be the per-story claim R1 removes.
+    it('lists no entries and no counts under the section, in any book (the pane owns the rows)', () => {
+        const books: Array<[string, StoryViewData]> = [
+            ['the fixture book', fixtureView()],
+            ['a book with no rows of its own', { ...fixtureView(), plotlines: [], chapters: [], verdicts: [], ideas: [] }],
+            ['a book with no Summary yet', { ...fixtureView(), summary: null }]
+        ];
+
+        for (const [, view] of books) {
+            const { container, unmount } = renderKnowledge(view);
+            const section = container.querySelector('[data-testid="outline-knowledge"]') as HTMLElement;
+
+            expect(section.querySelectorAll('button')).toHaveLength(3);
+            // No child rows of any kind (`outline-child` is what a phrase's entries are), and no count chip.
+            expect(section.querySelectorAll('.outline-child, .outline-ready, .outline-start')).toHaveLength(0);
+            // And the three rows are still exactly the three kinds, so an unread frame is not a hidden frame.
+            expect(
+                Array.from(section.querySelectorAll('.outline-name')).map((name) => name.textContent)
+            ).toEqual(['Characters', 'Locations', 'Items']);
+
+            unmount();
+        }
     });
 });
 
@@ -1168,10 +1337,11 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
         // state to strike).
         expect(container.textContent).not.toContain('Revision');
         expect(container.querySelectorAll('[data-state]')).toHaveLength(0);
-        // U1 — five children, under the phrase headers the rail offers (Summary ① and Plotlines ② since T-W4; the
-        // Plotlines row adds no child of the Summary's, and its own list is empty until Phrase ② is started).
+        // U1 — five children, under the phrase headers the rail offers (Summary ①, Plotlines ② and since T6
+        // Narrative ③; neither later phrase adds a child of the Summary's, and each own list is empty until that
+        // phrase has rows — this book was never handed over to Narrative, so its ③ row carries only its Seed).
         // U-25 adds one row to each list — the phrase's Seed — so the Summary's list is six deep.
-        expect(container.querySelectorAll('.outline-item--phrase')).toHaveLength(2);
+        expect(container.querySelectorAll('.outline-item--phrase')).toHaveLength(3);
         expect(container.querySelectorAll('#outline-children-summary .outline-child')).toHaveLength(6);
         // The catalog's own order (premise → promise → theme → tone → ending), not a client-side sort: the row
         // order is what the Overview composes in — and the Seed comes before all five, because it is what the
@@ -1183,18 +1353,18 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
         ).toEqual(['Seed', 'Premise', 'Promise', 'Theme', 'Tone', 'Ending']);
     });
 
-    it('names each group row by its title plus only the state the wire reports (U6)', () => {
+    it('names each group row by its title, current revision and state the wire reports (U6)', () => {
         render(
             <StoryOutline view={groupView()} selection={DEFAULT_STORY_SELECTION} onSelect={() => undefined} />
         );
 
-        // The accessible name is composed from the row's text (title, then one state word, then the badge's own
-        // label) — never an `aria-label`, which would replace the name and swallow the badge. An unwritten group
-        // says `to write`; a group the Writer is replacing says `writer`; a written group says NOTHING, because a
-        // state word it has not earned would be decoration.
-        // The full accessible name of each row, exactly: the group's TITLE, then one state word where the wire
-        // reports one, then the badge's own label, then the attention mark's direction, then the group's score
-        // (T3). No id, no revision number, and no run-together words (the separators are pinned by the strings
+        // The accessible name is composed from the row's text (title, its current revision, then one state word,
+        // then the badge's own label) — never an `aria-label`, which would replace the name and swallow the badge.
+        // An unwritten group says `to write`; a group the Writer is replacing says `writer`; a written group says
+        // NOTHING, because a state word it has not earned would be decoration.
+        // The full accessible name of each row, exactly: the group's TITLE, its CURRENT REVISION (`v3`), then one
+        // state word where the wire reports one, then the badge's own label, then the attention mark's direction,
+        // then the group's score (T3). No id, and no run-together words (the separators are pinned by the strings
         // below — an accessible name is text, so flex `gap` cannot supply the boundary).
         //
         // The scores come from `fixturePhrase()`: two passes per written group, latest first, so the rail prints
@@ -1203,27 +1373,27 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
         // is also why this book's phrase header prints no overall average (one unscored group silences it).
         expect(
             screen.getByRole('button', {
-                name: 'Premise 1 open Critical or Major finding open findings to answer Score 84%'
+                name: 'Premise v3 1 open Critical or Major finding open findings to answer Score 84%'
             })
         ).toBeTruthy();
         expect(
             screen.getByRole('button', {
-                name: 'Promise 2 open Critical or Major findings open findings to answer Score 62%'
+                name: 'Promise v2 2 open Critical or Major findings open findings to answer Score 62%'
             })
         ).toBeTruthy();
         expect(
             screen.getByRole('button', {
-                name: 'Theme writer 2 open Critical or Major findings open findings to answer Score 71%'
+                name: 'Theme v1 writer 2 open Critical or Major findings open findings to answer Score 71%'
             })
         ).toBeTruthy();
         expect(
             screen.getByRole('button', {
-                name: 'Tone 1 open Critical or Major finding open findings to answer Score 58%'
+                name: 'Tone v1 1 open Critical or Major finding open findings to answer Score 58%'
             })
         ).toBeTruthy();
         expect(
             screen.getByRole('button', {
-                name: 'Ending to write 1 open Critical or Major finding open findings to answer'
+                name: 'Ending v0 to write 1 open Critical or Major finding open findings to answer'
             })
         ).toBeTruthy();
 
@@ -1231,6 +1401,13 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
         expect(document.querySelectorAll('[data-testid="outline-group-state"]')).toHaveLength(2);
         // T3 — and the score exists exactly where the wire scored: four numbers, and Ending has no node at all.
         expect(document.querySelectorAll('[data-testid="outline-group-score"]')).toHaveLength(4);
+        // The rail's revision column, the number the group pane prints under `Revision N`: one per group in
+        // composition order, Ending included at its real `0` (R1's never-written line). The Seed row leads the
+        // list and carries NO version — the wire gives a Seed no revision counter, so the rail prints none for it.
+        expect(
+            Array.from(document.querySelectorAll('[data-testid="outline-group-version"]')).map((row) => row.textContent)
+        ).toEqual(['v3', 'v2', 'v1', 'v1', 'v0']);
+        expect(document.querySelector('[data-testid="outline-seed"] [data-testid="outline-group-version"]')).toBeNull();
     });
 
     // T3 — the rail's ONE number per row, and the movement it cannot fit. The row shows the percentage and
@@ -1437,6 +1614,8 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
         expect(summarySeed.tagName).toBe('BUTTON');
         expect(summarySeed.textContent).toBe('Seed');
         expect(plotlinesSeed.textContent).toBe('Seed');
-        expect(screen.getAllByRole('button', { name: 'Seed' })).toHaveLength(2);
+        // T6 (2026-11-28) — three phrases, three Seed rows. Phrase ③'s row is not a new rule: `seedChild()` is
+        // prepended to every phrase's children, so a phrase that gains a rail row gains its Seed with it.
+        expect(screen.getAllByRole('button', { name: 'Seed' })).toHaveLength(3);
     });
 });

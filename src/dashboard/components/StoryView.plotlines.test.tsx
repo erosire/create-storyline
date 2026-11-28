@@ -170,15 +170,27 @@ describe('StoryView — the headings the rail’s numbering has to agree with (T
         expect(screen.queryByText('Chapters — Phrase 3 · ')).toBeNull();
     });
 
-    it('gives Characters no phrase number at all', () => {
-        renderView({ panel: 'characters' });
+    // T2 (2026-11-28) — retitled, not weakened: Characters is a workspace KNOWLEDGE subdirectory now, and the
+    // claim this test exists to kill is unchanged — a phrase number beside it says the loop signs off a
+    // Characters phase, which it never did. The heading query is now role-scoped because the pane's OWN request
+    // form has a kind `<select>` whose first option is also the word "Characters"; the old `getByText` was not
+    // ambiguous while the pane had no form, and a second "Characters" on screen is the form doing its job.
+    it('gives the Characters knowledge pane no phrase number at all', () => {
+        const { container } = renderView({ panel: 'characters' });
 
-        const title = screen.getByText('Characters');
+        const title = screen.getByRole('heading', { name: 'Characters' });
 
         expect(title.classList.contains('sv-pane-title')).toBe(true);
-        // The claim T-W4 retires: a number beside the cast sheet says the loop signs off a Characters phase.
         expect(title.textContent).toBe('Characters');
         expect(document.body.textContent).not.toContain('Phrase 2 — Characters');
+        expect(document.body.textContent).not.toContain('Phrase 1 — Characters');
+        // The pane's badge says what it is instead: workspace knowledge, not a signed phrase.
+        expect(container.querySelector('.sv-pane-badge')?.textContent).toContain('workspace knowledge');
+        // And the kind selector offers all three subdirectories, defaulted to this one — R9's affordance
+        // parity starts here, in the pane the Author is standing in.
+        expect((container.querySelector('[data-testid="knowledge-request-kind"]') as HTMLSelectElement).value).toBe(
+            'characters'
+        );
     });
 
     it('opens the chapter entries from the rail without renumbering the Summary above them', () => {

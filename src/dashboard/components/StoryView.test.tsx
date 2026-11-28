@@ -4,14 +4,36 @@
 // the rail's selection is the only way to change it, the Summary's tick marks review readiness,
 // and the two phase controls still write the routes their panes have always written.
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { StoryView } from './StoryView';
 import { click } from '../testing/shell-fakes';
 import { buildRevisionUnits } from './story-contract';
+// T4 — the accept's receipt, so the frame below can carry one with the wire's own field names.
+import type { PhaseLockReceipt } from './story-contract';
 // U-25 — the Seed row's ref, imported rather than spelled, so the test pins the SAME token the rail emits.
 import { phraseSeedRef } from './story-nav';
 import type { Finding, Revision, Verdict } from '../../types';
-import { NOW, fixtureActions, fixtureCompletion, fixtureReviewRuns, fixtureStory, fixtureView } from '../testing/story-fixtures';
+// T2 (2026-11-28) — the WORKSPACE knowledge fixtures. The panes read a frame, not the Story payload, so the
+// knowledge tests hand this prop in; `fixtureKnowledgeRequests()` is asserted from the fixture itself (the
+// exact ids and states) rather than from whatever the pane happened to print.
+import {
+    NOW,
+    fixtureActions,
+    fixtureCompletion,
+    fixtureFindings,
+    fixtureKnowledgeFrame,
+    fixtureKnowledgeRequests,
+    fixtureReviewRuns,
+    fixtureStory,
+    fixtureView
+} from '../testing/story-fixtures';
+// T4 (AC2) — the workspace's custom phrase row, the same fixture the rail suites use, so a custom phrase means one
+// thing in every suite (`key: 'world-bible'`, `custom: true`).
+import { PHRASE_CUSTOM_ROW } from '../testing/product-values';
+
+// T2 — the three subdirectory titles, spelled here so a R9 loop can name the region it expects without
+// importing the rail's table (which is pinned by name in `story-nav.groups.test.ts`).
+const KNOWLEDGE_TITLES = { characters: 'Characters', locations: 'Locations', items: 'Items' } as const;
 
 function renderView(props: Partial<Parameters<typeof StoryView>[0]> = {}) {
     const harness = fixtureActions();
@@ -60,8 +82,18 @@ describe('StoryView — one selected phrase in the content area', () => {
     it('loads the clicked phrase or folder and nothing else', () => {
         const view = fixtureView();
         const harness = fixtureActions();
+        // T2 (2026-11-28) — the Characters row is a WORKSPACE pane now, so its rows come from the `knowledge`
+        // prop, not from the Story payload: this is the one place the two sources meet in a single render call,
+        // and it is why the frame is a prop and not another key on `view`.
+        const knowledge = fixtureKnowledgeFrame();
         const { container, rerender } = render(
-            <StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'characters' }} />
+            <StoryView
+                view={view}
+                actions={harness.actions}
+                now={NOW}
+                selection={{ panel: 'characters' }}
+                knowledge={knowledge}
+            />
         );
 
         expect(screen.getByRole('region', { name: 'Characters' })).toBeTruthy();
@@ -80,27 +112,62 @@ describe('StoryView — one selected phrase in the content area', () => {
         rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'goal' }} />);
         expect(screen.getByRole('region', { name: 'Goal' })).toBeTruthy();
 
-        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'findings' }} />);
-        expect(screen.getByRole('region', { name: 'Findings' })).toBeTruthy();
-        expect(screen.getByText('Act two changes nothing')).toBeTruthy();
+        // T4 (AC1) — `Digest` is the folder this step clicks now: the Findings folder row is off the rail, and the
+        // claim this case exists for — ONE pane per click — is the same claim about any folder. The findings the
+        // old folder printed are pinned where they now live: inside the phrase pane that owns them, below.
+        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'digest' }} />);
+        expect(screen.getByRole('region', { name: 'Digest' })).toBeTruthy();
+        expect(container.querySelector('.sv-goal')).toBeNull();
+        // The claims are not printed by a folder any more: this pane shows none of them.
+        expect(container.querySelector('[data-testid="phrase-findings"]')).toBeNull();
     });
 
-    // T3 — the Findings folder is the desk's whole list at once, open and closed, so it is the surface where
-    // the two claim types most need telling apart: the pane's own heading promises "what is broken, and what
-    // was fixed", and until now a Proposal was indistinguishable from a defect in here. `fixtureFindings()` is
+    // T4 (AC1) — THE PANE IS NOW THE PHRASE'S, AND ITS HEADING SAYS SO. A selection carried over from an older
+    // desk (a rail state, a deep link) can still name the retired folder, and the honest frame is the bare status
+    // header with no pane: the desk has no surface for `findings`, and inventing one would put the story-level
+    // list back through the back door.
+    it('renders no findings pane for the retired story-level `findings` selection', () => {
+        const view = fixtureView();
+        const harness = fixtureActions();
+        const { container, rerender } = render(
+            <StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'findings' }} />
+        );
+
+        expect(container.querySelector('[data-testid="phrase-findings"]')).toBeNull();
+        expect(container.querySelector('.sv-summary')).toBeNull();
+        expect(container.querySelector('.sv-story-status')).toBeTruthy();
+
+        // And the claims are still reachable — on the phrase that owns them (`fixtureFindings()` is two
+        // `chapters`-keyed rows, so the Chapters pane is their home). The titles are read OFF THE PANE, because
+        // the chapter rows beside it print the same claim text for the chapter they name.
+        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'chapters' }} />);
+
+        const pane = screen.getByRole('region', { name: 'Findings — Chapters' });
+
+        expect(Array.from(pane.querySelectorAll('.find-title')).map((row) => row.textContent)).toEqual([
+            'Act two changes nothing',
+            'No scene break at the door'
+        ]);
+    });
+
+    // T3 — the desk's whole list of a phrase's claims, open and closed at once, is the surface where the two
+    // claim types most need telling apart: the pane's own heading promises "what is broken, and what was fixed",
+    // and until now a Proposal was indistinguishable from a defect in here. `fixtureFindings()` is
     // deliberately one of each — an Issue (a chapter contradicting the book's own shape) and a Proposal (a
     // structural change the Seed never promised) — and the Proposal is the CLOSED row, because the kind has to
     // survive into the archive for the Author to see what the loop actually did with the claim.
     //
-    // The chip also has to stay OUTSIDE `.find-tags`: the cost and the state are one unit ("major approved"),
-    // and a third word inside that span would read as a new state the engine never recorded.
-    it('labels the Findings folder’s rows with what each one claims, open and closed (T3)', () => {
+    // T4 (AC1) moves the list out of the story-level folder and into the phrase that owns it — the fixture rows
+    // are `chapters`-keyed, so the Chapters pane prints them under a heading that names the phrase — and the chip
+    // also has to stay OUTSIDE `.find-tags`: the cost and the state are one unit ("major approved"), and a third
+    // word inside that span would read as a new state the engine never recorded.
+    it('labels a phrase’s finding rows with what each one claims, open and closed (T3, T4)', () => {
         const view = fixtureView();
         const harness = fixtureActions();
 
-        render(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'findings' }} />);
+        render(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'chapters' }} />);
 
-        const pane = screen.getByRole('region', { name: 'Findings' });
+        const pane = screen.getByRole('region', { name: 'Findings — Chapters' });
         const openRow = pane.querySelector('li.find-row') as HTMLElement;
 
         expect(openRow.querySelector('.sv-finding-kind')?.textContent).toBe('Issue');
@@ -132,6 +199,168 @@ describe('StoryView — one selected phrase in the content area', () => {
         );
         expect(container.querySelectorAll('.sv-chapter-row').length).toBe(1);
         expect(screen.getByText('Plotline 2 — Ghost Index')).toBeTruthy();
+    });
+});
+
+// ---------------------------------------------------------------------------
+// T4 (2026-11-29) — THE FINDINGS LIST MOVES INTO THE PHRASE, AND A PHRASE CAN BE THE AUTHOR'S OWN
+//
+// Two claims, and both are about WHERE a row renders rather than what it says, so a fixture-level filter test
+// cannot answer them:
+//
+//   1. AC1 — a claim belongs to one phrase (`Finding.phrase_key`), and the pane under that phrase's rail row is
+//      where it is answered. The heading has to name the PHRASE, because "Findings" over a Summary pane and
+//      "Findings" over a Narrative pane are two different queues and the Author needs to know which one a button
+//      in it will settle. The two frames the filter has to survive are a claim keyed to the classic lane's phase
+//      word and a claim nobody keyed: the first still shows (its panel is the rail's ③ row), and the second shows
+//      everywhere, because an unattributed claim that renders nowhere is a claim nobody can answer.
+//   2. AC2 — a phrase the workspace ADDED has a pane, titled with the catalog's word for it, and its findings
+//      section carries that word too. With `GET /phrases` unread the desk shows nothing invented: no custom
+//      pane, no list, no preset's clothes borrowed for a key it has never seen.
+//
+// The verdict buttons are pinned by their ARGUMENT TUPLE, not by a boolean: the whole point of moving the list is
+// that the Author standing on a phrase settles THAT phrase's claims, and the story id in the call is the proof.
+// ---------------------------------------------------------------------------
+describe('StoryView — the findings of one phrase, inside that phrase (T4)', () => {
+    /** A §4.x claim, spelled from the fixture row so the unasserted fields stay the wire's own. */
+    const claim = (id: string, phraseKey: string, title: string, over: Partial<Finding> = {}): Finding => ({
+        ...fixtureFindings()[0],
+        id,
+        title,
+        state: 'confirmed',
+        cost: 'minor',
+        related_refs: [],
+        phrase_key: phraseKey,
+        ...over
+    });
+
+    /** The Chapters pane's findings region, addressed the way the Author addresses it: by its heading. */
+    const findingsRegion = (phraseTitle: string) => screen.getByRole('region', { name: `Findings — ${phraseTitle}` });
+    /** The row titles a findings region prints, open list then closed list. */
+    const rowTitles = (phraseTitle: string) =>
+        Array.from(findingsRegion(phraseTitle).querySelectorAll('.find-title')).map((row) => row.textContent);
+
+    it('prints each phrase its own claims, under that phrase\'s name, and none of the other phrase\'s', () => {
+        const view = {
+            ...fixtureView(),
+            findings: [
+                claim('sum-1', 'summary', 'The Overview promises a guardrail it drops', { target_ref: 'sum1' }),
+                claim('cha-1', 'chapters', 'Act two changes nothing', { target_ref: 'c4' }),
+                // A row nobody keyed. It is not this phrase's and not that phrase's, so it is printed on both:
+                // the desk would rather show a claim twice than hide a claim the Author can no longer answer.
+                claim('free-1', '', "Nobody's claim about the weather")
+            ]
+        };
+        const harness = fixtureActions();
+        const { rerender } = render(
+            <StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'chapters' }} />
+        );
+
+        expect(rowTitles('Chapters')).toEqual(['Act two changes nothing', "Nobody's claim about the weather"]);
+
+        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
+
+        // The Summary pane's list is the Summary's queue — and it is a DIFFERENT region, so a verdict pressed
+        // here cannot be read as a verdict on a chapter claim.
+        expect(rowTitles('Summary')).toEqual([
+            'The Overview promises a guardrail it drops',
+            "Nobody's claim about the weather"
+        ]);
+    });
+
+    it('sends the verdict with the story and the finding, from the phrase the Author is standing on', async () => {
+        const view = {
+            ...fixtureView(),
+            findings: [
+                claim('sum-1', 'summary', 'The Overview promises a guardrail it drops', { target_ref: 'sum1' }),
+                claim('cha-1', 'chapters', 'Act two changes nothing', { target_ref: 'c4' })
+            ]
+        };
+        const harness = fixtureActions();
+        const { rerender } = render(
+            <StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'chapters' }} />
+        );
+
+        await click(screen.getByTestId('finding-cha-1-approve'));
+
+        expect(harness.calls.approveFinding).toEqual([['s1', 'cha-1', 'approved by the Author']]);
+
+        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
+
+        await click(screen.getByTestId('finding-sum-1-discard'));
+
+        expect(harness.calls.discardFinding).toEqual([['s1', 'sum-1', 'discarded by the Author']]);
+
+        // A shell that wires no verdict verb keeps the row as plain text: no button, and therefore no click that
+        // would call an `undefined` verb. Read off THIS tree, because the tree above is still in the document.
+        const unwired = render(<StoryView view={view} actions={{}} now={NOW} selection={{ panel: 'chapters' }} />);
+
+        expect(unwired.container.querySelector('[data-testid="finding-cha-1-approve"]')).toBeNull();
+        expect(unwired.container.querySelector('[data-testid="finding-cha-1-discard"]')).toBeNull();
+        // The list itself is still there — an unwired verb costs buttons, never the claims.
+        expect(
+            Array.from(unwired.container.querySelectorAll('.find-title')).map((row) => row.textContent)
+        ).toEqual(['Act two changes nothing']);
+        // And the unwired pane never called either verb.
+        expect(harness.calls.approveFinding).toHaveLength(1);
+    });
+
+    it('treats a phrase the Author added as a phrase: its catalog identity, then its own findings', () => {
+        const view = { ...fixtureView(), findings: [claim('free-1', '', "Nobody's claim about the weather")] };
+        const harness = fixtureActions();
+
+        render(
+            <StoryView
+                view={view}
+                actions={harness.actions}
+                now={NOW}
+                selection={{ panel: 'world-bible' }}
+                phrases={[PHRASE_CUSTOM_ROW]}
+            />
+        );
+
+        const pane = screen.getByRole('region', { name: 'Phrase — World Bible' });
+
+        // The rail's word for the row (`phraseLabel`, with no circle number for a custom) and the description the
+        // add form captured, in the badge — the pane says what the phrase IS because the loop has not shown it.
+        expect(pane.querySelector('.sv-pane-title')?.textContent).toBe('World Bible');
+        expect(pane.querySelector('.sv-pane-badge')?.textContent).toBe(
+            'What the workspace knows about the world itself — geography, era, rules nothing may break.'
+        );
+        // D7 (2026-11-29) — the sentence the SERVER backs: a custom lane gets no loop pass (its catalog entry owns
+        // no phase), but its definition-declared entries ARE minted at the start and are filled through the group
+        // revise verb (`custom-phrase-routes.test.ts:385-397`). The old copy denied the rows existed.
+        expect(pane.querySelector('.sv-chapters-none')?.textContent).toBe(
+            'No loop pass writes a phrase the Author adds — a lane like this owns no phase, so nothing here fills ' +
+                'itself. Its rows are the ones its definition declares: minted empty when you start the phrase, ' +
+                'and filled by the same revise verb that rewrites a Summary group. Until you do, the findings ' +
+                'under this phrase are the surface that moves.'
+        );
+        // No preset's surface is borrowed: no Summary card, no chapter row, no group tree in the content area.
+        expect(document.querySelector('.sv-summary')).toBeNull();
+        expect(document.querySelector('.sv-chapter-row')).toBeNull();
+        // And its claims list carries the catalog's word too, so the heading and the rail say one name.
+        expect(within(findingsRegion('World Bible')).getAllByText("Nobody's claim about the weather")).toHaveLength(1);
+    });
+
+    it('shows nothing invented for a custom phrase whose catalog read has not landed', () => {
+        const harness = fixtureActions();
+        const { container } = render(
+            <StoryView
+                view={fixtureView()}
+                actions={harness.actions}
+                now={NOW}
+                selection={{ panel: 'world-bible' }}
+                phrases={null}
+            />
+        );
+
+        // `unknown is not empty`, and `unknown is not a preset` either: the rail cannot name the row, so the
+        // content area prints the status line and no pane, rather than the Summary's clothes on an unknown key.
+        expect(container.querySelector('.sv-phrase-custom')).toBeNull();
+        expect(container.querySelector('[data-testid="phrase-findings"]')).toBeNull();
+        expect(container.querySelector('.sv-summary')).toBeNull();
+        expect(container.querySelector('.sv-story-status')).toBeTruthy();
     });
 });
 
@@ -539,7 +768,10 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
         cost: 'critical',
         fingerprint: 'fp-legacy',
         state: 'confirmed',
-        seen_count: 1
+        seen_count: 1,
+        // T4 (AC1) — a whole-Summary claim is Summary-phrase business, so the phrase pane and the rail badge
+        // both find it under `summary`.
+        phrase_key: 'summary'
     };
 
     // U1 moved the gate. These three cases pinned BOTH halves — the blocker's wording, and the row it sits
@@ -685,7 +917,9 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
             cost: 'critical',
             fingerprint: 'fp-block',
             state: 'confirmed',
-            seen_count: 1
+            seen_count: 1,
+            // T4 (AC1) — whole-Summary blocker: `phrase_key` names the Summary phrase.
+            phrase_key: 'summary'
         };
         const onSecond: Finding = {
             ...blocker,
@@ -796,12 +1030,88 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
                 '1 Summary revision still in this round — the engine selects the winner once every draft has its screening reviews (§16.6) · ' +
                 '1 critical/major finding on the selected Summary awaiting your approval — nothing is queued until the Author decides (D-34)'
         );
+        // T4 — an UNSIGNED Summary's confirm line states the ACCEPT's acts, because on this desk the control IS
+        // the accept: the lock, the swept leftovers, and the start of Phrase ② from the compiled Summary (D-72). The
+        // sentence has to match the label on the button, or the Author reads one act and presses another.
         expect((container.querySelector('.sv-lock-statement') as HTMLElement).textContent).toBe(
-            'Locking the Summary makes it read-only for every agent (P5, L-30) and deletes this phase\u2019s Ideas tray in the same commit (D-36).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Phrase 2 from the compiled Summary (D-72).'
         );
         expect((container.querySelector('.sv-backtrack-none') as HTMLElement).textContent).toBe(
             'Nothing is locked yet, so there is nothing to backtrack to (L-31).'
         );
+    });
+
+    // T4 (W4) — THE LINE THAT ANSWERS "THE ACCEPT SEEMS TO DO NOTHING". The receipt renders under the control that
+    // produced it, on exactly one state: a Summary this Author HAS accepted, over a Phrase ② the accept did NOT
+    // open. The sentence itself is `story-contract.phaseLockReceiptNotice`'s (pinned verbatim there); what this case
+    // owns is that the pane prints it, prints it once, and prints NOTHING on the two states that have nothing to
+    // report — a frame with no receipt, and a phrase the accept did open (the rail already moved, and the landing
+    // card is the report).
+    it('prints the accept\u2019s receipt line only over a Phrase 2 the accept did not open (T4)', () => {
+        /** The same unsigned Summary, with the frame's phrase proof and last receipt set per case. */
+        const withReceipt = (
+            phraseStarted: boolean,
+            receipt: PhaseLockReceipt | null | undefined
+        ): ReturnType<typeof fixtureView> => ({
+            ...summaryPhaseView(),
+            phrase_started: { summary: true, plotlines: phraseStarted },
+            summary_compiled: true,
+            ...(receipt === undefined ? {} : { phaseLockReceipt: receipt })
+        });
+        // Typed as the wire shape, so `phase` is checked against `StoryPhase` here rather than widening to `string`
+        // at the call site — the receipt's phase is the discriminator the notice reads.
+        const shutReceipt: PhaseLockReceipt = {
+            phase: 'summary',
+            deleted_ideas: 2,
+            next_phase: 'plotlines',
+            voided_findings: 3,
+            wontfixed_tasks: 1,
+            phrase_started: false,
+            phrase_start_reason: 'this Story has no compiled Summary to start the plotlines Phrase from (R5, D-76).'
+        };
+
+        const shut = renderView({ view: withReceipt(false, shutReceipt) });
+
+        expect(shut.container.querySelectorAll('[data-testid="phase-lock-receipt"]')).toHaveLength(1);
+        // THE ROUTE'S OWN REASON, verbatim — the desk quotes the sentence rather than re-storying it (L-13) — and the
+        // counts the receipt reported, which is what contradicts "nothing happened".
+        expect(shut.container.querySelector('[data-testid="phase-lock-receipt"]')?.textContent).toBe(
+            'The accept landed: the Summary is signed off, and Phrase 2 did not open — this Story has no compiled Summary ' +
+                'to start the plotlines Phrase from (R5, D-76). It voided 3 open findings, closed 1 open task as wontfix ' +
+                'and deleted 2 Ideas tray rows. ' +
+                '“Start Phrase 2 from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
+        );
+        // It is a statement, not an error strip: the request succeeded, and the lock's own gate block is still the
+        // only place the refusals are listed.
+        expect(shut.container.querySelector('.sv-lock-receipt')?.closest('.sv-lock-reasons')).toBeNull();
+
+        // THE PHRASE OPENED — no line, on either proof.
+        for (const view of [
+            withReceipt(true, { ...shutReceipt, phrase_started: true, phrase_start_reason: '' }),
+            withReceipt(true, shutReceipt),
+            withReceipt(false, { ...shutReceipt, phrase_started: true, phrase_start_reason: '' })
+        ]) {
+            const opened = renderView({ view });
+
+            expect(opened.container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+        }
+
+        // NO RECEIPT AT ALL — the frame before any lock, and the wire that answers the row without the nested
+        // object. The pane invents no account of an accept it was never given.
+        expect(renderView({ view: withReceipt(false, undefined) }).container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+        expect(renderView({ view: withReceipt(false, null) }).container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+        // A receipt from ANOTHER phase's lock is not this pane's business: its acts belong to that phase's own pane
+        // (the rule T4 pinned, and T6 keeps it — the plotlines leg got ITS OWN sentence, printed under the Plotlines
+        // accept, not under this one). Phase ③'s receipt is the third case: its lock IS `status:'completed'` (L-25a),
+        // so there is no next phrase for any pane to report and the completion surfaces own that answer.
+        const otherReceipts: PhaseLockReceipt[] = [
+            { ...shutReceipt, phase: 'plotlines', next_phase: 'chapters' },
+            { ...shutReceipt, phase: 'chapters', next_phase: null }
+        ];
+
+        for (const receipt of otherReceipts) {
+            expect(renderView({ view: withReceipt(false, receipt) }).container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+        }
     });
 
     it('keeps the Author wiring on the main Summary item: request-another-round writes its route (R3)', async () => {
@@ -892,30 +1202,238 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
     });
 });
 
-describe('StoryView — Characters can be started and updated (Phrase 2)', () => {
-    it('starts the cast from the Summary with one directive, and only when there is no cast', async () => {
-        const empty = { ...fixtureView(), cast: [] };
+describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
+    // T2 (2026-11-28) — this block used to pin "the cast sheet": rows out of `view.cast`, a Start button that
+    // only appeared while the cast was EMPTY, and an Update labelled "from the Summary". All three claims are
+    // gone: the rows are the WORKSPACE's (`GET /knowledge`, no Story filter, D-9), the frame arrives as the
+    // `knowledge` prop rather than inside the Story payload, and both buttons are directives to the Editor.
+    //
+    // The empty state is now built from a LANDED surface with no rows (`entries: {characters: []}`), not from a
+    // missing read — "no characters yet" is a claim about the workspace, and an unread desk is not entitled to it.
+    it('asks the Editor to build the subdirectory when the workspace has none, and only then', async () => {
         const harness = fixtureActions();
-        render(<StoryView view={empty} actions={harness.actions} now={NOW} selection={{ panel: 'characters' }} />);
+        render(
+            <StoryView
+                view={fixtureView()}
+                actions={harness.actions}
+                now={NOW}
+                selection={{ panel: 'characters' }}
+                knowledge={fixtureKnowledgeFrame({ entries: { characters: [], locations: [], items: [] } })}
+            />
+        );
 
         expect(screen.getByText('No characters yet')).toBeTruthy();
         await click(screen.getByRole('button', { name: 'Start Characters' }));
+        // The directive is story-scoped (the route is `POST /stories/:id/directives`) even though the rows
+        // are not: the id is the one story-shaped argument the pane still takes.
         expect(harness.calls.sendDirective?.[0]?.[0]).toBe('s1');
-        expect(String(harness.calls.sendDirective?.[0]?.[1])).toContain('Build the Characters from the Summary');
+        expect(String(harness.calls.sendDirective?.[0]?.[1])).toContain('Build the workspace Characters');
     });
 
-    it('shows the cast sheet and offers an update from the current Summary', async () => {
+    it('prints the workspace entries and offers the same update verb', async () => {
         const harness = fixtureActions();
         render(
-            <StoryView view={fixtureView()} actions={harness.actions} now={NOW} selection={{ panel: 'characters' }} />
+            <StoryView
+                view={fixtureView()}
+                actions={harness.actions}
+                now={NOW}
+                selection={{ panel: 'characters' }}
+                knowledge={fixtureKnowledgeFrame()}
+            />
         );
 
-        expect(screen.getAllByText('Hale').length).toBeGreaterThan(0);
-        expect(screen.getByText('From archivist to trespasser to author of the record.')).toBeTruthy();
-        expect(screen.getByText('Holds the refusal citation; no longer trusts the badge system.')).toBeTruthy();
+        // The fixture's Characters rows, by name, and the prose the cast sheet used to split into fields: the
+        // knowledge entry's `detail` carries want/need/arc/voice/state as one paragraph (the wire has no fields).
+        expect(screen.getByTestId('knowledge-entry-kn-char-hale').textContent).toContain('Hale');
+        expect(screen.getByTestId('knowledge-entry-kn-char-hale').textContent).toContain(
+            'archivist → trespasser → author of the record'
+        );
+        expect(screen.getByTestId('knowledge-entry-kn-char-hale').textContent).toContain(
+            'holds the refusal citation and no longer trusts the badge system'
+        );
 
-        await click(screen.getByRole('button', { name: 'Update from the Summary' }));
-        expect(String(harness.calls.sendDirective?.[0]?.[1])).toContain('Update the Characters');
+        await click(screen.getByRole('button', { name: 'Update Characters' }));
+        expect(String(harness.calls.sendDirective?.[0]?.[1])).toContain('Update the workspace Characters');
+    });
+
+    // R9 — THE CONSISTENCY RULE, PINNED AS A LOOP. Three hand-written panes is how one keeps the request form
+    // and another quietly loses it, so the assertion is the same for all three kinds and it asserts the SHAPE
+    // (identical class family, identical testids), not just three titles.
+    it('gives all three subdirectories the identical edit affordances (R9)', () => {
+        for (const panel of ['characters', 'locations', 'items'] as const) {
+            const { unmount } = render(
+                <StoryView
+                    view={fixtureView()}
+                    actions={fixtureActions().actions}
+                    now={NOW}
+                    selection={{ panel }}
+                    knowledge={fixtureKnowledgeFrame()}
+                />
+            );
+
+            expect(screen.getByRole('region', { name: KNOWLEDGE_TITLES[panel] })).toBeTruthy();
+            // One renderer (`knowledge-pane.tsx`), so the DOM shape is literally the same for all three.
+            for (const testid of ['knowledge-request-form', 'knowledge-request-submit', 'knowledge-requests']) {
+                expect(screen.getByTestId(testid)).toBeTruthy();
+            }
+            // An update button, because every fixture category has rows; the Start button is the empty state's.
+            expect(screen.getByTestId('knowledge-update')).toBeTruthy();
+            expect(screen.queryByTestId('knowledge-start')).toBeNull();
+
+            unmount();
+        }
+    });
+});
+
+describe('StoryView — the knowledge request form is the Author\'s one write (T2: R6)', () => {
+    /** Types a subject/brief and presses submit, returning the harness so the caller asserts the CALL. */
+    function ask(panel: 'characters' | 'locations' | 'items', subject: string, brief?: string) {
+        const harness = fixtureActions();
+        const view = render(
+            <StoryView
+                view={fixtureView()}
+                actions={harness.actions}
+                now={NOW}
+                selection={{ panel }}
+                knowledge={fixtureKnowledgeFrame()}
+            />
+        );
+
+        fireEvent.change(screen.getByTestId('knowledge-request-subject'), { target: { value: subject } });
+        if (brief !== undefined) {
+            fireEvent.change(screen.getByTestId('knowledge-request-brief'), { target: { value: brief } });
+        }
+
+        const submit = screen.getByTestId('knowledge-request-submit');
+
+        return { ...harness, ...view, ask: () => click(submit), subject };
+    }
+
+    it('sends the wire body {kind, subject, brief} — no Story id — and confirms the REQUEST, not an entry', async () => {
+        const harness = ask('items', 'the tide bell at the harbour mouth', 'what the third act turns on');
+
+        expect(screen.getByTestId('knowledge-request-submit').hasAttribute('disabled')).toBe(false);
+        await harness.ask();
+
+        // EXACTLY the pinned body. `POST /v1/storyline/knowledge/requests` is workspace-scoped, so a body
+        // carrying a story id (or a `cast`-shaped payload) is a wire regression, not a cosmetic one.
+        expect(harness.calls.requestKnowledge).toEqual([
+            [{ kind: 'items', subject: 'the tide bell at the harbour mouth', brief: 'what the third act turns on' }]
+        ]);
+        // The confirmation names the request and its state, because research has not answered yet.
+        expect(screen.getByTestId('knowledge-request-sent').textContent).toContain('the tide bell at the harbour mouth');
+        expect(screen.getByTestId('knowledge-request-sent').textContent).toContain('pending');
+        // And the form is ready for the next ask.
+        expect((screen.getByTestId('knowledge-request-subject') as HTMLInputElement).value).toBe('');
+    });
+
+    it('omits `brief` from the body when the Author left it blank, and keeps submit disabled with no subject', async () => {
+        const harness = ask('locations', 'the sealed stack');
+
+        await harness.ask();
+        expect(harness.calls.requestKnowledge).toEqual([[{ kind: 'locations', subject: 'the sealed stack' }]]);
+
+        // A blank subject is the only gate: the kind always has a value and the brief is optional.
+        fireEvent.change(screen.getByTestId('knowledge-request-subject'), { target: { value: '   ' } });
+        expect(screen.getByTestId('knowledge-request-submit').hasAttribute('disabled')).toBe(true);
+    });
+
+    // The kind selector DEFAULTS to the subdirectory the Author is standing in — that is the whole reason the
+    // form lives in the pane rather than on a rail row of its own.
+    it('defaults the kind to the pane, and still offers the other two', () => {
+        for (const panel of ['characters', 'locations', 'items'] as const) {
+            const { unmount } = render(
+                <StoryView
+                    view={fixtureView()}
+                    actions={fixtureActions().actions}
+                    now={NOW}
+                    selection={{ panel }}
+                    knowledge={fixtureKnowledgeFrame()}
+                />
+            );
+
+            expect((screen.getByTestId('knowledge-request-kind') as HTMLSelectElement).value).toBe(panel);
+            expect(
+                Array.from((screen.getByTestId('knowledge-request-kind') as HTMLSelectElement).options).map((row) =>
+                    row.value
+                )
+            ).toEqual(['characters', 'locations', 'items']);
+
+            unmount();
+        }
+    });
+
+    it('lists every research request with its state, across kinds, and says so when there are none', () => {
+        render(
+            <StoryView
+                view={fixtureView()}
+                actions={fixtureActions().actions}
+                now={NOW}
+                selection={{ panel: 'characters' }}
+                knowledge={fixtureKnowledgeFrame()}
+            />
+        );
+
+        // The fixture list is deliberately mixed-kind and mixed-state, so a pane filtered to its own kind
+        // (or to `pending`) fails here rather than looking plausible.
+        const list = screen.getByTestId('knowledge-requests');
+        const rows = Array.from(list.querySelectorAll('.kn-request')) as HTMLElement[];
+
+        expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
+            ...fixtureKnowledgeRequests().map((request) => `knowledge-request-${request.id}`)
+        ]);
+        expect(rows.map((row) => row.querySelector('.kn-request-state')?.getAttribute('data-state'))).toEqual(
+            fixtureKnowledgeRequests().map((request) => request.status)
+        );
+        // The kind chip is per-row so a mixed list still reads correctly in one subdirectory (the list is
+        // deliberately not filtered to this pane's kind).
+        expect(rows.map((row) => row.getAttribute('data-kind'))).toEqual(
+            fixtureKnowledgeRequests().map((request) => request.kind)
+        );
+
+        // The empty list is its own honest state, not a hidden block.
+        const { unmount } = render(
+            <StoryView
+                view={fixtureView()}
+                actions={fixtureActions().actions}
+                now={NOW}
+                selection={{ panel: 'characters' }}
+                knowledge={fixtureKnowledgeFrame({ requests: [] })}
+            />
+        );
+
+        expect(screen.getByTestId('knowledge-requests-empty')).toBeTruthy();
+        unmount();
+    });
+
+    // THE UNREAD STATE IS NOT THE EMPTY STATE. `entries: null` means the read is in flight or refused; printing
+    // "no characters yet" there would claim an empty workspace from a desk that has not read one.
+    it('says the read is in flight rather than claiming an empty workspace, and prints the server sentence when it refused', () => {
+        const unread = render(
+            <StoryView
+                view={fixtureView()}
+                actions={fixtureActions().actions}
+                now={NOW}
+                selection={{ panel: 'characters' }}
+            />
+        );
+
+        expect(screen.getByTestId('knowledge-pending').textContent).toBe('reading the workspace characters…');
+        expect(screen.queryByTestId('knowledge-empty')).toBeNull();
+        unread.unmount();
+
+        render(
+            <StoryView
+                view={fixtureView()}
+                actions={fixtureActions().actions}
+                now={NOW}
+                selection={{ panel: 'locations' }}
+                knowledge={fixtureKnowledgeFrame({ entries: null, error: 'the knowledge route is offline' })}
+            />
+        );
+
+        expect(screen.getByTestId('knowledge-error').textContent).toContain('the knowledge route is offline');
+        expect(screen.queryByTestId('knowledge-empty')).toBeNull();
     });
 });
 

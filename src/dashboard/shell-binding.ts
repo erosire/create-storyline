@@ -42,11 +42,19 @@ import type {
     CreateTemplateInput,
     GoalCriterionOp,
     GoalPatch,
+    // T2 (2026-11-28) — the knowledge request body, so the tolerant binding below forwards the WIRE body
+    // rather than a shape this file invents for it.
+    KnowledgeRequestInput,
     PhraseDetailView,
     PhraseEntryReviseInput,
     PhraseGroupReviseInput,
     PhraseStartInput,
     PhraseView,
+    // T4 — the accept's receipt. The lock verb's RESULT is a `PhaseLockResult` (the Story row the desk already
+    // reads, plus `lock_receipt` beside it), and two places in this file read that key: the landing hook, which
+    // takes the receipt as the second proof Phrase ② opened, and the frame, which carries it to the pane that
+    // prints it. Naming the type here is what keeps both readings from inventing their own body shape.
+    PhaseLockReceipt,
     // R7 — the cleanup binding is the one verb in this table that hands a VALUE to the caller (the proposal),
     // so the proposal type is named here rather than erased into `unknown`.
     SeedCleanupProposal,
@@ -55,9 +63,15 @@ import type {
 } from './api';
 // T-W4 — the Phrase ② catalog key, imported as a VALUE so the shell's tolerant `startPhrase` binding and
 // `state.ts:refreshPhraseDetail` address the same phrase without either spelling the word twice.
-import { PHRASE_PLOTLINES_KEY } from './api';
+// T4 — `lockReceiptOf` rides the same value import for the same reason: it is the ONE tolerant read of the lock
+// body, and the landing binding and `state.ts:lockPhase` may not hold two different ideas of what "no receipt" is.
+import { PHRASE_PLOTLINES_KEY, lockReceiptOf } from './api';
 import type { DashboardStore } from './state';
 import type { StoryViewData } from './components/story-contract';
+// T6 (2026-11-28) — WHICH PHRASE a phase lock opens. The mapping lives in the contract module because the pane's
+// label, the accept's statement and the receipt line all describe the same act, and a binding that kept its own copy
+// is how a correct button ended up landing the desk on the wrong phrase.
+import { lockOpensPhrase } from './components/story-contract';
 // R4 — the landing hook speaks the rail's phrase vocabulary, so it borrows the rail's own key type rather than
 // inventing a parallel word for "the phrase the Author just opened".
 import type { StoryPhraseKey } from './components/story-nav';
@@ -78,8 +92,18 @@ export type ShellStoryView = Omit<StoryViewData, 'templates'> & { templates: Tem
  * that raised the sentence.
  */
 export interface ShellVerbHooks {
-    /** A verb that can OPEN `phrase` has succeeded; the shell decides where the rail lands. */
-    onPhraseOpened?(phrase: StoryPhraseKey): void;
+    /**
+     * A verb that can OPEN `phrase` has succeeded; the shell decides where the rail lands.
+     *
+     * T4 — THE OPTIONAL SECOND ARGUMENT is the verb's own evidence that the phrase opened: for the Accept it is
+     * the `lock_receipt` the route answers with, and it is what lets the desk follow the book into Phrase ② on a
+     * frame whose projection re-read has not caught up with the commit. It is OPTIONAL because it is only ever a
+     * SECOND PROOF — `story-nav.phraseLandingSelection` still lands on the projection alone when the projection
+     * proves the start (every Start press), and it still refuses to move when neither proof is there. A verb
+     * that has no such receipt (`startPhrase`) passes nothing, which is the same call shape as before this hook
+     * grew the argument.
+     */
+    onPhraseOpened?(phrase: StoryPhraseKey, receipt?: PhaseLockReceipt): void;
 }
 
 /**
@@ -108,7 +132,17 @@ export function storyFrame(store: DashboardStore, storyId: string): ShellStoryVi
         // Phrase ②'s read and its failure ride the post-verb frame for the same reason they ride the render: a
         // start commits its own read, and a decision about the started phrase has to see it.
         snapshot.phraseDetails[storyId],
-        snapshot.phraseDetailErrors[storyId]
+        snapshot.phraseDetailErrors[storyId],
+        // T6 (2026-11-28) — and Phrase ③'s with them, for the identical reason. The verb this matters most for is the
+        // PLOTLINES ACCEPT: it starts the Narrative phrase in its own commit, and the landing decision below reads
+        // the frame right after `mutate`'s refetch. Without the prose rows on the frame, a book whose projection
+        // re-read answered late would keep the desk on Phrase ② while the phase had moved to ③ — the symptom T4
+        // killed one phase earlier, and the reason the proof has two witnesses rather than one.
+        snapshot.narrativeDetails[storyId],
+        snapshot.narrativeErrors[storyId],
+        // T4 — and so does the last accept's receipt, for the same reason again: the landing decision runs after
+        // `mutate`'s refetch, and the frame it reads has to carry the act the verb answered with.
+        snapshot.phaseLockReceipts[storyId]
     );
 }
 
@@ -164,7 +198,18 @@ export function storyViewData(
     reviewedError?: string | null,
     groupLockErrors?: Record<string, string>,
     phraseDetail?: PhraseDetailView | null,
-    phraseDetailError?: string | null
+    phraseDetailError?: string | null,
+    // T6 (2026-11-28) — Phrase ③'s read and its failure, threaded exactly as Phrase ②'s are: a third route with its
+    // own in-flight state, its own failure sentence, and prose rows the pane may not invent. They sit BEFORE the
+    // receipt so the reads stay in phrase order; every existing caller passes fewer than nine arguments, so adding
+    // them here changes no positional call. Absent means the caller has no Narrative surface on this frame, which is
+    // what keeps every existing `StoryViewData` fixture compiling unchanged.
+    narrativeDetail?: PhraseDetailView | null,
+    narrativeDetailError?: string | null,
+    // T4 — the last phase lock's receipt, per Story (`state.ts:phaseLockReceipts`). Absent means no accept has
+    // been answered with a receipt on this frame, which the Accept control reads as "nothing to report" rather
+    // than as a failed accept — the same absent-is-not-a-verdict rule `reviewedError` carries.
+    phaseLockReceipt?: PhaseLockReceipt | null
 ): ShellStoryView {
     return {
         ...view,
@@ -178,6 +223,14 @@ export function storyViewData(
         // `StoryViewData` fixture compiling unchanged.
         ...(phraseDetail ? { phraseDetail } : {}),
         ...(phraseDetailError === undefined ? {} : { phraseDetailError }),
+        // T6 — the prose rows ride the frame the same tolerant way, and for the same reason: an absent key is "this
+        // frame has no Narrative surface", not "this Story has no chapters", and only the pane's own ladder says
+        // which of the three (pending / failed / never requested) it is standing in.
+        ...(narrativeDetail ? { narrativeDetail } : {}),
+        ...(narrativeDetailError === undefined ? {} : { narrativeDetailError }),
+        // T4 — the receipt rides the frame the same tolerant way: absent is "no receipt", `null` is what the
+        // store wrote when a lock answered WITHOUT one, and both render nothing.
+        ...(phaseLockReceipt === undefined ? {} : { phaseLockReceipt }),
         templates: assignedTemplates(view, catalogue)
     };
 }
@@ -237,6 +290,14 @@ export interface ShellActions {
      * knows; the Story is the shell's scope, and `why` is the audit line the server insists on (D-8).
      */
     approveChapterFindings(storyIdOrChapterId?: string, chapterIdOrWhy?: string, why?: string): Promise<unknown>;
+    /**
+     * T4 (AC1) — "approve/discard THIS finding", from the phrase pane that now owns the row. The tolerant
+     * shape is `approveChapterFindings`' exactly: the pinned `(storyId, findingId, why)` call, and the pane's
+     * local `(findingId, why)` call with the Story being the shell's scope. `why` is the audit line the
+     * server insists on (D-8).
+     */
+    approveFinding(storyIdOrFindingId?: string, findingIdOrWhy?: string, why?: string): Promise<unknown>;
+    discardFinding(storyIdOrFindingId?: string, findingIdOrWhy?: string, why?: string): Promise<unknown>;
     setAutoApprove(storyId?: string, costs?: Cost[]): Promise<unknown>;
     setSummaryReview(storyId: string, sampling: number, critics: number): Promise<unknown>;
     assignTemplates(storyId?: string, templateIds?: string[]): Promise<unknown>;
@@ -269,6 +330,14 @@ export interface ShellActions {
      * the Story is the shell's scope (D-29's rule, same as every other local call).
      */
     sendDirective?(storyIdOrText?: string, text?: string, refs?: string[]): Promise<unknown>;
+    /**
+     * T2 (2026-11-28) — the Author asks for KNOWLEDGE. This is the ONE verb in this table with NO Story
+     * scope: `POST /knowledge/requests` has no Story in its path, because the entry it eventually lands
+     * belongs to the workspace and outlives every Story. So the binding forwards the body untouched to
+     * `state.ts:requestKnowledge` — it must not reach for `scopeOf(...)`, which would bolt the open book's
+     * id onto a workspace write.
+     */
+    requestKnowledge?(input?: KnowledgeRequestInput): Promise<unknown>;
     /** Phase ① — "not final yet": the Story is the shell's scope, the note optional. */
     requestSummaryRevision?(storyId?: string, note?: string): Promise<unknown>;
     /**
@@ -367,12 +436,19 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
      * the `null` untouched and the rail does not move; the pane that raised the refusal keeps the sentence.
      *
      * WHICH PHRASE IS PASSED is only ever a CANDIDATE: the shell decides where to land, and
-     * `story-nav.phraseLandingSelection` refuses to move the desk unless the refreshed frame proves that phrase
-     * has started. So a Summary lock on a book whose Plotlines nobody started — the state the handoff button
-     * exists to leave — changes the phase and leaves the Author on Phrase ①, which is the honest frame.
+     * `story-nav.phraseLandingSelection` refuses to move the desk unless the phrase is PROVEN open. T4 widened
+     * that proof from one source to two — the projection (`phrase_started.plotlines`) OR the verb's own receipt —
+     * because the projection is re-read AFTER the commit and an edge book's re-read can still be the old rows a
+     * frame later, which is exactly the frame that produced "the accept seems to do nothing". A receipt is a
+     * fact about the act; a projection is a fact about the frame. Either proves the phrase; neither alone may
+     * be assumed to be the other.
+     *
+     * So a Summary lock on a book whose Plotlines nobody started and whose receipt says so still leaves the
+     * Author on Phrase ① — and now reads WHY, in the receipt line under the control it pressed
+     * (`story-contract.phaseLockReceiptNotice`), rather than watching a desk that appears not to have answered.
      */
-    const phraseOpened = <T,>(result: T | null, phrase: StoryPhraseKey): T | null => {
-        if (result !== null) hooks.onPhraseOpened?.(phrase);
+    const phraseOpened = <T,>(result: T | null, phrase: StoryPhraseKey, receipt?: PhaseLockReceipt): T | null => {
+        if (result !== null) hooks.onPhraseOpened?.(phrase, receipt);
 
         return result;
     };
@@ -428,13 +504,41 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
     return {
         stop: (id) => store.stop(scopeOf(id)),
         resume: (id) => store.resume(scopeOf(id)),
-        // §6.3a — the route locks the CURRENT phase, so a phase argument is advisory.
+        // §6.3a / L-31 — ③ is the current phase, so only ① and ② can be backed into.
         // R4 — in the Summary phase this control is labelled "Accept final Summary → Phrase 2"
         // (`story-phase-controls.tsx:134`): pressing it is the Author handing the compiled Overview to the
         // chapter pipeline, so it is one of the two verbs that can OPEN Phrase ②, and the desk follows the
-        // book. The candidate is always Phrase ② because that is the only phrase a lock can open; a book whose
-        // Plotlines nobody started stays on Phrase ① (see `phraseOpened`).
-        lockPhase: (id) => store.lockPhase(scopeOf(id)).then((result) => phraseOpened(result, 'plotlines')),
+        // book.
+        //
+        // T6 (2026-11-28) — WHICH PHRASE this lock opens is no longer a constant. The binding used to pass
+        // `'plotlines'` for EVERY lock, which was right while the plotlines accept did not exist and became the
+        // reported symptom the moment it did: an Author who pressed `Accept final Plotlines → Narrative` on a book
+        // that has a Narrative phrase got the lock, the phase step, and a desk that stayed on Phrase ②. The mapping
+        // is `story-contract.lockOpensPhrase`, which reads the RECEIPT's `phase` first — the phase the verb locked,
+        // recorded inside the commit — and falls back to the phase read off the STORE BEFORE the click. The order is
+        // not a preference: after `mutate`'s refetch, `story.phase` is the phase the lock MOVED TO, so a caller that
+        // read the Story row afterwards would be reading the answer after the fact and mapping every accept one
+        // phrase too far.
+        //
+        // A `chapters` receipt maps to NOTHING, and that is the honest landing: phase ③'s lock IS
+        // `status:'completed'` (L-25a), there is no fourth phrase, so the desk keeps the pane the Author pressed.
+        lockPhase: (id) => {
+            const target = scopeOf(id);
+            // Read BEFORE the verb, from the store rather than this render's props (P1) — the frame the closure
+            // captured is the one from before the click, and this is the one field of it the lock moves.
+            const phaseBefore = store.getSnapshot().storyViews[target]?.story.phase;
+
+            return store.lockPhase(target).then((result) => {
+                if (result === null) return result;
+
+                const receipt = lockReceiptOf(result) ?? undefined;
+                const opens = lockOpensPhrase(receipt, phaseBefore);
+
+                // The candidate travels with the receipt so `phraseLandingSelection` has both proofs for whichever
+                // phrase this verb opened; `undefined` means the desk cannot tell, and it moves nothing.
+                return opens === undefined ? result : phraseOpened(result, opens, receipt);
+            });
+        },
         backtrack: (id, phase) => {
             const target = phase as BacktrackPhase;
             if (!BACKTRACK_PHASES.includes(target)) {
@@ -523,6 +627,28 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
                 ? store.approveChapterFindings(first as string, second, third)
                 : store.approveChapterFindings(storyId, first as string, second);
         },
+        // T4 (AC1) — the finding verdict, from the phrase pane that carries the row. Same two call shapes as
+        // the chapter-scale approval above: the pinned 3-arg call, and the pane's local 2-arg call with the
+        // shell's open Story as scope. A one-argument press names no finding, and guessing is a silent
+        // approval of the wrong row — so it is a named refusal, exactly as `unaddressed` says elsewhere.
+        approveFinding: (first, second, third) => {
+            if (!second) {
+                return unaddressed('approveFinding');
+            }
+
+            return third !== undefined
+                ? store.approveFinding(first as string, second, third)
+                : store.approveFinding(storyId, first as string, second);
+        },
+        discardFinding: (first, second, third) => {
+            if (!second) {
+                return unaddressed('discardFinding');
+            }
+
+            return third !== undefined
+                ? store.discardFinding(first as string, second, third)
+                : store.discardFinding(storyId, first as string, second);
+        },
         setAutoApprove: (id, costs) => store.setAutoApprove(scopeOf(id), costs ?? []),
         // Phase ①'s two dials: the sample count and the Critic passes per sample. One write so the
         // pane can never save a sampling value against a stale critic count.
@@ -581,6 +707,25 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
             second === undefined
                 ? store.sendDirective(storyId, first ?? '', refs)
                 : store.sendDirective(first ?? storyId, second, refs),
+        // T2 — the knowledge request. NO Story scope is filled in here, unlike nearly every other binding:
+        // the route takes only `{kind, subject, brief?}` and the row it lands outlives the book the Author is
+        // standing in. An empty subject is a client-side dead press rather than a server refusal, so it is
+        // named here (L-13) instead of POSTing a request the Researcher cannot act on.
+        requestKnowledge: (input) => {
+            const subject = (input?.subject ?? '').trim();
+
+            if (subject.length === 0) {
+                return Promise.reject(new Error('a knowledge request has to name a subject'));
+            }
+
+            const brief = (input?.brief ?? '').trim();
+
+            return store.requestKnowledge({
+                kind: input?.kind ?? 'characters',
+                subject,
+                ...(brief.length > 0 ? { brief } : {})
+            });
+        },
         requestSummaryRevision: (id, note) => store.requestSummaryRevision(scopeOf(id), note),
         // R2 — the group pane's hand edit. Two call shapes arrive here, as everywhere in this file: the
         // pinned `(storyId, groupId, { content, note })`, and the pane's local `(groupId, content)` with

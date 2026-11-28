@@ -53,7 +53,12 @@ lives in the separate `@underload/storyline` package/repository and is never imp
 - **The UI** (`src/dashboard/`) — the compact Stories panel with the phrase rail, the tabbed home desk,
   the pane-aware directive bar, the crew rail, the Ideas tray, the Goal panel, the prose editor and the
   phrase panes (Summary groups, Plotlines chapters, Seed views). The create card asks the server's catalog
-  (`GET /phrases`) which kinds a story may begin with and offers them in the catalog's order; the chapter-count
+  (`GET /phrases`) which kinds a story may begin with and offers them in the catalog's order; the same
+  endpoint is the Author's own list, so a phrase added with `POST /phrases` (and removed with
+  `DELETE /phrases/:key`) sits on every book's rail below the three preset rows. The findings a phrase
+  raised are listed on that phrase's pane, not in a story-level tray, and a **Knowledge** section opens the
+  workspace's three shelves — Characters, Locations, Items — where the Author may ask for research
+  (`POST /knowledge/requests`) but never edits a row. The chapter-count
   box is optional and an empty box means "the Editor decides" rather than zero; the proofread switch is off by
   default and spends no model call while off; the Seed pane shows the phrase's copied Seed in full. It holds no authoritative state:
   components render store snapshots, and `src/dashboard/api.ts` is the only transport.

@@ -46,7 +46,13 @@ vi.mock('./components/StoryView', () => {
     // `ref:header` is the "no ref" state, so a landing that rewrote a stale ref onto the new phrase would read
     // `ref:summary-group:grp-tone` here and fail.
     const Stub = (props: {
-        view: { story: { title: string }; phrase_started?: { summary: boolean; plotlines: boolean } };
+        view: {
+            story: { title: string };
+            phrase_started?: { summary: boolean; plotlines: boolean };
+            // T4 — the frame's copy of the last lock's receipt, which the shell threads onto the view data so the
+            // Summary pane can report what its own Accept did. Printed here because the landing rule reads it.
+            phaseLockReceipt?: { phase: string; phrase_started?: boolean } | null;
+        };
         actions?: {
             startPhrase?: (storyIdOrKey?: string, keyOrInput?: { source?: string; text?: string }) => void;
             lockPhase?: (storyId?: string) => void;
@@ -57,6 +63,13 @@ vi.mock('./components/StoryView', () => {
         <div data-testid="story-view">
             {`title:${props.view.story.title}`}
             {`started:${props.view.phrase_started?.plotlines ? 'yes' : 'no'}`}
+            {`receipt:${
+                props.view.phaseLockReceipt === undefined || props.view.phaseLockReceipt === null
+                    ? 'none'
+                    : props.view.phaseLockReceipt.phrase_started === true
+                      ? 'started'
+                      : 'shut'
+            }`}
             {`panel:${props.selection?.panel ?? 'none'}`}
             {`ref:${props.selection?.ref ?? 'header'}`}
             <button type="button" onClick={() => props.actions?.startPhrase?.()}>
@@ -88,6 +101,13 @@ interface Wire {
     startRefuses?: boolean;
     /** The Accept also starts Phrase ② in the same call — the shape the handoff route answers. */
     acceptStarts?: boolean;
+    /**
+     * T4 — what the lock's body answers beside the Story row (`lock_receipt`), independent of `acceptStarts`:
+     * `started` and `shut` are the two answers the route gives on the Summary leg, and `none` (unset) is the
+     * pre-receipt wire. The point of separating the two fields is the case the receipt exists for: a route that
+     * started the phrase while the projection re-read still says it did not.
+     */
+    acceptReceipt?: 'started' | 'shut';
     /** The Phrase ② dial, which decides whether the desk would even have entry rows to show. */
     mode?: 'groups' | 'classic';
 }
@@ -139,21 +159,56 @@ function landingHarness(wire: Wire = {}) {
                     seed_chars: 67,
                     seed_head: 'A smuggler pays the tide to cross the salt road, and the road collects.',
                     started: { phrase_id: 'phrase_plotlines_1', key, started_at: '2026-11-09T10:00:00.000Z' },
-                    // R11 — the two pointer fields the Start receipt really carries. This book's Summary is not
-                    // signed off, so the crew stays on Phrase ①, and the sentence is the route's own (L-13).
-                    phase_opened: false,
-                    phase_open_reason: `the Summary is not signed off, so the crew stays on Phrase ①: POST /stories/${storyId}/lock is the act that signs phase summary off and opens phase plotlines (L-33: a phase is entered only with every earlier phase locked)`,
+                    // R11 / T1 — the two pointer fields the Start receipt really carries, and the answer this book
+                    // gets: its Summary is NOT signed off, and the press signs phase ① off, ends Phrase ①'s runs
+                    // and moves the pointer as part of starting (`routes.ts:lockAndOpenPhaseOnStart`), so the crew
+                    // moves with the phrase and there is no reason to report (T7 corrected the opposite claim).
+                    phase_opened: true,
+                    phase_open_reason: '',
                     view: phraseDetailView(storyId)
                 };
             }
         ),
         // `POST …/lock` — the Accept. On the handoff book the same call starts Phrase ②, and the projection's
         // `phrase_started` is what says so; a fake that flipped the flag before the route ran would let a guess pass.
+        // T4 — the body may ALSO carry `lock_receipt`, the verb's own account of the same act, and that account can
+        // be ahead of the projection: the row the desk re-reads is a second read, and the accept's commit is the
+        // first. `acceptReceipt` decides the receipt and `acceptStarts` decides the projection, so the two can disagree
+        // the way they do on a real desk.
         lockPhase: vi.fn(async (storyId: string) => {
             acceptCalls += 1;
             if (wire.acceptStarts === true) started = true;
 
-            return storyRow(storyId, { status: 'ready', pending_kind: 'none' });
+            return {
+                ...storyRow(storyId, { status: 'ready', pending_kind: 'none' }),
+                ...(wire.acceptReceipt === undefined
+                    ? {}
+                    : {
+                          lock_receipt:
+                              wire.acceptReceipt === 'started'
+                                  ? {
+                                        phase: 'summary' as const,
+                                        deleted_ideas: 2,
+                                        next_phase: 'plotlines' as const,
+                                        voided_findings: 3,
+                                        wontfixed_tasks: 1,
+                                        phrase_started: true,
+                                        phrase_start_reason: ''
+                                    }
+                                  : {
+                                        phase: 'summary' as const,
+                                        deleted_ideas: 2,
+                                        next_phase: 'plotlines' as const,
+                                        voided_findings: 3,
+                                        wontfixed_tasks: 1,
+                                        // The route's own sentence for the classic-dial book, where there is no
+                                        // Phrase ② row to start (R11) — the desk quotes it, it does not paraphrase.
+                                        phrase_started: false,
+                                        phrase_start_reason:
+                                            'this Story writes its chapter contracts with the classic plotline tools, so there is no Phrase ② to start (R11).'
+                                    }
+                      })
+            };
         })
     });
 
@@ -232,8 +287,9 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
 
     it('does not move the desk for an Accept that did not start Phrase 2', async () => {
         // THE NON-DESTRUCTIVE HALF. Phrase ①'s rows come from the catalog and the loop writes them, so an Accept is
-        // the Author staying WITH Phrase ① — a rail that jumped on the verb alone would yank them out of the
-        // phrase they are still working in.
+        // the Author staying WITH Phrase ① — a rail that jumped on the verb alone would yank them out of the phrase
+        // they are still working in. T4 kept this half intact on purpose: the receipt is an ADDED proof, and the
+        // frame here has neither kind (the projection says no, the body carries no `lock_receipt`).
         const harness = await mountDesk({ started: false });
 
         await press('pane accepts the final summary');
@@ -252,6 +308,65 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         expect(desk()).toContain('panel:plotlines');
         expect(litPhrase()).toBe('Plotlines');
         expect(harness.started()).toBe(true);
+    });
+
+    // T4 (W4) — THE ACCEPT'S OWN WORDS ARE A PROOF TOO. The lock's commit creates the Phrase ② row, and the same
+    // response carries `lock_receipt` saying so; the Story row the desk re-reads after the write is a SECOND read,
+    // and on a real desk it can still answer `phrase_started.plotlines: false` one frame later. A desk that trusted
+    // the projection alone stood on Phrase ① after the one click that opened Phrase ②, which is the symptom as the
+    // Author names it: the Accept looks like it does nothing.
+    it('follows an Accept whose receipt says Phrase 2 started, while the projection re-read still says it did not', async () => {
+        const harness = await mountDesk({ acceptReceipt: 'started' });
+
+        expect(desk()).toContain('receipt:none');
+
+        await press('pane accepts the final summary');
+
+        // The pane AND the lit rail row move, on the receipt alone.
+        expect(desk()).toContain('panel:plotlines');
+        expect(desk()).toContain('ref:header');
+        expect(litPhrase()).toBe('Plotlines');
+        // The receipt is on the VIEW DATA as well as in the landing rule — that is the channel the Summary pane's own
+        // receipt line reads — and `started:no` stands: the projection never caught up, and nothing here pretends it
+        // did. The desk moved on the verb's answer, not on a guess about the route.
+        expect(desk()).toContain('receipt:started');
+        expect(desk()).toContain('started:no');
+        expect(harness.started()).toBe(false);
+        // Filed PER STORY, because a receipt is the last answer about one book and another Story's pane must not
+        // inherit it (`state.ts:phaseLockReceipts`).
+        expect(harness.store.getSnapshot().phaseLockReceipts.story_1?.phrase_started).toBe(true);
+    });
+
+    it('stays on Phrase 1 and keeps the receipt when the accept reported the phrase did NOT start', async () => {
+        // The route's `phrase_started: false` arms (R11's classic dial, a book with no compiled Summary, a build
+        // with Phrase ② switched off): the lock happened and the phrase did not. A desk that jumped would open an
+        // empty Phrase-② pane over a book still in Phrase ①.
+        const harness = await mountDesk({ acceptReceipt: 'shut' });
+
+        await press('pane accepts the final summary');
+
+        expect(desk()).toContain('panel:summary');
+        expect(litPhrase()).toBe('Summary');
+        // The receipt still reaches the view data, because the pane has a paragraph to print: the lock landed, the
+        // route's own reason, and the counts. `story-contract.phaseLockReceiptNotice` composes it (pinned there) and
+        // `story-phase-controls.tsx` renders it; this case pins the channel.
+        expect(desk()).toContain('receipt:shut');
+        expect(harness.started()).toBe(false);
+        expect(harness.store.getSnapshot().phaseLockReceipts.story_1?.phrase_started).toBe(false);
+    });
+
+    it('files no receipt for a lock body that carries none, so a legacy answer is never read as an accept report', async () => {
+        // The pre-receipt wire, and a build that answers the row without the nested object: the desk has NOTHING to
+        // report and nothing to land on, so it stays put and prints nothing about an accept it cannot describe.
+        const harness = await mountDesk();
+
+        await press('pane accepts the final summary');
+
+        expect(harness.acceptCalls()).toBe(1);
+        expect(harness.store.getSnapshot().phaseLockReceipts.story_1).toBeUndefined();
+        expect(desk()).toContain('receipt:none');
+        expect(desk()).toContain('panel:summary');
+        expect(litPhrase()).toBe('Summary');
     });
 
     it('lands on the Phrase 2 OVERVIEW from mid-navigation, rather than carrying the old ref across phrases', async () => {

@@ -1,8 +1,9 @@
 // U-4 … U-17 — the Story view: the centre region for the selected Story.
 //
-// THE CONTENT AREA SHOWS ONE THING. The rail's selection names a phrase (Summary, Characters,
-// Plotlines, Chapters) or a folder (Continuity, Goal, Ideas, Findings, Digest, Settings), and this
-// component renders exactly that pane. The old stacked view — Seed + strip + status +
+// THE CONTENT AREA SHOWS ONE THING. The rail's selection names a phrase (Summary, Plotlines, Narrative,
+// Chapters), a folder (Continuity, Goal, Ideas, Findings, Digest, Settings), or — since T2 (2026-11-28) —
+// one subdirectory of the WORKSPACE knowledge surface (Characters, Locations, Items), and this component
+// renders exactly that pane. The old stacked view — Seed + strip + status +
 // dial + controls + Summary + tray + contracts + Goal + costs + Digest all at once — is gone on
 // purpose: the Author is reading one artifact, not scrolling a dashboard.
 //
@@ -11,14 +12,19 @@
 // text its own Start copied. The two are different artifacts and neither one borrows the other's words.
 //
 // THE RAIL IS THE SHELL'S. `StorylineApp` owns the selection (it renders the rail and this view
-// from one state) and passes it down. A view whose selected entry disappeared — a cast member the
-// crew renamed, a selected draft whose sibling was deleted — falls back to the phrase's own pane,
+// from one state) and passes it down. A view whose selected entry disappeared — a knowledge entry
+// research retracted, a selected draft whose sibling was deleted — falls back to the phrase's own pane,
 // so a stale click can never blank the screen.
 //
 // WHAT REMAINS OUTSIDE THE PANES: the story's status line (U-1c) is one line of chrome above the
 // artifact. The employee rail is the shell's third column, not part of this content region.
 import '../styles/story.css';
 import { CharactersPane } from './CharactersPane';
+// T2 (2026-11-28) — the KNOWLEDGE section's other two subdirectories. They are separate files by the same
+// rule that keeps Characters its own: one pane per rail subdirectory the Author clicks. What they share is
+// the renderer (`knowledge-pane.tsx`), so the three cannot grow different affordances.
+import { ItemsPane } from './ItemsPane';
+import { LocationsPane } from './LocationsPane';
 import { CompletionPrompt } from './CompletionPrompt';
 import { GoalPanel } from './GoalPanel';
 import { IdeasTray } from './IdeasTray';
@@ -29,19 +35,29 @@ import { PlotlinesEntryPane, PlotlinesOverviewPane } from './PlotlinesPhrasePane
 import { PlotlinesHandoff } from './PlotlinesHandoff';
 // U-25 — a phrase's OWN Seed pane (the text it was copied from), for the rail's Seed child.
 import { PhraseSeedPane } from './PhraseSeedPane';
+// T6 (2026-11-28) — PHRASE ③'s surface: the chapter PROSE entries, and the card that opens the phrase.
+import { NarrativeEntryPane, NarrativeOverviewPane } from './NarrativePhrasePane';
 import { StalledReview } from './story-stalled-review';
 import { SummaryGroupPane } from './SummaryGroupPane';
 import { SummaryOverviewPane } from './SummaryOverviewPane';
 import { SummaryPane } from './SummaryPane';
 import { PhaseControls } from './story-phase-controls';
-import { ContinuityPane, DigestPane, FindingsPane, SeedPane, SettingsPane } from './story-folders';
+import { ContinuityPane, DigestPane, PhraseFindings, SeedPane, SettingsPane } from './story-folders';
 import {
     ALL_STORY_PHRASES,
     // R10 — the crew line's words come from the rail's vocabulary, exactly as `CrewPanel`'s mark does.
     crewPhraseMarks,
     DEFAULT_STORY_SELECTION,
     isPhraseSeedRef,
+    // T6 — Phrase ③'s ref resolution, the twin of `plotlineGroupFocus` below: the rail's `narrative-group:<uuid>`
+    // addresses one prose entry, and a ref that names no live row falls back to the phrase's overview.
+    narrativeGroupFocus,
     plotlineGroupFocus,
+    // T4 (AC1c/AC2) — the phrase pane's own findings filter, and the pair that titles a CUSTOM phrase's pane.
+    phraseFindings,
+    phraseLabel,
+    phraseSpecFor,
+    phraseTitleFor,
     recommendedRevisionId,
     selectionExists,
     summaryGroupFocus,
@@ -57,6 +73,14 @@ import {
     // shared entry components read the phrase slot, so Phrase ② renders through the swapped view.
     isPlotlinesGroups,
     plotlinesSurfaceView,
+    // T6 (2026-11-28) — the same three for PHRASE ③. `narrativeOpenState` is the ROUTING question (is this book on
+    // the chapter-prose pipeline at all, or is its phase 3 the classic records?), and `narrativeSurfaceView` is the
+    // frame the shared entry components read. The ENTRY-vs-overview half needs no dial question of its own:
+    // `story-nav.narrativeGroupFocus` resolves the ref against the phrase's live rows, so a frame without prose
+    // rows (not started, unread, or a classic lane) answers `undefined` and the overview's own line is what the
+    // Author reads — the same U6 ladder Phrase ② uses.
+    narrativeOpenState,
+    narrativeSurfaceView,
     isLiveRun,
     backtrackStatement,
     lockCheck,
@@ -65,6 +89,13 @@ import {
     storyStatusLabel
 } from './story-contract';
 import type { StoryActions, StoryViewData } from './story-contract';
+// T2 (2026-11-28) — the workspace knowledge frame: the shape the shell assembles from the store's workspace
+// slots (`state.ts:workspaceKnowledge`) and threads to the rail, these panes, and the title helper.
+import type { WorkspaceKnowledgeFrame } from '../api';
+// T4 (AC2) — the WORKSPACE phrase catalog rows (`GET /phrases`, `state.ts:phraseCatalog`), threaded beside the
+// knowledge frame for the same reason: custom phrases belong to the workspace, not to this Story, and a pane
+// that titles a custom row reads the same catalog the rail listed it from.
+import type { PhraseCatalogEntry } from '../api';
 
 /** D-2a/L-34/L-37a: awaiting the Author is calm, stalled is urgent — and neither is an error. */
 function statusClass(status: string, pendingKind: string): string {
@@ -83,6 +114,56 @@ function statusClass(status: string, pendingKind: string): string {
     return 'sv-status-ready';
 }
 
+/**
+ * T6 (2026-11-28) — THE PHASE-③ CLOSE-OUT CONTROLS, in ONE place, because phase 3 now has TWO surfaces.
+ *
+ * WHY EXTRACTED RATHER THAN COPIED INTO THE `narrative` ROUTE. The conditions below are facts about the PHASE
+ * (`story.phase === 'chapters'`, `view.completion_preview`, `story.status === 'completed'`), not about which lane
+ * wrote the chapters, and the pins say the same thing twice: the classic lane's completion prompt is what it always
+ * was, AND phase ③'s sign-off IS `status:'completed'` on the narrative lane (L-25a — there is no fourth phase and no
+ * fourth lock). Two copies of three conditionals is where one lane gets the completion prompt and the other forgets
+ * it, which is the same "the desk moved on without saying so" defect T4 killed one phase earlier.
+ *
+ * THE OUTPUT IS UNCHANGED for the classic Chapters pane: this returns a fragment, so the DOM the pane's pinned
+ * tests address is byte-for-byte the tree that used to be written inline.
+ */
+function PhaseThreeControls({
+    view,
+    actions,
+    lock,
+    ledgerState
+}: {
+    view: StoryViewData;
+    actions: StoryActions;
+    lock: ReturnType<typeof lockCheck>;
+    ledgerState?: string;
+}) {
+    const { story } = view;
+
+    return (
+        <>
+            {story.phase === 'chapters' && view.completion_preview && story.status !== 'completed' ? (
+                <CompletionPrompt
+                    preview={view.completion_preview}
+                    story={story}
+                    ledgerState={ledgerState}
+                    onAccept={
+                        actions.acceptCompletion
+                            ? (storyId) => void actions.acceptCompletion?.(storyId)
+                            : undefined
+                    }
+                />
+            ) : null}
+            {story.phase === 'chapters' && !view.completion_preview ? (
+                <PhaseControls view={view} actions={actions} lock={lock} />
+            ) : null}
+            {story.status === 'completed' ? (
+                <PhaseControls view={view} actions={actions} lock={lock} showLock={false} />
+            ) : null}
+        </>
+    );
+}
+
 export interface StoryViewProps {
     view: StoryViewData;
     /** The pinned client surface. Every method is optional; absent means the control says so (see `StoryActions`). */
@@ -98,6 +179,24 @@ export interface StoryViewProps {
      * (a pane rendered without a shell) leaves the rows as text: the panes still read, they just cannot move.
      */
     onSelect?: (selection: StorySelection) => void;
+    /**
+     * T2 (2026-11-28) — the WORKSPACE knowledge frame, which the Characters/Locations/Items panes list and
+     * the rail's entry refs resolve against.
+     *
+     * IT IS A SEPARATE PROP FROM `view`, and that separation is the requirement. `view` is ONE Story's
+     * projection; the knowledge rows are the workspace's — shared by every Story, kept when one is deleted.
+     * Folding them into the story frame would make them look story-owned and invite a filter by
+     * `view.story.id`, which is the one thing the panes must never do. Absent means the store's read has not
+     * landed, and the panes say "reading the knowledge…" rather than "no characters yet".
+     */
+    knowledge?: WorkspaceKnowledgeFrame;
+    /**
+     * T4 (AC2) — the WORKSPACE phrase catalog. `knowledge`'s twin one axis over: custom phrases are workspace
+     * rows, and the pane titles a custom phrase (and proves a panel key IS one) off the same `GET /phrases`
+     * rows the rail listed. Absent means the read has not landed — presets still render, customs are simply
+     * not in the rail yet, and no pane guesses a custom's title.
+     */
+    phrases?: PhraseCatalogEntry[] | null;
 }
 
 export function StoryView({
@@ -105,10 +204,15 @@ export function StoryView({
     actions = {},
     ledgerState,
     selection = DEFAULT_STORY_SELECTION,
-    onSelect
+    onSelect,
+    knowledge,
+    phrases
 }: StoryViewProps) {
     const { story } = view;
-    const active: StorySelection = selectionExists(view, selection) ? selection : { panel: selection.panel };
+    // T2 — the knowledge frame rides the stale-ref check because a knowledge ref addresses a WORKSPACE row:
+    // with the read still out the desk cannot tell a deleted entry from an unseen one, and
+    // `story-nav.selectionExists` keeps the selection in that case (the U6 rule) instead of falling back.
+    const active: StorySelection = selectionExists(view, selection, knowledge) ? selection : { panel: selection.panel };
 
     // D-37: the prose editor is live only from a paused Story — the same status Stop sets (P8).
     const paused = story.status === 'stopped';
@@ -117,7 +221,9 @@ export function StoryView({
     // R10 — WHICH PHRASE the crew is on, from the same rows the count above reads. The wire sends the label
     // (`projections.ts:projectRunRow` on both `GET /runs` and this payload's runs slice), so the desk prints an
     // answer rather than a guess; rows the server could not attribute come back as their own mark.
-    const crewMarks = crewPhraseMarks(view.runs);
+    // T4 — the catalog rides the call so a run dispatched on a CUSTOM phrase prints that row's title; without
+    // the read `crewPhraseMarks` prints the key, never a guess at one of the preset words.
+    const crewMarks = crewPhraseMarks(view.runs, phrases);
     const lock = lockCheck(view);
 
     const summaryUnit = summaryRevisionUnit(view);
@@ -161,6 +267,15 @@ export function StoryView({
     // pane itself keeps looking rows up by id (U2).
     const groupedPlotlines = isPlotlinesGroups(view);
     const plotlinesFocus = groupedPlotlines ? plotlineGroupFocus(view, active) : undefined;
+    // T6 (2026-11-28) — the same two questions for PHRASE ③, and the answers are one phase over for the same reasons.
+    //
+    // `narrativeClassicLane` asks the LANE question (`isPlotlinesGroups`: the phrase read's `mode`, else
+    // `story.plotlines_mode`), not the started question — see the `narrative` route below for why the lane, and not
+    // `phrase_started.narrative`, is what decides which surface phase 3 is.
+    // `narrativeFocus` resolves `narrative-group:<uuid>` against the prose entries the read carries, so a stale or
+    // cross-phrase ref lands on the phrase's overview instead of an empty pane (U2/U6).
+    const narrativeClassicLane = !isPlotlinesGroups(view);
+    const narrativeFocus = narrativeGroupFocus(view, active);
     // U-25 — THE SEED IS A PHRASE CHILD: `{panel:<phrase>, ref: phraseSeedRef()}`. `story-nav.selectionExists`
     // accepts that ref for every phrase, so it survives the stale-ref guard above (which would otherwise replace the
     // selection and silently land the Author on the Overview), and while it is open the Seed's own pane is the WHOLE
@@ -169,12 +284,23 @@ export function StoryView({
     const seedOpen = isPhraseSeedRef(active.ref);
     // WHICH phrase's Seed is open. Phrase ①'s Seed IS `story.idea` (`server/phrase/catalog.ts:phraseSeedOf`), so its
     // row opens the existing read-only Seed pane; every other phrase's Seed is the text its Start copied, which is
-    // what `PhraseSeedPane` prints from that phrase's own read. Characters is a supplementary sheet the rail never
-    // offers a Seed row for, and `CharactersPane` already falls back to the sheet for a ref it cannot resolve, so
-    // leaving it ungated is the honest fallback rather than a blank content area.
+    // what `PhraseSeedPane` prints from that phrase's own read. A KNOWLEDGE panel is not a phrase, so the rail never
+    // offers it a Seed row, and `KnowledgePane` already falls back to the whole subdirectory for a ref it cannot
+    // resolve, so leaving it ungated is the honest fallback rather than a blank content area.
     const seedPhrase = seedOpen
         ? ALL_STORY_PHRASES.find((candidate) => candidate.key === active.panel)
         : undefined;
+    // T4 (AC2b) — is the rail standing on a phrase the AUTHOR created? `phraseSpecFor` answers a spec for a
+    // preset too, so the custom check is the flag itself, not the absence of a branch. With the catalog
+    // unread a custom panel key resolves to nothing and the pane falls through to its honest "no rows"
+    // wording rather than inventing a title. Declared AFTER `seedOpen` on purpose: the Seed leaf owns the
+    // content area whatever the panel, and both route flags defer to it.
+    const activePhraseSpec = phraseSpecFor(active.panel, phrases);
+    const customPhrasePane = activePhraseSpec?.custom === true && !seedOpen;
+    // T4 (AC1c) — every PHRASE pane lists its own findings, and only its own: presets and customs alike,
+    // overview and addressed child alike (a group row is still Summary-phrase business). The Seed leaf and
+    // the folders/knowledge panes are not phrase work surfaces, so they get no list.
+    const phraseFindingsPane = activePhraseSpec !== undefined && !seedOpen;
 
     return (
         <div className="sv-story">
@@ -343,8 +469,37 @@ export function StoryView({
                     </div>
                 ) : null}
 
+                {/* T2 (2026-11-28) — THE THREE KNOWLEDGE SUBDIRECTORIES, one route each, all reading the same
+                    workspace frame. They sit beside the phrase panes because the rail's Knowledge section lives
+                    beside the Phrases section; they do NOT sit under a story-shaped guard, because nothing here
+                    belongs to the Story — the entries are the workspace's, and the only story-scoped thing in the
+                    three panes is the directive footer, which gets `story.id` as an argument. A ref the frame
+                    cannot name is filtered out INSIDE the pane (and `selectionExists` has already fallen the
+                    selection back once the read has landed), so a stale click shows the subdirectory rather than
+                    an empty column. */}
                 {active.panel === 'characters' ? (
-                    <CharactersPane view={view} actions={actions} selectedRef={active.ref} />
+                    <CharactersPane
+                        knowledge={knowledge}
+                        actions={actions}
+                        storyId={story.id}
+                        selectedRef={active.ref}
+                    />
+                ) : null}
+                {active.panel === 'locations' ? (
+                    <LocationsPane
+                        knowledge={knowledge}
+                        actions={actions}
+                        storyId={story.id}
+                        selectedRef={active.ref}
+                    />
+                ) : null}
+                {active.panel === 'items' ? (
+                    <ItemsPane
+                        knowledge={knowledge}
+                        actions={actions}
+                        storyId={story.id}
+                        selectedRef={active.ref}
+                    />
                 ) : null}
 
                 {active.panel === 'plotlines' && !seedOpen ? (
@@ -381,6 +536,13 @@ export function StoryView({
                                 actions={actions}
                                 lock={lock}
                                 showLock={story.phase === 'plotlines'}
+                                // T6 (2026-11-28) — THIS pane is the one that pressed the phase-② accept, so this
+                                // pane is the one that reports its receipt. It has to be named: the accept moves the
+                                // loop's pointer to phase 3, so on the frame the receipt describes `lock.phase` is
+                                // already `chapters`, and a notice gated on the current phase would have nowhere to
+                                // print (see `PhaseControlsProps.acceptPhase`). The phase-③ panes keep the default, so
+                                // a plotlines receipt never prints twice on the same Story.
+                                acceptPhase="plotlines"
                             />
                         ) : null}
                     </>
@@ -399,25 +561,87 @@ export function StoryView({
                             title="Chapters — Phrase 3"
                             onlyChapterRef={active.ref}
                         />
-                        {story.phase === 'chapters' && view.completion_preview && story.status !== 'completed' ? (
-                            <CompletionPrompt
-                                preview={view.completion_preview}
-                                story={story}
-                                ledgerState={ledgerState}
-                                onAccept={
-                                    actions.acceptCompletion
-                                        ? (storyId) => void actions.acceptCompletion?.(storyId)
-                                        : undefined
-                                }
-                            />
-                        ) : null}
-                        {story.phase === 'chapters' && !view.completion_preview ? (
-                            <PhaseControls view={view} actions={actions} lock={lock} />
-                        ) : null}
-                        {story.status === 'completed' ? (
-                            <PhaseControls view={view} actions={actions} lock={lock} showLock={false} />
-                        ) : null}
+                        {/* T6 — the close-out half moved into `PhaseThreeControls`, because phase 3 gained a second
+                            surface and the conditions are the PHASE's, not the pane's. The rendered tree here is the
+                            same fragment in the same order. */}
+                        <PhaseThreeControls
+                            view={view}
+                            actions={actions}
+                            lock={lock}
+                            ledgerState={ledgerState}
+                        />
                     </>
+                ) : null}
+
+                {active.panel === 'narrative' && !seedOpen ? (
+                    // T6 (2026-11-28) — PHRASE ③, TWO SURFACES, ONE ROUTE — the Phrase-② shape one phase over.
+                    //
+                    // WHY `isPlotlinesGroups` DECIDES THE LANE HERE, RATHER THAN THE PHRASE'S OWN FLAG. Phrase ③ has no
+                    // dial of its own: the prose loop is the only writer of the kind, and the lane that HAS one is the
+                    // chapter-contract lane — the Seed this phrase composes carries Phase ②'s chapter contracts (next to
+                    // the frozen Summary, T10), and only that lane's books have contract text to compose from, so a book
+                    // whose Plotlines are the §4.3 records is given no Narrative phrase at all (T3's pin #4). Asking
+                    // `story.phrase_started.narrative` instead would send a book that has not been handed over yet to
+                    // a prose pane with no rows, and the rail lists that book's classic chapters under the ③ row —
+                    // pane and rail would then disagree about which surface the Author is on. `narrativeOpenState`
+                    // (which the Open card, the rail mark and the accept statements all switch on) is the SAME lane
+                    // question plus the lock, so the two answers can never come apart.
+                    narrativeClassicLane ? (
+                        <>
+                            <PlotlineChapters
+                                view={view}
+                                actions={actions}
+                                paused={paused}
+                                liveRuns={liveRuns}
+                                killedRuns={killedRuns}
+                                // The heading names the rail row the Author clicked, not the artifact class: the ③ row
+                                // says `Narrative` for every book, and a pane heading that said `Chapters` under a rail
+                                // lit on `Narrative` is the two-name-for-one-thing defect the rail vocabulary exists to
+                                // stop. The records underneath are the §4.6 chapters either way.
+                                title="Narrative — Phrase 3"
+                                onlyChapterRef={active.ref}
+                            />
+                            <PhaseThreeControls
+                                view={view}
+                                actions={actions}
+                                lock={lock}
+                                ledgerState={ledgerState}
+                            />
+                        </>
+                    ) : (
+                        <>
+                            {narrativeFocus === undefined ? (
+                                // THE OVERVIEW — and the Open card inside it for the frames the plotlines accept has
+                                // not covered. `narrativeSurfaceView` puts the phrase-③ read in the slot the shared
+                                // entry components read, so the rows, their findings, their locks and their marks answer
+                                // from the Summary's selectors rather than a third copy of each rule.
+                                <NarrativeOverviewPane
+                                    view={narrativeSurfaceView(view)}
+                                    actions={actions}
+                                    selection={active}
+                                    onSelect={onSelect}
+                                />
+                            ) : (
+                                <NarrativeEntryPane
+                                    view={narrativeSurfaceView(view)}
+                                    actions={actions}
+                                    selection={active}
+                                    onSelect={onSelect}
+                                />
+                            )}
+                            {/* Phase ③'s close-out, on the prose lane exactly as on the classic one: the narrative
+                                phrase ENTERS phase 3 and phase 3's lock is `status:'completed'` (L-25a), so the
+                                completion prompt and the accept belong here — an Author standing on the chapter prose
+                                is standing on the last phase of the loop, and a desk that hid the control until they
+                                found the classic pane would read as a book that never finishes. */}
+                            <PhaseThreeControls
+                                view={view}
+                                actions={actions}
+                                lock={lock}
+                                ledgerState={ledgerState}
+                            />
+                        </>
+                    )
                 ) : null}
 
                 {active.panel === 'continuity' ? <ContinuityPane view={view} /> : null}
@@ -457,7 +681,59 @@ export function StoryView({
                         onDefer={actions.deferIdea ? (ideaId) => void actions.deferIdea?.(story.id, ideaId) : undefined}
                     />
                 ) : null}
-                {active.panel === 'findings' ? <FindingsPane view={view} /> : null}
+                {/* D7 (2026-11-29) — THE CUSTOM PHRASE PANE, WITH THE SENTENCE THE SERVER ACTUALLY ANSWERS.
+                    This pane used to claim a custom phrase "has no group rows, no entry rows", and that was
+                    FALSE: `POST /stories/:id/phrases/:key/start` materializes the entries the phrase's
+                    DEFINITION declares — pinned server-side at
+                    `packages/underload/storyline/src/server/api/custom-phrase-routes.test.ts:385-397`, where a
+                    start of `epilogue` writes `['aftermath','Aftermath',1,'']` and `['echo','Echo',7,'']`,
+                    scoped to that phrase, and `GET /stories/:id/phrases/<custom>` answers them. What a custom
+                    lane genuinely lacks is a LOOP, not rows: its catalog entry owns no phase
+                    (`custom-phrase-routes.test.ts:365-376`, `phase_opened: false`) and no crew work item, so
+                    nothing fills those entries by itself, and the Author fills them with the same group revise
+                    verb a Summary group's text uses (`api.ts:revisePhraseGroup`). The sentence below states the
+                    half that IS true — no pass writes this lane, so nothing fills itself — and points at the
+                    entries as fillable rows instead of denying they exist. It does not promise loop behavior a
+                    custom lane deliberately never gets.
+                    THE PANE PRINTS NO ENTRY LIST, and that is a decision rather than an oversight: nothing in
+                    this build renders a CUSTOM lane's entry rows. The grouped surface belongs to Phrase ②/③
+                    (`state.ts:refreshPhraseDetail` / `:refreshNarrativeDetail`, framed at
+                    `shell-binding.ts:134`), and a list here would need a renderer that does not exist yet — the
+                    phrase/loop area for these lanes is still moving, so the desk claims nothing it cannot show.
+                    It stays gated on the CATALOG FLAG, not on the panel missing a preset branch: a preset key
+                    never lands here even with the catalog unread, and a custom key whose catalog has not landed
+                    falls through to nothing rather than wearing a preset's clothes. */}
+                {customPhrasePane && activePhraseSpec !== undefined ? (
+                    <section className="sv-pane sv-phrase-custom" aria-label={`Phrase — ${activePhraseSpec.title}`}>
+                        <header className="sv-pane-head">
+                            <h3 className="sv-pane-title">{phraseLabel(activePhraseSpec)}</h3>
+                            <span className="sv-pane-badge">
+                                {activePhraseSpec.description ?? 'a phrase the Author added to this workspace'}
+                            </span>
+                        </header>
+                        {/* The copy, as one expression so the pin is one string: no apostrophes, because this is
+                            JSX text and the sentence is asserted verbatim (`StoryView.test.tsx`). */}
+                        <p className="sv-chapters-none">
+                            {'No loop pass writes a phrase the Author adds — a lane like this owns no phase, so ' +
+                                'nothing here fills itself. Its rows are the ones its definition declares: minted ' +
+                                'empty when you start the phrase, and filled by the same revise verb that rewrites ' +
+                                'a Summary group. Until you do, the findings under this phrase are the surface that moves.'}
+                        </p>
+                    </section>
+                ) : null}
+                {/* T4 (AC1b/AC1c) — THE FINDINGS FOLDER IS GONE, and the list it held lives inside every
+                    phrase pane, filtered by the finding's own `phrase_key` (`story-nav.phraseFindings` — one
+                    filter with the rail badge, so pane and rail cannot disagree about what ② still owes).
+                    This single route serves presets and customs alike; the Seed leaf and the folders are
+                    excluded by `phraseFindingsPane`, not by a panel list that would drift behind the rail. */}
+                {phraseFindingsPane ? (
+                    <PhraseFindings
+                        view={view}
+                        phraseKey={active.panel}
+                        phrases={phrases}
+                        actions={actions}
+                    />
+                ) : null}
                 {active.panel === 'digest' ? <DigestPane view={view} /> : null}
                 {active.panel === 'settings' ? <SettingsPane view={view} actions={actions} /> : null}
             </div>

@@ -8,7 +8,8 @@
 //   2. the brief card's three states (no brief, drafted, accepted), which is the fact that decides whether the
 //      entries exist at all;
 //   3. the CONTRACT EDITOR (R5): the entry's beats as ORDERED rows, opened prefilled from the text on the record,
-//      with an optional ordered dialogue section, and a body that carries the optional keys ONLY when they say
+//      with an optional ordered guardrails section (T4 renamed it from `Important dialogue`), and a body that
+//      carries the optional keys ONLY when they say
 //      something (the route composes the entry's prose from the fields, so a blank sent upstream would overwrite a
 //      contract the loop wrote) — and the legacy prose labels are not on this surface at all;
 //   4. the three read states (in flight / failed / not this model), which `phraseDetailReadLanded` tells apart —
@@ -322,8 +323,8 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         return { ...rendered, prose: screen.getByTestId('group-content') as HTMLElement };
     }
 
-    /** The rows of one section (`group-beat` / `group-dialogue`), IN ORDER — array order IS the contract, so the
-     *  array, not the set, is the assertion (R5). */
+    /** The rows of one section (`group-beat` / `group-guardrail`), IN ORDER — array order IS the contract, so the
+     *  array, not the set, is the assertion (R5, T4). */
     function rowValues(section: string): string[] {
         return Array.from(
             document.querySelectorAll<HTMLInputElement>(`[data-testid^="${section}-input-"]`)
@@ -343,8 +344,10 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         expect(container.querySelector('[data-testid="plotlines-pane-chapter_1"]')).toBeTruthy();
         expect(screen.getByTestId('group-title').textContent).toBe('Chapter 1 — The Salt Road');
         // THE CLOSED EDITOR SHOWS THE RECORD THE SERVER COMPOSED — R5's text, in order: `Heading:`, `Beats:` with
-        // one `- ` bullet per beat, and `Important dialogue:` with its own bullets. The rendering is pinned by the
-        // two cases below; what this case pins is the WORDS and the ORDER.
+        // one `- ` bullet per beat, and the exact-things block with its own bullets. Chapter 1's record still carries
+        // the OLD label (`Important dialogue:`) because nothing rewrites stored text on a rename (T4) — the desk
+        // reads it and edits it as Guardrails, which is what the rows below pin. The rendering is pinned by the two
+        // cases below; what this case pins is the WORDS and the ORDER.
         const prose = screen.getByTestId('group-content');
 
         // Every line of the record is on screen. The `- ` markers belong to the markdown source and the renderer
@@ -369,7 +372,7 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         // THE EDITOR STARTS CLOSED, and the button names the act of opening it rather than a write (U-16).
         expect(screen.queryByTestId('group-plotpoints-fields')).toBeNull();
         expect(screen.getByTestId('group-contract-closed').textContent).toBe(
-            '“Revise this chapter entry” opens Chapter 1 — The Salt Road’s contract as rows — its heading, its beats in the order they happen, and the lines of dialogue it owes. The rows start as the contract on the record, and nothing is sent until you press again (R5).'
+            '“Revise this chapter entry” opens Chapter 1 — The Salt Road’s contract as rows — its heading, its beats in the order they happen, and the guardrails it holds. The rows start as the contract on the record, and nothing is sent until you press again (R5).'
         );
 
         const submit = screen.getByTestId('group-revise-submit');
@@ -390,15 +393,19 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
             'The crossing is attempted.',
             "The mentor's price is paid."
         ]);
-        expect(rowValues('group-dialogue')).toEqual(['The road collects its own toll.']);
+        // THE LEGACY BLOCK OPENS IN THE GUARDRAIL FIELD (T4). The entry's text still spells the old label, and its
+        // items are guardrails, so they are editable here rather than stranded in a section the desk no longer
+        // writes — and there is exactly ONE such field, because a second one would put two names on one list.
+        expect(rowValues('group-guardrail')).toEqual(['The road collects its own toll.']);
+        expect(screen.queryByTestId('group-dialogue-label')).toBeNull();
         expect(rowOrder('group-beat')).toEqual(['1', '2']);
         expect(screen.getByTestId('group-beat-label').textContent).toBe('Beats *');
-        expect(screen.getByTestId('group-dialogue-label').textContent).toBe('Important dialogue');
+        expect(screen.getByTestId('group-guardrail-label').textContent).toBe('Guardrails');
         // NO DUPLICATED READING CONTENT (R5): the composed prose steps aside while the rows carry the same words,
         // and it says where the text went.
         expect(screen.queryByTestId('group-content')).toBeNull();
         expect(screen.getByTestId('group-content-rows').textContent).toBe(
-            'Chapter 1 — The Salt Road’s contract is in the rows below — its heading, its beats in the order they happen, and the lines of dialogue it owes. Send them and the text here is composed from the new ones (P4).'
+            'Chapter 1 — The Salt Road’s contract is in the rows below — its heading, its beats in the order they happen, and the guardrails it holds. Send them and the text here is composed from the new ones (P4).'
         );
         // A contract keeps its last beat (`minRows`): an entry with no non-blank beat is the write the route
         // refuses, so the desk does not offer a removal into that state.
@@ -449,7 +456,8 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         // THE BLOCKS, IN SOURCE ORDER, EXACTLY. `Heading:` and `Beats:` are one paragraph (the composer joins its
         // blocks with a single `\n`, and `MarkdownText` keeps that break as a real break rather than folding it
         // away), and the `- ` lines are the list. THE ONE MARKDOWN WRINKLE, pinned rather than smoothed over: a
-        // label line that follows a list item is a LAZY CONTINUATION of that item, so `Important dialogue:` rides
+        // label line that follows a list item is a LAZY CONTINUATION of that item, so chapter 1's legacy
+        // `Important dialogue:` label (T4 — the record keeps the label it was written with) rides
         // inside the last beat's `<li>` — which is why the AUTHORITATIVE reading of the contract is the structured
         // one (`PlotlineContract.tsx`, and the rows this pane edits), and the composed prose is the record.
         expect(Array.from(prose.querySelectorAll('h1,h2,h3,h4,h5,h6,p,ul')).map((block) =>
@@ -516,23 +524,35 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
             'Must happen: the crossing is attempted',
             "Must change: the mentor's price is paid"
         ]);
-        expect(rowValues('group-dialogue')).toEqual([]);
+        // The field is the guardrails one, and this old shape has none of them: the section opens EMPTY rather than
+        // disappearing, so the Author can add one to a legacy row without a second write (T4).
+        expect(rowValues('group-guardrail')).toEqual([]);
     });
 
-    it('composes the record the current route stores: heading, beats in order, dialogue only when it owes lines (R5)', () => {
+    it('composes the record the current route stores: heading, beats in order, guardrails only when it states them (R5, T4)', () => {
         // THE COMPOSER THIS DESK MIRRORS (`phrase/plotpoints.ts:chapterEntryContent`, mirrored in
         // `testing/product-values.ts`): `Heading:`, then `Beats:` with one `- ` item per beat IN ARRAY ORDER, then
-        // `Important dialogue:` ONLY when the section is non-empty. A blank line dropped by `cleanRows` cannot
-        // print an empty section, and the order of the array is the order of the text.
+        // `Guardrails:` ONLY when the section is non-empty. A blank line dropped by `cleanRows` cannot
+        // print an empty section, and the order of the array is the order of the text. The label is the only format
+        // change: a caller still passing `dialogue` folds into the SAME block, which is the second case below.
         expect(
             chapterEntryContent({ id: 'chapter_1', key: 'chapter_1' } as unknown as PhraseGroup, {
                 heading: 'The Salt Road',
                 beats: ['the toll is refused', 'the road collects'],
-                dialogue: ['Hale: “The gate is open.”']
+                guardrails: ['Hale: “The gate is open.”']
             })
         ).toBe(
-            'Heading: The Salt Road\nBeats:\n- the toll is refused\n- the road collects\nImportant dialogue:\n- Hale: “The gate is open.”'
+            'Heading: The Salt Road\nBeats:\n- the toll is refused\n- the road collects\nGuardrails:\n- Hale: “The gate is open.”'
         );
+        // THE LEGACY CALLER, folded: the same items under the old key compose the same text, because the rename is a
+        // label change and the fold is the server's rule (`plotpointGuardrailsOf`).
+        expect(
+            chapterEntryContent({ id: 'chapter_1', key: 'chapter_1' } as unknown as PhraseGroup, {
+                heading: 'The Salt Road',
+                beats: ['the toll is refused'],
+                dialogue: ['Hale: “The gate is open.”']
+            })
+        ).toBe('Heading: The Salt Road\nBeats:\n- the toll is refused\nGuardrails:\n- Hale: “The gate is open.”');
         // The two optional blocks are off the text when they say nothing — not printed empty.
         expect(
             chapterEntryContent({ id: 'chapter_1', key: 'chapter_1' } as unknown as PhraseGroup, {
@@ -575,8 +595,9 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
 
         fireEvent.click(submit);
 
-        // `(storyId, entryId, body)` with the uuid, never the row's position. The heading and the dialogue travel
-        // because they say something; the deprecated prose (`must_happen`/`must_change`) is not on the body at all.
+        // `(storyId, entryId, body)` with the uuid, never the row's position. The heading and the guardrails travel
+        // because they say something; the deprecated prose (`must_happen`/`must_change`) is not on the body at all,
+        // and NEITHER is `dialogue`: the editor holds one list and sends it under the current key (T4).
         expect(calls.revisePhraseEntry).toEqual([
             [
                 's1',
@@ -589,7 +610,7 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
                             "The mentor's price is paid."
                         ],
                         heading: 'The Salt Road',
-                        dialogue: ['The road collects its own toll.']
+                        guardrails: ['The road collects its own toll.']
                     }
                 }
             ]
@@ -600,8 +621,8 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         expect(screen.getByTestId('group-revise-submit').textContent).toBe('Revise this chapter entry');
     });
 
-    it('omits a blank heading and an empty dialogue section, and sends a note only when there is one (R5)', () => {
-        // Chapter 3 is the fixture's dialogue-free chapter, so the empty section is the record's own state rather
+    it('omits a blank heading and an empty guardrails section, and sends a note only when there is one (R5, T4)', () => {
+        // Chapter 3 is the fixture's guardrail-free chapter, so the empty section is the record's own state rather
         // than a state this test typed its way into.
         const pane = entryPane({ ref: 'plotlines-group:entry-chapter_3' });
         const { calls } = pane;
@@ -613,10 +634,10 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
             'The crossing is attempted.',
             "The mentor's price is paid."
         ]);
-        // An empty dialogue section is not a dead control: it opens as one blank row to type into.
-        expect(rowValues('group-dialogue')).toEqual([]);
-        fireEvent.click(screen.getByTestId('group-dialogue-add'));
-        expect(rowValues('group-dialogue')).toEqual(['']);
+        // An empty guardrails section is not a dead control: it opens as one blank row to type into.
+        expect(rowValues('group-guardrail')).toEqual([]);
+        fireEvent.click(screen.getByTestId('group-guardrail-add'));
+        expect(rowValues('group-guardrail')).toEqual(['']);
 
         // Blank the heading, leave the added line blank, and add a note.
         fireEvent.change(screen.getByTestId('group-plotpoint-heading-input'), {
@@ -627,8 +648,11 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         });
         fireEvent.click(screen.getByTestId('group-revise-submit'));
 
-        // `heading` and `dialogue` are ABSENT from the body — the same rule `plotpointsFromBody` applies
-        // server-side, mirrored so the client never sends a blank that would overwrite a contract the loop wrote.
+        // `heading` and `guardrails` are ABSENT from the body: `plotpointsFromBody` folds an absent key, an empty
+        // list and an all-blank list into that one answer, so omitting is the tidy spelling — not a shield. The
+        // server still CLEARS the row's guardrails for a body that carries none, which is what the Author means by
+        // deleting every line (T13/F6 corrected the comment here, which used to claim the omission protected the
+        // contract the loop wrote).
         expect(calls.revisePhraseEntry).toEqual([
             [
                 's1',
@@ -646,13 +670,13 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         expect((screen.getByLabelText('Note for the Editor') as HTMLInputElement).value).toBe('');
         pane.unmount();
 
-        // THE OTHER DIRECTION: a chapter that DOES owe lines sends them, and removing the last one takes the key
-        // off the body rather than sending an empty list.
+        // THE OTHER DIRECTION: a chapter that DOES state guardrails sends them, and removing the last one takes the
+        // key off the body rather than sending an empty list.
         const first = entryPane();
 
         fireEvent.click(screen.getByTestId('group-revise-submit'));
-        fireEvent.click(screen.getByTestId('group-dialogue-remove-0'));
-        expect(rowValues('group-dialogue')).toEqual([]);
+        fireEvent.click(screen.getByTestId('group-guardrail-remove-0'));
+        expect(rowValues('group-guardrail')).toEqual([]);
         fireEvent.click(screen.getByTestId('group-revise-submit'));
 
         expect(first.calls.revisePhraseEntry).toEqual([

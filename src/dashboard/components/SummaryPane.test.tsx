@@ -51,7 +51,9 @@ const ENTRY: SummaryRevisionEntry = {
             cost: 'major',
             fingerprint: 'fp-draft',
             state: 'confirmed',
-            seen_count: 1
+            seen_count: 1,
+            // T4 (AC1) — a draft's finding is Summary-phrase business.
+            phrase_key: 'summary'
         }
     ],
     // This row names no draft, so it is a statement about the Summary as a whole — the shape whose copy
@@ -75,6 +77,8 @@ const DRAFT_SCOPED_FINDING = {
     fingerprint: 'fp-scoped',
     state: 'confirmed' as const,
     seen_count: 1,
+    // T4 (AC1) — scoped to one Summary draft: still the Summary phrase's claim.
+    phrase_key: 'summary',
     related_refs: [REVISION.id]
 };
 

@@ -67,7 +67,9 @@ export const resizeDirectiveField = (element: HTMLTextAreaElement): void => {
 
 export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'requests' }: DirectiveBarProps) {
     const store = useDashboardStore();
-    const { activeStoryId, storyViews, phrases, phraseDetails } = useDashboard();
+    // T4 — `phraseCatalog` rides the focus view so `directiveFocus` can title a CUSTOM phrase's sentence;
+    // with the catalog unread the bar prints the key, which is the word the routes address anyway.
+    const { activeStoryId, storyViews, phrases, phraseDetails, workspaceKnowledge, phraseCatalog } = useDashboard();
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const view = activeStoryId ? storyViews[activeStoryId] : undefined;
@@ -82,13 +84,20 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
     const phraseDetail = activeStoryId ? phraseDetails[activeStoryId] : undefined;
     // Built field by field (not spread) so the bar depends on the five slices the focus actually reads, and a
     // payload change in any other slice cannot silently change what a directive is addressed to.
+    // T2 (2026-11-28) — `cast` is gone from the Story payload with the collection it came from, and the bar takes the
+    // WORKSPACE knowledge frame in its place: a directive written with a Characters/Locations/Items entry open names
+    // that row, and the row lives in the workspace slot rather than in any one Story's payload.
     const focusView: DirectiveFocusView | undefined = view
         ? {
               story: view.story,
               summary: view.summary,
-              cast: view.cast,
               plotlines: view.plotlines,
               chapters: view.chapters,
+              knowledge: workspaceKnowledge,
+              // T4 (AC2b) — the workspace catalog: the only source for a custom phrase's title in the bar's
+              // sentence. Built field by field like every other slice here, so the bar depends on exactly the
+              // rows the focus rule reads.
+              phrases: phraseCatalog,
               ...(phrase === undefined ? {} : { phrase }),
               ...(phraseDetail === undefined ? {} : { phraseDetail })
           }

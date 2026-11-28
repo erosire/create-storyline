@@ -89,10 +89,12 @@ function harness(
                 seed_chars: 67,
                 seed_head: 'A smuggler pays the tide to cross the salt road, and the road collects.',
                 started: { id: 'start_1', at: '2026-11-09T12:00:00.000Z' },
-                // R11 — the pointer fields are part of the receipt the store commits from. The fake's book has an
-                // unsigned Summary, so the crew stays on Phrase ① and the route's own sentence rides with it.
-                phase_opened: false,
-                phase_open_reason: `the Summary is not signed off, so the crew stays on Phrase ①: POST /stories/${storyId}/lock is the act that signs phase summary off and opens phase plotlines (L-33: a phase is entered only with every earlier phase locked)`,
+                // R11 / T1 — the pointer fields are part of the receipt the store commits from, and the route now
+                // answers them by DOING the phase move: this fake's book has an unsigned Summary, and the press
+                // signs that phase off, ends its crew and moves the pointer in the same act
+                // (`routes.ts:lockAndOpenPhaseOnStart`), so the reason is empty (T7).
+                phase_opened: true,
+                phase_open_reason: '',
                 view: phraseDetailView(storyId, { seed_chars: 67 })
             }))
     );

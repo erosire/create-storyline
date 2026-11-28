@@ -39,6 +39,9 @@ import type { StoryPhraseKey, StorySelection } from './components/story-nav';
 import { DashboardContext, defaultDashboardStore, useDashboard, useDashboardStore, type DashboardStore } from './state';
 import { shellActions, storyFrame, storyViewData } from './shell-binding';
 import type { StoryViewData } from './components/story-contract';
+// T4 — the accept's receipt, which the landing hook carries (see `enterPhrase`) and the frame prints. The rail's
+// selection is the shell's state; the receipt is only ever EVIDENCE the landing rule reads.
+import type { PhaseLockReceipt } from './api';
 
 export function StorylineApp(props: { store?: DashboardStore }) {
     const store = props.store ?? defaultDashboardStore();
@@ -63,8 +66,16 @@ function Shell() {
         // of thing on the frame: a second route with its own in-flight state, feeding the Plotlines pane.
         phraseDetails,
         phraseDetailErrors,
+        // T6 (2026-11-28) — Phrase ③'s read and its failure, on the same footing. The rail row this feeds is the
+        // numbered ③, so the prose rows are not an extra surface bolted onto the desk: they are what the phase the
+        // Author is standing in renders.
+        narrativeDetails,
+        narrativeErrors,
         reviewedErrors,
         groupLockErrors,
+        // T4 — the last accept's receipt per Story. It rides the frame for the pane that prints it; the landing
+        // decision takes the same object from the verb's own result (see `enterPhrase`).
+        phaseLockReceipts,
         // R1 (W2) — the one-shot landing the create committed once its re-reads landed; this is the frame that spends it.
         phraseLanding,
         templates,
@@ -74,6 +85,16 @@ function Shell() {
         agentThreadsHasMore,
         agentModels,
         loop,
+        // T2 (2026-11-28) — the WORKSPACE knowledge frame. It is destructured as one object rather than three
+        // fields because that is the shape the panes and the title helper read, and it belongs to no Story:
+        // the rail's Knowledge section and the three subdirectory panes take it BESIDE `storyData`, never inside
+        // it, so nothing can mistake a workspace row for a per-Story slice.
+        workspaceKnowledge,
+        // T4 (2026-11-29) — the WORKSPACE phrase catalog. Like the knowledge frame it belongs to no Story: the
+        // rail's custom rows, the custom pane's title and the crew line's attribution all read THESE rows, and
+        // the add/remove verbs below refresh THIS slot. Destructured whole because `null` ("unread") is a
+        // meaning the rail renders, not something to default away.
+        phraseCatalog,
     } = useDashboard();
 
     // The stream is the Dashboard's pulse: one subscription for the whole shell, torn down on
@@ -146,7 +167,16 @@ function Shell() {
               // Plotlines pane has to say which of the three states it is in (in flight, failed, read) and must
               // never borrow the Summary read's sentence to do it.
               activeStoryId ? phraseDetails[activeStoryId] : undefined,
-              activeStoryId ? phraseDetailErrors[activeStoryId] : undefined
+              activeStoryId ? phraseDetailErrors[activeStoryId] : undefined,
+              // T6 — Phrase ③'s prose rows and their failure, per Story, threaded the same way and for the same
+              // three reasons: a third route with its own in-flight state, its own failure sentence, and rows the
+              // pane may not invent. This is also the frame the PLOTLINES ACCEPT's landing reads — the start
+              // commits the Narrative read, and `phraseLandingSelection` proves Phrase ③ open from it.
+              activeStoryId ? narrativeDetails[activeStoryId] : undefined,
+              activeStoryId ? narrativeErrors[activeStoryId] : undefined,
+              // T4 — the accept's receipt, per Story, so the line under the Accept control is the receipt THIS
+              // book's last lock answered with. Absent for a book that never pressed it.
+              activeStoryId ? phaseLockReceipts[activeStoryId] : undefined
           ) as unknown as StoryViewData)
         : undefined;
     const now = new Date().toISOString();
@@ -179,19 +209,39 @@ function Shell() {
      *   - the frame is re-read from the STORE (`shell-binding.storyFrame`), not from this render's `storyData`.
      *     The verb's continuation runs after `state.ts:mutate`'s refetch chain, and a phrase-started flag read
      *     off the closure would still be the pre-click one;
-     *   - `story-nav.phraseLandingSelection` returns `undefined` unless the server's projection
-     *     (`phrase_started.plotlines`, a read of the phrase ROW) proves Phrase ② exists. A refused start (the
-     *     route's 409), an Accept on a book nobody handed over, and a frame whose read never landed all answer
+     *   - `story-nav.phraseLandingSelection` answers `{panel:'plotlines'}` only on PROOF, and since T4 the proof
+     *     has two sources: the projection (`phrase_started.plotlines`, a read of the phrase ROW) or the verb's
+     *     own receipt, passed in as `receipt`. A refused start (the route's 409) answers `null` from the store and
+     *     never reaches this function at all; a successful verb whose frame cannot prove the phrase and whose
+     *     receipt does not either — the Accept on a book whose handoff genuinely did not happen — answers
      *     `undefined`, and the Author keeps the pane they were standing in. Nothing here moves the desk on a
      *     guess, and nothing rewrites a deep ref — the landing is the phrase's own overview.
+     *
+     * THE RECEIPT ARGUMENT IS THE ACCEPT'S HALF OF THE FIX (T4, 2026-11-28). Only `lockPhase` supplies one: the
+     * Start verb's receipt has no `phrase_started` field (a successful Start is the proof by itself, and the
+     * projection carries it), and the create's landing hint has no receipt either — a create that started a
+     * phrase re-reads the projection before it commits the hint (`state.ts:createStory`), which is why that
+     * effect still passes nothing.
      */
-    const enterPhrase = (phrase: StoryPhraseKey): void => {
+    const enterPhrase = (phrase: StoryPhraseKey, receipt?: PhaseLockReceipt): void => {
         if (!activeStoryId) return;
 
-        const landed = phraseLandingSelection(storyFrame(store, activeStoryId), phrase);
+        const landed = phraseLandingSelection(storyFrame(store, activeStoryId), phrase, receipt);
 
         if (landed !== undefined) setSelection(landed);
     };
+
+    /**
+     * T4 — THE ACCEPT'S RECEIPT, on the frame and in the landing rule at once.
+     *
+     * `phaseLockReceipts[activeStoryId]` is the store's per-Story copy of the last lock's `lock_receipt`
+     * (`state.ts:lockPhase` files it). The render threads it into `storyData` so the Accept control can print
+     * what the click did — including the case the desk used to answer with silence: a successful accept that
+     * started no phrase. And because the landing decision runs after the commit, the SAME object reaches it
+     * twice, from two places that agree by construction rather than by timing: through `storyFrame` (which reads
+     * the snapshot the verb just wrote) and through `enterPhrase`'s argument (the verb's own response). The rule
+     * that reads either is `story-nav.phraseLandingSelection`, and it accepts either as proof.
+     */
 
     return (
         <div className="station" data-theme="ink" data-testid="station">
@@ -205,7 +255,18 @@ function Shell() {
                     <div className="region__body region__body--stack">
                         <StoriesPanel />
                         {activeStoryId ? (
-                            <StoryOutline view={storyData} selection={selection} onSelect={selectPanel} />
+                            <StoryOutline
+                                view={storyData}
+                                selection={selection}
+                                onSelect={selectPanel}
+                                // T4 (AC2) — the catalog feeds the rail's custom rows, and the two verbs are
+                                // the shell's binding of `state.ts:createPhrase`/`removePhrase`. The store
+                                // re-reads the catalog slot on success, so the rail repaints itself; the
+                                // shell owns no phrase-list state of its own.
+                                phrases={phraseCatalog}
+                                onCreatePhrase={(input) => void store.createPhrase(input)}
+                                onRemovePhrase={(key) => void store.removePhrase(key)}
+                            />
                         ) : null}
                     </div>
                 </aside>
@@ -282,6 +343,15 @@ function Shell() {
                                         // gets the same verb the rail has. One handler means a row click clears the
                                         // selected employee exactly the way a rail click does.
                                         onSelect={selectPanel}
+                                        // T2 — the workspace knowledge frame, threaded beside the Story frame (see
+                                        // the destructure above): the Characters/Locations/Items panes list it, and
+                                        // the rail's knowledge refs resolve against it, WITHOUT it ever being
+                                        // filtered by `activeStoryId`.
+                                        knowledge={workspaceKnowledge}
+                                        // T4 — the same workspace threading one axis over: the phrase panes title
+                                        // and list customs off these rows (`PhraseFindings`, the custom pane), and
+                                        // the crew line attributes runs on custom phrases through them.
+                                        phrases={phraseCatalog}
                                     />
                                 ) : (
                                     /* U-11: no spinner while the first read is in flight. */

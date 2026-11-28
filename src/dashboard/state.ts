@@ -44,21 +44,41 @@ import {
     type PhraseGroupLockResult,
     groupLockKey,
     PHRASE_PLOTLINES_KEY,
+    // T6 (2026-11-28) — the third phrase's key, so the store addresses the Narrative read through the SAME spelling
+    // the routes and the panes use, and never through a literal it invented.
+    PHRASE_NARRATIVE_KEY,
     type PhraseDetailView,
     type PhraseEntryReviseInput,
     // R1 — the create form's phrase arm renders this list, so the store's snapshot has to name it.
     type PhraseCatalogEntry,
+    // T4 — the custom-phrase add verb takes the wire body verbatim.
+    type PhraseCreateInput,
     type PhraseStartInput,
     type PhraseView,
+    // T4 — the accept's receipt: the lock verb files it in the snapshot (`phaseLockReceipts`) so the desk can
+    // print what the click did, and `lockReceiptOf` is the one tolerant read of the body that decides whether
+    // there is a receipt to file at all.
+    lockReceiptOf,
+    type PhaseLockReceipt,
     // R7 — the store's cleanup verb hands the PROPOSAL back to the card that asked (see the verb below).
     type SeedCleanupProposal,
     type StoryKnowledgeTree,
+    // T2 (2026-11-28) — the workspace knowledge FRAME (the frame the three panes read) and the request BODY the
+    // store forwards. Distinct from `StoryKnowledgeTree` above (the per-Story 9-section article tree), which is
+    // why nothing here is named just `Knowledge*`. The grouped surface type is not imported: the store only ever
+    // handles the whole frame, and `getWorkspaceKnowledge` answers the surface into it.
+    type WorkspaceKnowledgeFrame,
+    type KnowledgeRequestInput,
     PAGE_SIZE
 } from './api';
 // R4 — `ProjectedRun` is the crew listing's row shape (the §4.13 record plus its phrase attribution); `Run`
 // itself no longer appears in this file, because every run this store holds came from that listing.
 import type { ProjectedRun } from './api';
-import type { Cost, Template } from '../types';
+// T2 (2026-11-28) — `WorkspaceKnowledgeRequest` is the record `POST /knowledge/requests` answers with, and it
+// lives in the wire mirror (`../types`), not in `./api` — `./api` only declares the SURFACE shapes it assembles
+// from it. The kind list (`WORKSPACE_KNOWLEDGE_CATEGORIES`) is likewise not imported here: the store does not
+// re-validate a kind the panes and the contract already enumerate.
+import { type Cost, type Template, type WorkspaceKnowledgeRequest } from '../types';
 
 /** Everything a render may read. One immutable object, replaced wholesale on every change. */
 export interface DashboardSnapshot {
@@ -124,8 +144,67 @@ export interface DashboardSnapshot {
      * print the Summary read's 503 over its chapter entries, and a Phrase ② failure leaves the Summary current.
      */
     phraseDetailErrors: Record<string, string>;
+    /**
+     * T6 (2026-11-28) — `story_id -> the last PHRASE ③ read` (`GET /stories/:id/phrases/narrative`): the chapter
+     * PROSE entries, the copied Seed, and that phrase's own review counts, findings and Reader marks.
+     *
+     * A THIRD CACHE for the same reason Phrase ② got its own: it is a third route over a third phrase, and the three
+     * surfaces are true at once — the rail can be lit on Narrative while the Plotlines pane still lists its chapter
+     * contracts and the Summary line still reads its own compiled state. Two phrases in one slot means the second
+     * read to arrive overwrites the first one's rows, and the desk cannot even see that it happened. Absent means
+     * "not loaded" (or it failed — see `narrativeErrors`), which the Narrative pane renders as its loading line
+     * rather than "this Story has no chapters".
+     *
+     * IT IS NOT A GENERALISED `Record<phraseKey, read>`, and that is deliberate. A nested map would rename the two
+     * slots every existing test and caller address (`snapshot.phraseDetails[storyId]`), for a shape three call sites
+     * consume; the phrase vocabulary is the server's and may grow again, and each phrase the DESK gives a surface to
+     * arrives with its own pane, its own pending line and its own failure sentence anyway. Two named slots beside the
+     * Summary's is the same shape the desk already reasons in.
+     */
+    narrativeDetails: Record<string, PhraseDetailView>;
+    /**
+     * T6 — `story_id -> the last refusal of the Narrative read`, the server's own sentence (L-13), kept apart from
+     * both other read errors: three routes fail about three different surfaces, and a prose pane may not print the
+     * Summary's or Phrase ②'s 503 over its chapters.
+     */
+    narrativeErrors: Record<string, string>;
+    /**
+     * T4 — `story_id -> the last PHASE LOCK'S RECEIPT`, the route's own account of what that lock did
+     * (`api.ts:PhaseLockReceipt`, the additive `lock_receipt` on `POST /stories/:id/lock`).
+     *
+     * WHY THE STORE HOLDS A RESPONSE FIELD AT ALL. The projection reports the STATE and the receipt reports the
+     * ACT, and only the second one can answer "what did my click do": the voided claims, the closed jobs, the
+     * deleted tray rows, whether the next phrase opened, and the route's sentence when it did not. The lock
+     * answers that once, in its own body, and `mutate`'s refetch fan-out then replaces every row it describes —
+     * so a surface that wanted the receipt had to be given it, which is the same reason `reviewedErrors` and
+     * `groupLockErrors` exist beside the shell-wide line: the Author pressed a control on THIS Story and the
+     * answer has to survive the refresh the press causes.
+     *
+     * IT IS OVERWRITTEN BY THE NEXT LOCK and deleted with the Story. A receipt is not a journal — it is the last
+     * answer to one question — and a stale one would describe an accept this book has since moved past. A lock
+     * whose body carried NO receipt CLEARS the entry rather than leaving the old one standing: "this verb
+     * reported nothing" is the truth about the frame, and the desk prints nothing on the strength of it.
+     */
+    phaseLockReceipts: Record<string, PhaseLockReceipt>;
     /** `story_id -> the durable knowledge directory`, one article per section. */
     knowledge: Record<string, StoryKnowledgeTree>;
+    /**
+     * T2 (2026-11-28) — the WORKSPACE's knowledge: the Characters/Locations/Items entries and every
+     * research request, read from `GET /knowledge` and `GET /knowledge/requests`.
+     *
+     * WHY IT IS ONE WORKSPACE SLOT AND NOT `Record<storyId, …>` like `knowledge` above. These rows are not
+     * owned by a Story: every Story reads the same surface, and a Story deletion leaves them standing
+     * (that is the product decision the rail's "Knowledge" section exists to make visible). A per-Story
+     * map would imply ownership and invite a filter by the open Story, which is the one thing the panes
+     * must never do.
+     *
+     * WHY THE SLOT IS NEVER `null` BUT `entries` CAN BE. `entries: null` is "the read has not landed, or
+     * refused — see `error`", and the pane renders its loading/unavailable line from it; an empty array
+     * inside a landed surface is "the workspace has no rows of that kind". Collapsing the two (committing
+     * `{characters:[],locations:[],items:[]}` after a 503) would tell the Author the workspace is empty
+     * when the desk merely does not know — the same `phraseCatalog: null` rule R1 pins.
+     */
+    workspaceKnowledge: WorkspaceKnowledgeFrame;
     /** U-10 — the cross-Story queue, in the server's order (already triaged by W3/W4f). */
     queue: QueueItem[];
     /** True while the server holds another queue chunk. */
@@ -217,7 +296,17 @@ const EMPTY_SNAPSHOT: DashboardSnapshot = {
     groupLockErrors: {},
     phraseDetails: {},
     phraseDetailErrors: {},
+    // T6 — the Narrative read starts unread, like Phrase ②'s: absent means "no prose rows on this frame", which the
+    // pane renders as its loading line, and its error slot means "the read answered and refused".
+    narrativeDetails: {},
+    narrativeErrors: {},
+    // T4 — no lock has been answered on this frame yet, which is what "print nothing about an accept" means.
+    phaseLockReceipts: {},
     knowledge: {},
+    // T2 — the workspace surface starts UNREAD: `entries: null` is "the desk does not know yet", and the
+    // panes say that rather than "no characters yet" (which is a landed, empty answer). The request list
+    // starts empty because a request is only ever shown from a read that answered.
+    workspaceKnowledge: { entries: null, requests: [], error: null },
     queue: [],
     queueHasMore: false,
     runs: [],
@@ -251,6 +340,12 @@ function failureText(error: unknown): string {
 }
 
 /**
+ * What a commit may carry: a field bag, or a FUNCTION that derives its field bag from the snapshot that is
+ * current AT COMMIT TIME. Only one pair of reads needs the function form — see `commit`.
+ */
+type SnapshotPatch = Partial<DashboardSnapshot> | ((current: DashboardSnapshot) => Partial<DashboardSnapshot>);
+
+/**
  * The store. Built over an injected `ApiClient` so the whole shell is testable without a
  * network (`createDashboardStore(fakeClient)`), while the app uses the real one.
  */
@@ -260,16 +355,26 @@ export function createDashboardStore(client: ApiClient = api) {
     /** Resource key -> an already-running refresh, so an event burst refetches once. */
     const inFlight = new Map<string, Promise<void>>();
 
-    /** Shallow-merge and notify. Always a NEW object: `useSyncExternalStore` compares by identity. */
-    const commit = (patch: Partial<DashboardSnapshot>): void => {
-        snapshot = { ...snapshot, ...patch };
+    /**
+     * Shallow-merge and notify. Always a NEW object: `useSyncExternalStore` compares by identity.
+     *
+     * WHY A PATCH MAY BE A FUNCTION (T2, 2026-11-28). `GET /knowledge` and `GET /knowledge/requests` are two
+     * routes filling ONE snapshot slot (`workspaceKnowledge`), and `refresh` commits a tick after a read's
+     * patch object is built. So the slower flight can be holding a spread of the slot taken BEFORE the faster
+     * one committed, and its commit then erases rows that landed in between — the desk showed the request list
+     * and an unread entry surface forever, which is a state no pane can explain. Deriving the merge from the
+     * CURRENT snapshot at commit time is what makes the two writes order-independent. No other slot needs it:
+     * every other refresh owns its key alone.
+     */
+    const commit = (patch: SnapshotPatch): void => {
+        snapshot = { ...snapshot, ...(typeof patch === 'function' ? patch(snapshot) : patch) };
         for (const listener of listeners) {
             listener();
         }
     };
 
     /** Coalesced read: one call per resource key at a time, and its result lands in the snapshot. */
-    const refresh = (key: string, work: () => Promise<Partial<DashboardSnapshot>>): Promise<void> => {
+    const refresh = (key: string, work: () => Promise<SnapshotPatch>): Promise<void> => {
         const running = inFlight.get(key);
         if (running) {
             return running;
@@ -375,6 +480,62 @@ export function createDashboardStore(client: ApiClient = api) {
             return { knowledge: { ...snapshot.knowledge, [storyId]: tree } };
         });
 
+    /**
+     * T2 (2026-11-28) — the WORKSPACE entries (`GET /knowledge`), merged into the frame WITHOUT touching
+     * the request list, because the two arrive from two routes and the slower one must not erase what the
+     * faster one answered.
+     *
+     * THE FAILURE KEEPS `entries: null` AND CACHES ITS OWN SENTENCE (the `refreshPhraseCatalog` rule): the
+     * panes have to tell "no knowledge yet" from "the knowledge could not be read", and an empty surface
+     * committed from a 503 would print the first sentence over the second. The server's words go in
+     * `workspaceKnowledge.error` AND the shell's `error`, like every other cached refusal.
+     */
+    const refreshWorkspaceKnowledge = (): Promise<void> =>
+        refresh('workspaceKnowledge', async () => {
+            try {
+                const entries = await client.getWorkspaceKnowledge();
+
+                // A FUNCTION patch on purpose (see `commit`): the request list arrives from another route into
+                // the same slot, and this flight's spread has to be taken at commit time rather than at the
+                // moment its own read answered.
+                return (current) => ({
+                    workspaceKnowledge: { ...current.workspaceKnowledge, entries, error: null }
+                });
+            } catch (error) {
+                const sentence = failureText(error);
+
+                return (current) => ({
+                    workspaceKnowledge: { ...current.workspaceKnowledge, entries: null, error: sentence },
+                    error: sentence
+                });
+            }
+        });
+
+    /**
+     * T2 — the research REQUESTS (`GET /knowledge/requests`), merged into the same frame.
+     *
+     * A refusal here clears NOTHING about the entries: the request row is what the Author pressed, and the
+     * entries are what the workspace knows — two reads, two honest answers. The request failure rides the
+     * shell's `error` line (L-13) rather than the frame's, because the frame's `error` is the sentence the
+     * panes print over their entry list.
+     *
+     * D1 (2026-11-29) — THIS READ GETS ROWS, NOT THE ROUTE'S ENVELOPE. `GET /knowledge/requests` answers
+     * `{ requests: [...] }` and `api.ts:listKnowledgeRequests` unwraps it, so the frame's `requests` slot and
+     * `components/knowledge-pane.tsx`'s `requests.length` / `.map` keep their array contract. A fake of THIS
+     * client method therefore answers rows too; the envelope is pinned at the wire (`api.knowledge.test.ts`)
+     * and driven through the real client leg in `StorylineApp.knowledge.test.tsx`.
+     */
+    const refreshKnowledgeRequests = (): Promise<void> =>
+        refresh('knowledgeRequests', async () => {
+            const requests: WorkspaceKnowledgeRequest[] = await client.listKnowledgeRequests();
+
+            // The same functional merge as the entries flight, from the OTHER direction: had this patch spread
+            // the slot at the moment its own read answered, a slower `GET /knowledge` would still have been
+            // erased by the later commit (the desk then showed a request list over an unread entry surface —
+            // a state no pane can render honestly).
+            return (current) => ({ workspaceKnowledge: { ...current.workspaceKnowledge, requests } });
+        });
+
     const refreshRuns = (): Promise<void> =>
         refresh('runs', async () => {
             const limit = loadedLimit(snapshot.runs.length);
@@ -449,8 +610,10 @@ export function createDashboardStore(client: ApiClient = api) {
      * R1 (W2) — THE PHRASE KEY IS AN ARGUMENT, NOT A DEFAULT THE CALLER FORGOT. `POST /stories`' `start_phrase` can
      * name any startable kind, and the create that opens a book on a phrase has to read THAT phrase's surface — a
      * client that quietly re-read `'plotlines'` for a create that started something else is the same hardcoded pair
-     * the catalog read exists to remove (P15). The parameter defaults to Phrase ② because that is the only kind with
-     * a pane today, and every existing call site means exactly that.
+     * the catalog read exists to remove (P15). The parameter defaults to Phrase ② because that is the kind this slot
+     * belongs to: a Narrative read has its OWN cache and its own refresher
+     * (`refreshNarrativeDetail`/`refreshDetailForKey`), and going through the wrong one is how prose rows land in the
+     * contract surface — the mis-slot `surfaceOfLockView` exists to stop.
      */
     const refreshPhraseDetail = (storyId: string, phraseKey = PHRASE_PLOTLINES_KEY): Promise<void> =>
         refresh(`phrase-detail:${storyId}:${phraseKey}`, async () => {
@@ -482,6 +645,64 @@ export function createDashboardStore(client: ApiClient = api) {
         snapshot.phraseDetails[storyId] !== undefined || snapshot.storyViews[storyId]?.plotlines_mode === 'groups';
 
     /**
+     * T6 (2026-11-28) — the PHRASE ③ read, on the same coalesced path as the other two (`refreshPhraseDetail`'s
+     * shape, for the same reasons): the chapter prose must move with the stream and with each mutation, and a refusal
+     * must not blank the desk.
+     *
+     * LOADED ON DEMAND, and its gate is `narrativeDetailWanted` — the phrase ROW, not a Setting. Nothing here asks
+     * for a Narrative read a book cannot have, which matters more than it did for Phrase ②: this route exists only
+     * on a build whose catalog carries the kind, and a desk pointed at an older server should show its Open card
+     * rather than a failed read on every Story.
+     */
+    const refreshNarrativeDetail = (storyId: string): Promise<void> =>
+        refresh(`phrase-detail:${storyId}:${PHRASE_NARRATIVE_KEY}`, async () => {
+            try {
+                const phrase = await client.getPhraseDetail(storyId, PHRASE_NARRATIVE_KEY);
+
+                return {
+                    narrativeDetails: { ...snapshot.narrativeDetails, [storyId]: phrase },
+                    narrativeErrors: withoutKey(snapshot.narrativeErrors, storyId)
+                };
+            } catch (error) {
+                return {
+                    narrativeDetails: withoutKey(snapshot.narrativeDetails, storyId),
+                    narrativeErrors: { ...snapshot.narrativeErrors, [storyId]: failureText(error) },
+                    error: failureText(error)
+                };
+            }
+        });
+
+    /**
+     * T6 (2026-11-28) — the phrase read for WHATEVER KIND the caller names, in the cache that kind owns.
+     *
+     * `refreshPhraseDetail`'s `phraseKey` parameter exists precisely so a create that started an arbitrary catalog
+     * kind can read THAT kind's surface (R1/P15), and since T6 one of those kinds has a cache of its own. A
+     * dispatcher rather than a branch in `createStory`: the same choice comes up wherever a phrase kind arrives as
+     * data — the create, the verb that slots a route's answer, and a forced read to find out where a row lives.
+     */
+    const refreshDetailForKey = (storyId: string, phraseKey: string): Promise<void> =>
+        phraseKey === PHRASE_NARRATIVE_KEY ? refreshNarrativeDetail(storyId) : refreshPhraseDetail(storyId, phraseKey);
+
+    /**
+     * T6 (2026-11-28) — does this Story's PHRASE ③ read belong in the frame at all? `phraseDetailWanted`'s shape,
+     * with the condition that fits a phrase that has no Story dial.
+     *
+     * TWO HONEST REASONS, and nothing else: the phrase ROW exists (`story.phrase_started.narrative`, the projection's
+     * read of the row), or the surface is already open in this session and has to keep up with the stream. There is
+     * no third reason, and specifically no `narrative_mode` reason: unlike Phrase ②, this phrase has no Setting the
+     * Author can turn on (the prose loop is the only thing that kind writes), so a book nobody has opened Narrative
+     * on pays for NO phrase-③ reads — its ③ row shows the Open card, which needs the Story row and nothing else.
+     *
+     * THE FLAG IS ENOUGH TO START FETCHING, and it arrives with the Story payload: `startPhrase` commits the read the
+     * start route answers with, so the cache is warm from the first frame the surface exists on. An un-started book
+     * whose plotlines were signed off before this feature has no row to read and gets no request — which is the same
+     * discipline that keeps a classic book from paying for Phrase ② rows.
+     */
+    const narrativeDetailWanted = (storyId: string): boolean =>
+        snapshot.narrativeDetails[storyId] !== undefined ||
+        snapshot.storyViews[storyId]?.phrase_started?.narrative === true;
+
+    /**
      * Every mutation follows the same choreography: send, then re-read what the server may
      * have changed. The re-read is not caution, it is the design — a `lock` also empties the
      * Ideas tray (D-36), a `select` hands the Idea to the next Writer's brief (D-29), a
@@ -507,6 +728,14 @@ export function createDashboardStore(client: ApiClient = api) {
                 // classic book, whose Plotlines pane needs no rows.
                 if (phraseDetailWanted(touchedStoryId)) {
                     refetch.push(refreshPhraseDetail(touchedStoryId));
+                }
+
+                // T6 — and the same rule one phrase over: the prose entries move under the same writes the contracts
+                // do (a Writer install, a finding's scope, a lock, a Reader pass), and an Author standing on a
+                // chapter's prose has to see it move in the frame they clicked in. `narrativeDetailWanted` is the
+                // gate, so a book nobody has opened Narrative on — and every classic-lane book — pays for nothing.
+                if (narrativeDetailWanted(touchedStoryId)) {
+                    refetch.push(refreshNarrativeDetail(touchedStoryId));
                 }
             }
             if (snapshot.selectedAgent) {
@@ -562,21 +791,30 @@ export function createDashboardStore(client: ApiClient = api) {
      * Summary slot was left holding five sections plus a chapter. The answers now are the ones the desk can
      * defend:
      *
-     *   1. `'plotlines'` / `'summary'` — one of the two caches HOLDS the row. Present is present;
-     *   2. `'unassigned'` — neither cache holds it and the refreshed read names no phrase either, so NOTHING is
+     *   1. `'plotlines'` / `'narrative'` / `'summary'` — one of the caches HOLDS the row. Present is present;
+     *   2. `'unassigned'` — no cache holds it and the refreshed read names no phrase either, so NOTHING is
      *      committed into either slot: a row the desk has not read is a row it may not file;
-     *   3. before (2) is reached, a Phrase-② read this Story wants but has not landed (or has landed without the
-     *      row) is fetched ONCE — `refresh` is coalesced, so that is at most one flight — because "not loaded"
-     *      is exactly the state the mis-slot came from.
+     *   3. before (2) is reached, a phrase read this Story wants but has not landed (or has landed without the
+     *      row) is fetched ONCE — `refresh` is coalesced, so that is at most one flight per phrase — because
+     *      "not loaded" is exactly the state the mis-slot came from.
+     *
+     * T6 (2026-11-28) adds the THIRD cache and does not change the rule. A chapter's PROSE row and a chapter's
+     * CONTRACT row are different UUIDs in different phrases, and the Author's lock click addresses one of them by
+     * id alone, so "which surface" is still a question the caches answer rather than a guess from the verb name.
      *
      * A classic book, whose Plotlines pane needs no entry rows, is never asked (the same `phraseDetailWanted`
-     * gate every other Phrase-② read uses), and the Summary path does not move: a Summary section IS in the
-     * Summary cache, so rule (1) answers it before any of this runs.
+     * gate every other Phrase-② read uses, and since T6 the same `narrativeDetailWanted` gate for the prose), and
+     * the Summary path does not move: a Summary section IS in the Summary cache, so rule (1) answers it before any
+     * of this runs.
      */
-    type PhraseSurface = 'summary' | 'plotlines' | 'unassigned';
+    type PhraseSurface = 'summary' | 'plotlines' | 'narrative' | 'unassigned';
 
     const groupSurfaceOf = (storyId: string, groupId: string): PhraseSurface => {
         if (snapshot.phraseDetails[storyId]?.groups.some((row) => row.id === groupId) === true) return 'plotlines';
+        // T6 — the prose rows, asked third because a Narrative entry can share a chapter NUMBER with a contract row
+        // (both phrases call the same chapter): the UUID is what decides, and the order here only decides which
+        // cache answers when the id is in more than one, which no wire state produces.
+        if (snapshot.narrativeDetails[storyId]?.groups.some((row) => row.id === groupId) === true) return 'narrative';
         if (snapshot.phrases[storyId]?.groups.some((row) => row.id === groupId) === true) return 'summary';
 
         return 'unassigned';
@@ -589,35 +827,91 @@ export function createDashboardStore(client: ApiClient = api) {
      * answers with the Phrase-② read — and that read carries `key:'plotlines'` (`api.ts:PhraseDetailView`), the
      * catalog kind it is scoped to. The Summary's `PhraseView` has no `key` field at all, so the ABSENCE of one is
      * itself the Summary's signature. Either way the store is reading an answer rather than inferring from which
-     * cache happens to be warm. A key naming a phrase this desk does not slot (the catalog has two today) stays
-     * `'unassigned'`: filing it under the Summary would be the same invention R5 removes.
+     * cache happens to be warm. A key naming a phrase this desk does not slot stays `'unassigned'`: filing it under
+     * the Summary would be the same invention R5 removes.
+     *
+     * T6 — `'narrative'` joins the list because the desk now HAS a Narrative slot to file it in, and the read the
+     * prose verbs answer with carries `key:'narrative'`. Nothing about the rule changed: before T6 this store had
+     * no phrase-③ cache, so a Narrative answer would correctly have gone unfiled.
+     *
+     * WHY THE PARAMETER IS A UNION. The verbs answer with the read of the phrase they wrote, and the two wire shapes
+     * are not assignable to each other (`PhraseDetailView` widens `mode` to the per-phrase word set,
+     * `api.ts:PhraseDetailView`), so a signature naming only `PhraseView` would reject a Narrative start's own
+     * answer at compile time. The rule is unchanged: the `key` field decides, and its ABSENCE is the Summary's
+     * signature — which is also what makes the cast in `phraseViewPatch`'s summary branch an answer rather than a guess.
      */
-    const surfaceOfLockView = (view: PhraseView): 'summary' | 'plotlines' | 'unassigned' => {
+    const surfaceOfLockView = (view: PhraseView | PhraseDetailView): PhraseSurface => {
         const key = (view as Partial<PhraseDetailView>).key;
 
         if (key === undefined) return 'summary';
         if (key === PHRASE_PLOTLINES_KEY) return 'plotlines';
+        if (key === PHRASE_NARRATIVE_KEY) return 'narrative';
 
         return 'unassigned';
     };
 
     /**
-     * R5 — the slot a lock/unlock response belongs in, in the order the answers arrive: the response's own `key`,
-     * then the cache that holds the row, then one forced Phrase-② read, then "nowhere".
+     * T6 (2026-11-28) — the PATCH that files one refreshed phrase read in the cache its surface names, so the five
+     * verbs that receive a phrase read (the two group revises, the two group locks, and a phrase start) all file it
+     * the SAME way.
+     *
+     * WHY A HELPER AND NOT FIVE BRANCHES. Every one of these verbs answers the read of the phrase the row belongs
+     * to, and a site that hardcodes its own slot is how a chapter's prose ends up rendered inside the Summary
+     * surface — the exact defect R5 removed for chapter contracts, one phrase later. `'unassigned'` produces an
+     * EMPTY patch rather than a guess: the rows are not lost, because `mutate` re-reads every surface the Story
+     * wants after the verb, so the cache fills from the read instead of from an invented key.
      */
-    const phraseSurfaceFor = async (storyId: string, groupId: string, view: PhraseView): Promise<PhraseSurface> => {
+    const phraseViewPatch = (
+        storyId: string,
+        view: PhraseView | PhraseDetailView,
+        surface: PhraseSurface
+    ): Partial<DashboardSnapshot> => {
+        // `surfaceOfLockView` answered `'summary'` by finding NO `key` on this very view, which is the Summary's
+        // signature (`PhraseView` has no such field) — so the cast below reads a wire shape rather than forcing one.
+        if (surface === 'summary') return { phrases: { ...snapshot.phrases, [storyId]: view as PhraseView } };
+        // The refreshed read a phrase-route answers with IS a `PhraseDetailView` — `surfaceOfLockView` proved it by
+        // reading that view's own `key`, which is what makes these two casts an answer rather than a guess.
+        if (surface === 'plotlines')
+            return { phraseDetails: { ...snapshot.phraseDetails, [storyId]: view as PhraseDetailView } };
+        if (surface === 'narrative')
+            return { narrativeDetails: { ...snapshot.narrativeDetails, [storyId]: view as PhraseDetailView } };
+
+        return {};
+    };
+
+    /**
+     * R5 — the slot a lock/unlock response belongs in, in the order the answers arrive: the response's own `key`,
+     * then the cache that holds the row, then one forced read per phrase this Story has a surface for, then "nowhere".
+     */
+    const phraseSurfaceFor = async (
+        storyId: string,
+        groupId: string,
+        view: PhraseView | PhraseDetailView
+    ): Promise<PhraseSurface> => {
         const named = surfaceOfLockView(view);
 
         if (named !== 'unassigned') return named;
 
-        const cached = groupSurfaceOf(storyId, groupId);
+        let cached = groupSurfaceOf(storyId, groupId);
 
         if (cached !== 'unassigned') return cached;
-        if (!phraseDetailWanted(storyId)) return 'unassigned';
+        if (!phraseDetailWanted(storyId) && !narrativeDetailWanted(storyId)) return 'unassigned';
 
-        await refreshPhraseDetail(storyId);
+        // T6 — the forced read now asks BOTH surfaces a row can live on, each behind its own gate, and stops at the
+        // first one that turns the row up. Order is the surfaces' own: Phrase ②'s contracts exist on more books than
+        // Phrase ③'s prose (a book reaches ② before it ever reaches ③), so asking that one first answers the common
+        // case in one flight.
+        if (phraseDetailWanted(storyId)) {
+            await refreshPhraseDetail(storyId);
+            cached = groupSurfaceOf(storyId, groupId);
+            if (cached !== 'unassigned') return cached;
+        }
+        if (narrativeDetailWanted(storyId)) {
+            await refreshNarrativeDetail(storyId);
+            cached = groupSurfaceOf(storyId, groupId);
+        }
 
-        return groupSurfaceOf(storyId, groupId);
+        return cached;
     };
 
     /**
@@ -643,14 +937,12 @@ export function createDashboardStore(client: ApiClient = api) {
                 const surface = view === undefined ? 'unassigned' : await phraseSurfaceFor(storyId, groupId, view);
 
                 commit({
+                    // T6 — one helper files the read for every surface, including the new one. The branch this
+                    // replaced could only answer Summary or Phrase ②, so a Narrative lock would have committed the
+                    // prose rows into the SUMMARY slot — five sections plus a chapter, which is R5's defect again.
                     ...(view === undefined || surface === 'unassigned'
                         ? {}
-                        : surface === 'plotlines'
-                          ? // The refreshed read a Phrase ② route answers with is a `PhraseDetailView`; the lock
-                            // routes may also send the plain rows, and `surfaceOfLockView` proved its key says
-                            // plotlines — which is what makes this cast an answer rather than a guess.
-                            { phraseDetails: { ...snapshot.phraseDetails, [storyId]: view as PhraseDetailView } }
-                          : { phrases: { ...snapshot.phrases, [storyId]: view } }),
+                        : phraseViewPatch(storyId, view, surface)),
                     // Cleared on the way through, so a stale refusal from an earlier click on THIS group cannot
                     // outlive the write that answered it.
                     groupLockErrors: withoutKey(snapshot.groupLockErrors, key)
@@ -705,6 +997,15 @@ export function createDashboardStore(client: ApiClient = api) {
             return snapshot.activeStoryId ? (snapshot.phraseDetails[snapshot.activeStoryId] ?? null) : null;
         },
 
+        /**
+         * The selected Story's PHRASE ③ read (T6, 2026-11-28), or `null` on the home view and `null` while that read
+         * is in flight or has failed. The same three-state honesty as its sibling above: an absent slot is not "this
+         * Story has no chapters", and the Narrative pane says which of the three frames it is standing in.
+         */
+        selectedNarrativeDetail(): PhraseDetailView | null {
+            return snapshot.activeStoryId ? (snapshot.narrativeDetails[snapshot.activeStoryId] ?? null) : null;
+        },
+
         /** Reads STORIES rows for the queue jump without re-reading the server. */
         storyRow(storyId: string): StoryRow | undefined {
             return snapshot.stories.find((row) => row.id === storyId);
@@ -727,6 +1028,13 @@ export function createDashboardStore(client: ApiClient = api) {
             void refreshAgentModels();
             void refreshLoop();
             void refreshRuns();
+            // T2 — the workspace knowledge arrives with the first paint, not when the Author opens a
+            // Knowledge pane: the rail section is on screen beside every Story, and a rail that lit an empty
+            // Characters row while the read was still out would read as "no characters yet" (a landed answer
+            // the pane reserves for `entries: []`). Requests ride along: the request form's list is the same
+            // surface, and a form with no list is a form whose last press cannot be confirmed.
+            void refreshWorkspaceKnowledge();
+            void refreshKnowledgeRequests();
             // The callback captures `snapshot` lazily, so a `runs` event after a story
             // switch lists the NEW active Story's runs rather than the previous one's.
             const unsubscribe = client.subscribeEvents((kind: StreamKind, storyId?: string) => {
@@ -737,6 +1045,11 @@ export function createDashboardStore(client: ApiClient = api) {
                 if (kind === 'runs') {
                     void refreshRuns();
                     void refreshAgents();
+                    // T2 — the Researcher's thread CLOSING is what writes a knowledge row, so a run event is
+                    // the honest moment to re-read the workspace surface. `refresh` coalesces, so a burst of
+                    // thread events costs one request, not one per thread.
+                    void refreshWorkspaceKnowledge();
+                    void refreshKnowledgeRequests();
                     if (snapshot.selectedAgent) void refreshAgentThreads(snapshot.selectedAgent);
                     return;
                 }
@@ -751,6 +1064,10 @@ export function createDashboardStore(client: ApiClient = api) {
                         // T-W4 — and the same for the chapter entries, while that surface is the Story's
                         // (`phraseDetailWanted`), so an install on a chapter entry moves the pane the Author is on.
                         if (phraseDetailWanted(storyId)) void refreshPhraseDetail(storyId);
+                        // T6 — the prose rows ride the same event as the contracts and the groups: a Writer filling a
+                        // chapter, a Critic filing against it and a Reader scoring it are all `story` events, and the
+                        // pane the Author is on is the one that has to answer.
+                        if (narrativeDetailWanted(storyId)) void refreshNarrativeDetail(storyId);
                     }
                     void refreshStories();
                     void refreshQueue();
@@ -758,6 +1075,11 @@ export function createDashboardStore(client: ApiClient = api) {
                 }
                 void refreshStories();
                 void refreshQueue();
+                // T2 — an event with NO story id is the workspace speaking, and the knowledge surface is the
+                // one product data the desk holds at workspace scope, so this is where a research write
+                // outside any one book lands.
+                void refreshWorkspaceKnowledge();
+                void refreshKnowledgeRequests();
             });
             return unsubscribe;
         },
@@ -783,6 +1105,13 @@ export function createDashboardStore(client: ApiClient = api) {
                 // never renders a Phrase ② pane that says "the read has not landed" when it never started.
                 if (phraseDetailWanted(storyId)) {
                     await refreshPhraseDetail(storyId);
+                }
+                // T6 — and Phrase ③ arrives with the Story only when the PHRASE ROW says it exists
+                // (`narrativeDetailWanted`). An unstarted or classic book gets no third flight, and its ③ pane is the
+                // Open card rather than a prose list — which is why the pane must never read an absent slot as
+                // "no chapters": the Open card is the answer that frame is for.
+                if (narrativeDetailWanted(storyId)) {
+                    await refreshNarrativeDetail(storyId);
                 }
                 return snapshot.stories.find((row) => row.id === storyId) ?? null;
             });
@@ -880,6 +1209,13 @@ export function createDashboardStore(client: ApiClient = api) {
                 // R1 — "reload the desk" re-reads the catalog too: a phrase kind the server turned on mid-session
                 // should reach the create form on the same press that reloads everything else.
                 refreshPhraseCatalog(),
+                // T2 (2026-11-28) — and it re-reads the WORKSPACE knowledge surface for the same reason: the
+                // Entries and the requests are workspace-scoped data, exactly like the story rows, the roster and
+                // the catalog this verb already refreshes, so a manual "reload the desk" that left them stale
+                // would be the one refresh an Author has when they believe research just answered. They are
+                // workspace rows, so this is also where a re-read happens with NO Story open.
+                refreshWorkspaceKnowledge(),
+                refreshKnowledgeRequests(),
                 // R6: the group rail reloads with everything else, so "reload the desk" is one verb
                 // rather than a rail that quietly keeps last poll's group rows.
                 ...(snapshot.activeStoryId ? [refreshPhrase(snapshot.activeStoryId)] : []),
@@ -924,10 +1260,12 @@ export function createDashboardStore(client: ApiClient = api) {
                     refreshPhrase(row.id),
                     refreshStories(),
                     // R1 — the phrase the create itself started. Addressed by the key the Author picked, never by a
-                    // default, and only when they picked one.
+                    // default, and only when they picked one. T6 — `refreshDetailForKey` is what files that read in
+                    // the cache the picked KIND owns, so a create that started Narrative lands its prose rows in the
+                    // prose cache rather than in Phrase ②'s slot.
                     ...(input.start_phrase === undefined
                         ? []
-                        : [refreshPhraseDetail(row.id, input.start_phrase), refreshPhrase(row.id)])
+                        : [refreshDetailForKey(row.id, input.start_phrase), refreshPhrase(row.id)])
                 ]);
                 // R1 — the landing hint rides the SUCCESS, after the re-reads, so the shell's next frame can check
                 // it against a payload that has had its chance to answer.
@@ -972,6 +1310,11 @@ export function createDashboardStore(client: ApiClient = api) {
                     // read, and a cached refusal would outlive the thing it refused.
                     phraseDetails: withoutKey(snapshot.phraseDetails, storyId),
                     phraseDetailErrors: withoutKey(snapshot.phraseDetailErrors, storyId),
+                    // T6 — the Phrase ③ read and its failure leave with the Story on the same rule: a deleted book has
+                    // no prose rows to read, and a cached refusal that outlives the thing it refused would greet the
+                    // next book that takes the id.
+                    narrativeDetails: withoutKey(snapshot.narrativeDetails, storyId),
+                    narrativeErrors: withoutKey(snapshot.narrativeErrors, storyId),
                     // D-68: a Story id can be re-opened, and a choose refusal from the deleted book would
                     // otherwise sit on the Summary tab of whatever took its id.
                     reviewedErrors: withoutKey(snapshot.reviewedErrors, storyId),
@@ -981,7 +1324,14 @@ export function createDashboardStore(client: ApiClient = api) {
                         Object.entries(snapshot.groupLockErrors).filter(
                             ([key]) => !key.startsWith(`${storyId}:`)
                         )
-                    )
+                    ),
+                    // T4: and per RECEIPT — an accept's account of a Story that no longer exists has nothing left
+                    // to account for, and a re-created book that takes the same id must not inherit the old one.
+                    phaseLockReceipts: withoutKey(snapshot.phaseLockReceipts, storyId)
+                    // T2 — and NOTHING is dropped from `workspaceKnowledge`. The knowledge surface is not the
+                    // deleted book's: its Characters/Locations/Items rows and its research requests are shared
+                    // by every Story and outlive this one by design, so the desk keeps them on screen (and
+                    // does not re-read them either — the delete cannot change a row the Story never owned).
                 });
 
                 return result;
@@ -1010,7 +1360,14 @@ export function createDashboardStore(client: ApiClient = api) {
             mutate(async () => {
                 const result = await client.revisePhraseGroup(storyId, groupId, input);
 
-                commit({ phrases: { ...snapshot.phrases, [storyId]: result.view } });
+                // T6 (2026-11-28) — THE SLOT IS THE ANSWER'S OWN KEY, not the verb's name. This route is the group
+                // revise, and since T6 the Author's chapter-prose edit goes through it as much as a Summary group's
+                // does: `routes.ts:phraseVerbView` picks the refreshed read from the ROW's phrase, so a prose entry
+                // answers with the Narrative read and a Summary section answers with the keyless `PhraseView`. The
+                // Summary path is byte-identical — a keyless answer is the Summary's signature and still lands in
+                // `phrases` — and filing the Narrative rows there instead would put a chapter inside the Summary's
+                // five sections, which is R5's defect one phrase later.
+                commit(phraseViewPatch(storyId, result.view, surfaceOfLockView(result.view)));
 
                 return result;
             }, storyId),
@@ -1079,9 +1436,21 @@ export function createDashboardStore(client: ApiClient = api) {
             mutate(async () => {
                 const result = await client.startPhrase(storyId, phraseKey, input);
 
+                // T6 (2026-11-28) — the read the start answers with is filed under the KIND THAT STARTED, read off
+                // the read's own `key` rather than off the `phraseKey` argument: the route returns the phrase row it
+                // wrote, and the two agreeing is the contract. Filing a Narrative start's prose rows into Phrase ②'s
+                // cache would overwrite the chapter contracts and leave the pane that just opened with nothing to
+                // render — the mis-slot R5 removed, arriving again the moment the desk grew a third phrase.
+                const surface = surfaceOfLockView(result.view);
+
                 commit({
-                    phraseDetails: { ...snapshot.phraseDetails, [storyId]: result.view },
-                    phraseDetailErrors: withoutKey(snapshot.phraseDetailErrors, storyId)
+                    ...phraseViewPatch(storyId, result.view, surface),
+                    // The failure slot that kind owns is cleared by the success, on the standing rule: a read that
+                    // has just answered is not a read that failed, and a stale sentence would keep the pane saying
+                    // "the read failed" over rows that are on screen.
+                    ...(surface === 'narrative'
+                        ? { narrativeErrors: withoutKey(snapshot.narrativeErrors, storyId) }
+                        : { phraseDetailErrors: withoutKey(snapshot.phraseDetailErrors, storyId) })
                 });
 
                 return result;
@@ -1170,7 +1539,11 @@ export function createDashboardStore(client: ApiClient = api) {
             mutate(async () => {
                 const result = await client.revisePhraseEntry(storyId, entryId, input);
 
-                commit({ phraseDetails: { ...snapshot.phraseDetails, [storyId]: result.view } });
+                // T6 — same rule, same reason. The plotpoints verb stays Phrase ②'s (a chapter's PROSE is written
+                // through `revisePhraseGroup`), but the SLOT still comes from the answer's key rather than from a
+                // hardcoded cache: the route picks the read from the row it wrote, and a store that assumes which
+                // one it was is a store that mis-files the moment the route is right and the assumption is not.
+                commit(phraseViewPatch(storyId, result.view, surfaceOfLockView(result.view)));
 
                 return result;
             }, storyId),
@@ -1217,7 +1590,42 @@ export function createDashboardStore(client: ApiClient = api) {
         },
 
         // ---- gates (U-16 / §6.3a) ----------------------------------------------------
-        lockPhase: (storyId: string) => mutate(() => client.lockPhase(storyId), storyId),
+        /**
+         * U-3's biggest button, and since T4 the verb that also FILES its own receipt.
+         *
+         * THE ROUTE ANSWERS TWO THINGS IN ONE BODY: the Story row the desk has always read, and the additive
+         * `lock_receipt` (D-78) that says what the accept actually swept and whether it opened the next phrase.
+         * `mutate` commits the rows and re-reads the Story, so the STATE lands on the frame on its own; the ACT
+         * exists only in that one response, and a surface that wants to tell the Author what their click did has
+         * to be handed it. Hence the commit below, keyed per Story beside the other per-Story caches
+         * (`reviewedErrors`, `groupLockErrors`) for the same reason: the sentence belongs under the control that
+         * raised it, and it has to outlive the refresh that control causes.
+         *
+         * THE CLEAR IS AS DELIBERATE AS THE WRITE. A body with no receipt — a server from before the field, or a
+         * leg that writes none — replaces the entry with NOTHING rather than keeping the previous one, because a
+         * receipt left on the frame after a later lock would account for an accept the Author has already moved
+         * past. `null` and an absent key land in the same branch (`lockReceiptOf`'s tolerant read), so the desk
+         * never invents a `phrase_started: false` the route never stated.
+         *
+         * `mutate`'s own contract is unchanged: `null` is a refusal, and a refusal files nothing — the pane keeps
+         * the server's sentence in the shell's error line (L-13) and the previous receipt stays where it was,
+         * because the accept that produced it is still the last one this Story had.
+         */
+        lockPhase: async (storyId: string) => {
+            const result = await mutate(() => client.lockPhase(storyId), storyId);
+            if (result === null) return result;
+
+            const receipt = lockReceiptOf(result);
+
+            commit({
+                phaseLockReceipts:
+                    receipt === undefined
+                        ? withoutKey(snapshot.phaseLockReceipts, storyId)
+                        : { ...snapshot.phaseLockReceipts, [storyId]: receipt }
+            });
+
+            return result;
+        },
         backtrack: (storyId: string, phase: BacktrackPhase) => mutate(() => client.backtrack(storyId, phase), storyId),
 
         // ---- the Author's queue (U-10a/b, D-34, D-35) --------------------------------
@@ -1320,6 +1728,71 @@ export function createDashboardStore(client: ApiClient = api) {
                 await refreshTemplates();
             }
             return patched;
+        },
+        // ---- custom phrases (T4, 2026-11-29) ------------------------------------------
+        /**
+         * T4 (AC2) — the Author ADDS a phrase: `POST /phrases` with `{key, title, description?}`.
+         *
+         * WORKSPACE-SCOPED, LIKE A KNOWLEDGE REQUEST. The row belongs to the workspace, not to the open book —
+         * every book's rail shows it — so the verb goes through `mutate` WITHOUT a touched Story id (the
+         * `requestKnowledge` precedent) and re-runs the ONE read its write moves: `refreshPhraseCatalog`.
+         * The rail derives its rows from that slot, so a successful add repaints the rail with no hand-patch.
+         *
+         * THE REFUSAL STAYS HONEST. A preset key or a blank title is refused before the press reaches the
+         * wire (the add form owns that check), and a server-side collision arrives through `mutate`'s error
+         * line like every other write — `null` here means nothing was created and the catalog was not moved.
+         */
+        createPhrase: async (input: PhraseCreateInput): Promise<PhraseCatalogEntry | null> => {
+            const created = await mutate(() => client.createPhrase(input));
+
+            if (created) {
+                await refreshPhraseCatalog();
+            }
+
+            return created;
+        },
+        /**
+         * T4 (AC2c) — the Author REMOVES a custom phrase: `DELETE /phrases/:key`, customs only. Same
+         * workspace shape as the add: no Story is touched, and the catalog refresh is the whole repaint.
+         */
+        removePhrase: async (key: string): Promise<{ deleted: string } | null> => {
+            const removed = await mutate(() => client.deletePhrase(key));
+
+            if (removed) {
+                await refreshPhraseCatalog();
+            }
+
+            return removed;
+        },
+        // ---- workspace knowledge (T2, 2026-11-28) -------------------------------------
+        /**
+         * The Author asks for knowledge: `POST /knowledge/requests` with `{kind, subject, brief?}`.
+         *
+         * NO STORY IS PRESSED HERE, and that is the point of the verb. A request belongs to the workspace —
+         * the row outlives the book that asked for it — so this goes through `mutate` WITHOUT a touched
+         * Story id, and the two workspace reads are re-run by hand instead (`setLoopLimit` is the precedent
+         * for a verb that refreshes the slot its own write moves). The entries are re-read too, because a
+         * Researcher that already holds the answer commits the row inside the same request.
+         *
+         * THE ANSWER IS THE REQUEST, NOT AN ENTRY. It comes back with a status, and the pane shows that
+         * status in the requests list until a research pass lands a row — the desk never invents the entry.
+         */
+        requestKnowledge: async (input: KnowledgeRequestInput): Promise<WorkspaceKnowledgeRequest | null> => {
+            const created = await mutate(() => client.createKnowledgeRequest(input));
+
+            if (created) {
+                await Promise.all([refreshKnowledgeRequests(), refreshWorkspaceKnowledge()]);
+            }
+
+            return created;
+        },
+        /**
+         * The workspace surface on demand — the rail's re-read for a pane that opens after first paint
+         * (and the desk's only way to answer "did research land since I last looked"). Coalesced by
+         * `refresh`, so a pane that mounts twice costs one request.
+         */
+        readWorkspaceKnowledge(): Promise<void> {
+            return Promise.all([refreshWorkspaceKnowledge(), refreshKnowledgeRequests()]).then(() => undefined);
         },
         dismissError(): void {
             commit({ error: null });

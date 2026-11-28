@@ -23,7 +23,6 @@
  * produced (U-16's button, D-35's dial, G-1's ops) rather than "something happened".
  */
 import type {
-    CastMember,
     Chapter,
     Criterion,
     Finding,
@@ -36,7 +35,13 @@ import type {
     Story,
     Summary,
     Template,
-    Verdict
+    Verdict,
+    // T2 (2026-11-28) — the workspace knowledge records (see `fixtureKnowledgeEntries`). `CastMember` is gone
+    // with the `cast` collection it mirrored, so no fixture here pretends a Story owns its people.
+    WorkspaceKnowledgeCategory,
+    WorkspaceKnowledgeEntry,
+    WorkspaceKnowledgeRequest,
+    WorkspaceKnowledgeRequestState
 } from '../../types';
 import type {
     GoalSurface,
@@ -46,8 +51,16 @@ import type {
     PhraseRevisionRow,
     PhraseTaskRow,
     PhraseView,
+    // T13/F4 — the narrative crew rows carry the crew listing's phrase attribution, so the fixture states them as
+    // the projected row (`api.ts:ProjectedRun`), which is the row type `CrewPanel` takes.
+    ProjectedRun,
     // R7 — the stub's cleanup answer is a wire value, so the fixture states it as one (see `fixtureActions`).
-    SeedCleanupProposal
+    SeedCleanupProposal,
+    // T2 — the workspace knowledge read and the frame the panes take, both wire shapes (`api.ts`).
+    WorkspaceKnowledgeFrame,
+    WorkspaceKnowledgeSurface,
+    // T2 — the request body the `fixtureActions` stub records, so the fixture asserts the WIRE body.
+    KnowledgeRequestInput
 } from '../api';
 // R6 — the five Summary groups come from the catalog module, not from a copy: the rail, the panes and these
 // fixtures all read the same product data, so a test cannot pin a group set the server does not send (R1).
@@ -170,9 +183,10 @@ export function fixturePlotlines(): Plotline[] {
             order: 2,
             heading: 'Ghost Index',
             beats: ['The index answers in a voice that is not hers.', 'She stops trusting the record.'],
-            // R5 — the optional dialogue: the lines this chapter has to land, in order, and the only contract field
-            // besides the beats the desk prints.
-            dialogue: ['"That is my voice, and it is not in the catalogue."'],
+            // R-T4d — the CURRENT key: what this chapter has to hold to, in order, and the only contract field
+            // besides the beats the desk prints. The label was `Important dialogue` until R-T4d widened the field to
+            // any constraint (a line, a fact, a tone), and this row is the migrated shape the desk writes.
+            guardrails: ['"That is my voice, and it is not in the catalogue."'],
             // C-2: an unaligned plotline is shown as the gap it is, not silently corrected.
             must_happen: 'The index answers in a voice that is not hers.',
             must_change: 'She stops trusting the record.',
@@ -287,40 +301,223 @@ export function fixtureChapters(): Chapter[] {
     ];
 }
 
-/** §4.5 — the cast sheet the Characters phrase renders (D-9: `state_now` is a tracked fact). */
-export function fixtureCast(): CastMember[] {
+/**
+ * T2 (2026-11-28) — THE WORKSPACE KNOWLEDGE ROWS, which replace `fixtureCast()`.
+ *
+ * WHY THEY ARE IN A STORY-FIXTURES FILE AT ALL: these are the desk's record fixtures, and the desk's record
+ * fixtures live here — but they are WORKSPACE rows, not Story rows. There is no `story_id` on any of them,
+ * no Story filter in the panes that read them, and deleting a Story leaves them standing. A fixture that
+ * looked story-shaped here would invite a test to write the filter the product forbids.
+ *
+ * WHY THESE PARTICULAR ROWS. Every subject is fictional (the fixture library's own rule): the flood, the
+ * sealed stack, the tide bell and the badge system are the same invented world `SEED_IDEA` describes, so no
+ * row reads as a claim about a real place or person. `kn-char-vance` is the one entry that MODELS a real
+ * reference — "based on a living surveyor, written as fiction" — because the product's rule is that a
+ * knowledge row is whatever the Author or Editor asked for, not a verified fact, and a fixture set with no
+ * such row would let a test assume "characters are invented".
+ *
+ * The ids are readable, not generated, because a test asserts them as selection refs
+ * (`{panel:'locations', ref:'kn-loc-stack'}`) and as `data-testid` suffixes (`knowledge-entry-kn-item-bell`).
+ */
+export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
+    const entry = (
+        id: string,
+        kind: WorkspaceKnowledgeCategory,
+        title: string,
+        detail: string,
+        author: string,
+        created: number,
+        updated: number,
+        requestId?: string
+    ): WorkspaceKnowledgeEntry => ({
+        id,
+        rev: 1,
+        created_at: ago(created),
+        updated_at: ago(updated),
+        kind,
+        title,
+        detail,
+        author,
+        ...(requestId === undefined ? {} : { request_id: requestId })
+    });
+
+    return {
+        characters: [
+            entry(
+                'kn-char-hale',
+                'characters',
+                'Hale',
+                'Wants the sealed stack opened; needs to admit she wrote the index herself. Arc: archivist → trespasser → author of the record. Voice: clipped, technical, cites everything, goes quiet when frightened. State now: holds the refusal citation and no longer trusts the badge system.',
+                'writer',
+                420,
+                90
+            ),
+            entry(
+                'kn-char-curator',
+                'characters',
+                'The Curator',
+                'Wants the cathedral sealed and the water out; needs to be read by someone who remembers the flood. Voice: warm, procedural, never angry. State now: answers before Hale touches the index.',
+                'writer',
+                400,
+                30
+            ),
+            // The one row that models a living reference: the subject is a real-world kind of person, written
+            // as fiction, and the entry says so — the desk shows it exactly like the invented two.
+            entry(
+                'kn-char-vance',
+                'characters',
+                'Professor Vance',
+                'Based on a living surveyor, written as fiction: the tide-survey method is theirs, the motives are the book’s. Cites the 1911 gauge table; will not discuss the flood year.',
+                'researcher',
+                210,
+                120,
+                'kreq-vance'
+            )
+        ],
+        locations: [
+            entry(
+                'kn-loc-stack',
+                'locations',
+                'The sealed stack',
+                'The lower cathedral, bricked up after the flood. Dry air, no windows, one hatch that only opens from outside. What it forbids: any fire, and any second entry after dusk.',
+                'editor',
+                380,
+                75
+            ),
+            entry(
+                'kn-loc-road',
+                'locations',
+                'The salt road',
+                'A causeway that runs only at low tide and collects a crossing toll in kind. What it forbids: a cart, and a second crossing on the same day.',
+                'researcher',
+                190,
+                100,
+                'kreq-road'
+            )
+        ],
+        items: [
+            entry(
+                'kn-item-citation',
+                'items',
+                'The refusal citation',
+                'A badge record Hale signed against herself. Proves the index was sealed on purpose; can be read once in public before the seal breaks. Held by Hale.',
+                'writer',
+                360,
+                60
+            ),
+            entry(
+                'kn-item-bell',
+                'items',
+                'The harbour tide bell',
+                'Rung from the harbour mouth to warn the salt road. Rings on the wrong tide once per chapter, which is a fault, not a metaphor. Held by the harbourmaster.',
+                'researcher',
+                150,
+                45,
+                'kreq-bell'
+            )
+        ]
+    };
+}
+
+/**
+ * The research REQUESTS the Knowledge panes list, one per status, across all three kinds.
+ *
+ * Each row exists so a test can pin the status word the list prints rather than "a row appeared": the wire's
+ * states are `pending`/`researching`/`fulfilled`/`refused` — under the field name `status`, the frozen
+ * canonical shape (T4) — and the fulfilled one carries the `entry_id` of the row above (`kn-char-vance`) so
+ * the request→entry link is a fixture fact, not a form's local memory. The `dispatch` binding the server
+ * answers a send with is exercised by the request-leg tests (`StorylineApp.knowledge.test.tsx`).
+ *
+ * D5 (2026-11-29) — `story_id`/`work_item_ref` are EMITTED, never conditionally spread. The mirror says
+ * `string | null` (`types.ts:WorkspaceKnowledgeRequest`) because the route writes the binding with a literal
+ * `null` when nothing is bound, so the factory's defaults are the nulls rather than absent keys: a fixture
+ * that omitted them would be pinning the shape the desk just stopped claiming. Two rows name `s1` (one with
+ * the queue row the sweep armed), and the rest answer unbound.
+ */
+export function fixtureKnowledgeRequests(): WorkspaceKnowledgeRequest[] {
+    const request = (
+        id: string,
+        kind: WorkspaceKnowledgeCategory,
+        subject: string,
+        status: WorkspaceKnowledgeRequestState,
+        created: number,
+        fields: {
+            brief?: string;
+            note?: string;
+            entryId?: string;
+            storyId?: string;
+            workItemRef?: string;
+            requestedAt?: number;
+            resolvedAt?: number;
+        } = {}
+    ): WorkspaceKnowledgeRequest => ({
+        id,
+        rev: 1,
+        created_at: ago(created),
+        updated_at: ago(created - 10),
+        kind,
+        subject,
+        status,
+        ...(fields.brief === undefined ? {} : { brief: fields.brief }),
+        ...(fields.note === undefined ? {} : { note: fields.note }),
+        ...(fields.entryId === undefined ? {} : { entry_id: fields.entryId }),
+        // Required-with-null, per the mirror: `undefined` here means "this row is unbound", which is exactly
+        // what the server spells `null`, so the two inputs collapse to the one value the wire carries.
+        story_id: fields.storyId ?? null,
+        work_item_ref: fields.workItemRef ?? null,
+        ...(fields.requestedAt === undefined ? {} : { requested_at: ago(fields.requestedAt) }),
+        ...(fields.resolvedAt === undefined ? {} : { resolved_at: ago(fields.resolvedAt) })
+    });
+
     return [
-        {
-            id: 'cast_member_1',
-            rev: 3,
-            created_at: ago(420),
-            updated_at: ago(90),
-            story_id: 's1',
-            name: 'Hale',
-            want: 'Get inside the sealed stack and read what her successor left.',
-            need: 'Admit that she wrote the index herself.',
-            arc: 'From archivist to trespasser to author of the record.',
-            voice: 'Clipped, technical, cites everything; goes quiet when frightened.',
-            state_now: 'Holds the refusal citation; no longer trusts the badge system.',
-            traits: 'Patient · exact · allergic to euphemism',
-            gender: 'woman'
-        },
-        {
-            id: 'cast_member_2',
-            rev: 2,
-            created_at: ago(400),
-            updated_at: ago(30),
-            story_id: 's1',
-            name: 'The Curator',
-            want: 'Keep the cathedral sealed and the water out.',
-            need: 'Be read by someone who remembers the flood.',
-            arc: 'From gatekeeper to the first voice inside the index.',
-            voice: 'Warm, procedural, never angry.',
-            state_now: 'Answers before Hale touches the index.',
-            traits: 'Unhurried · institutional',
-            gender: 'unknown'
-        }
+        request('kreq-bell', 'items', 'the harbour tide bell', 'fulfilled', 160, {
+            brief: 'what it signals, and when it lies',
+            entryId: 'kn-item-bell',
+            storyId: 's1',
+            requestedAt: 165,
+            resolvedAt: 120
+        }),
+        request('kreq-road', 'locations', 'the salt road', 'fulfilled', 200, {
+            brief: 'what a crossing costs',
+            entryId: 'kn-loc-road',
+            requestedAt: 205,
+            resolvedAt: 180
+        }),
+        request('kreq-vance', 'characters', 'Professor Vance', 'fulfilled', 220, {
+            brief: 'a living surveyor, written as fiction',
+            entryId: 'kn-char-vance',
+            requestedAt: 225,
+            resolvedAt: 200
+        }),
+        request('kreq-archive', 'locations', 'the drowned gauge station', 'researching', 40, {
+            brief: 'whether the flood year is on the record',
+            note: 'a Researcher thread holds it',
+            storyId: 's1',
+            workItemRef: 'wi_research_s1_archive',
+            requestedAt: 45
+        }),
+        request('kreq-ledger', 'items', 'the sealed ledger of the second flood', 'pending', 20, {
+            note: 'queued behind the standing briefs',
+            requestedAt: 22
+        }),
+        request('kreq-noise', 'characters', 'the harbourmaster’s brother', 'refused', 12, {
+            note: 'no mention of this figure in the current Summary or the books',
+            requestedAt: 15,
+            resolvedAt: 8
+        })
     ];
+}
+
+/**
+ * The FRAME the panes, the rail and the title helper read: the entries, the requests, no error.
+ *
+ * A pane test that wants a different frame state passes its own object (`{entries:null, requests:[]}` is the
+ * unread read, and `{entries, requests, error:'…'}` is the refusal), exactly as `shell-fakes` does for reads.
+ */
+export function fixtureKnowledgeFrame(
+    overrides: Partial<WorkspaceKnowledgeFrame> = {}
+): WorkspaceKnowledgeFrame {
+    return { entries: fixtureKnowledgeEntries(), requests: fixtureKnowledgeRequests(), error: null, ...overrides };
 }
 
 /** §4.6 — the continuity facts the Continuity folder renders (C-5/C-6 are server checks). */
@@ -385,6 +582,10 @@ export function fixtureFindings(): Finding[] {
             confirmed_by: 'r-3',
             approved_by: 'auto',
             seen_count: 3,
+            // T4 (AC1) — the finding's OWN phrase, straight off the wire row: it targets chapter `c4`, so it is
+            // phase ③'s claim. `'chapters'` is the classic-lane spelling, and `story-nav.findingPanel` folds it
+            // onto the rail's ③ row (`narrative`), which is how ONE row reaches both phrase panes.
+            phrase_key: 'chapters',
             related_refs: ['c4']
         },
         {
@@ -403,7 +604,10 @@ export function fixtureFindings(): Finding[] {
             state: 'fixed',
             confirmed_by: 'r-1',
             approved_by: 'author',
-            seen_count: 1
+            seen_count: 1,
+            // T4 (AC1) — same phase ③ ownership as `f1`, and it stays CLOSED (`fixed`): the per-phrase pane has
+            // to be able to show both halves of the folder it replaces.
+            phrase_key: 'chapters'
         }
     ];
 }
@@ -790,6 +994,76 @@ export function fixtureRuns(): Run[] {
             end_reason: 'killed by author stop (D-37)',
             delegated: []
         }
+    ];
+}
+
+/**
+ * T13/F4 (2026-11-28) — THE PHRASE-③ CREW THREADS, live and torn down, in the shape the SERVER writes them.
+ *
+ * WHY THE FIXTURES NEEDED THEM. Every crew row the fixtures carry is unattributed, so the narrative leg of the
+ * phrase mark (`api.ts:ProjectedRun.phrase_key`, rendered by `CrewPanel.tsx:phraseMark` and
+ * `story-nav.ts:crewPhraseMarks`) had been pinned only against rows that tests invented on the spot. A mark that
+ * only ever meets a synthetic row is a mark that can drift: the claim-key family, the held-group witness and the
+ * live/closed split all have real shapes, and pinning them here is what makes the pins below say something about
+ * the wire. The fixture's own two rows (`fixtureRuns()`, one live writer and one torn-down editor) stay exactly
+ * as they are, because the U-7 panel pins count those two threads, and folding a third live thread into them
+ * would turn a precise pin ("1 running") into a moving one.
+ *
+ * THE SHAPE, field by field, with the server as the authority:
+ *   - `work_item_ref` is `wi_draft_groups_<claim ref>_<vector hash>_<attempt>`, and on Phrase ③ the claim ref is
+ *     the NARRATIVE PHRASE ROW id (seam S8; `server/loop/work.ts:2032` / `:2040` mint it, and the hash is the
+ *     batch's group set at revision 0, which is why the two rows below carry two different hashes — they are two
+ *     different batches, not one batch twice);
+ *   - `template_ref` is `writer-narrative`, the slug `server/loop/work.ts:2076` binds for the prose crew. It is
+ *     deliberately NOT one of `fixtureTemplates()`' ids: the fixture Story's `templates` list assigns only
+ *     `t-chapters`, so the panel prints the wire's own slug — the honest shape of a thread whose template this
+ *     book has not assigned, and a reminder that the template label is a LOOKUP that may legitimately miss;
+ *   - `group_refs` are the prose entry rows the thread holds while it works. It is the FIRST witness
+ *     `server/api/projections.ts:runPhraseKeyOf` reads, and the claim ref above is the second: both name Phrase ③,
+ *     which is why these two rows answer `'narrative'` rather than `'unknown'`;
+ *   - `phrase_key` is what `projectRunRow` puts there (`runPhraseKeyOf` → `'narrative'`), NOT a desk guess: the desk
+ *     reads this field and nothing else, and the fixture carries it for the same reason the wire does.
+ *   - the torn-down row carries no `end_reason`, which is a real §4.13 shape (S-3 records one when a teardown
+ *     has a reason to record) and the panel prints the end instant alone.
+ */
+export function fixtureNarrativeRuns(): ProjectedRun[] {
+    return [
+        {
+            id: 'r-nar-2',
+            rev: 1,
+            created_at: ago(9),
+            updated_at: ago(2),
+            story_id: 's1',
+            work_item_ref: 'wi_draft_groups_phrase_narrative_1_c3d5a97e6b281f40_1',
+            template_ref: 'writer-narrative',
+            role: 'writer',
+            state: 'working',
+            started_at: ago(4),
+            ended_at: null,
+            tokens: 2140,
+            kind: 'work',
+            group_refs: ['entry-narrative_chapter_2', 'entry-narrative_chapter_3'],
+            delegated: [],
+            phrase_key: 'narrative'
+        } satisfies ProjectedRun,
+        {
+            id: 'r-nar-1',
+            rev: 2,
+            created_at: ago(41),
+            updated_at: ago(34),
+            story_id: 's1',
+            work_item_ref: 'wi_draft_groups_phrase_narrative_1_2f7c81d9e4a6b035_1',
+            template_ref: 'writer-narrative',
+            role: 'writer',
+            state: 'torn_down',
+            started_at: ago(38),
+            ended_at: '2026-11-11T11:26:00.000Z',
+            tokens: 1880,
+            kind: 'work',
+            group_refs: ['entry-narrative_chapter_1'],
+            delegated: [],
+            phrase_key: 'narrative'
+        } satisfies ProjectedRun
     ];
 }
 
@@ -1288,7 +1562,10 @@ function fixtureViewBase(
         summary: fixtureSummary(),
         plotlines: fixturePlotlines(),
         chapters: fixtureChapters(),
-        cast: fixtureCast(),
+        // T2 (2026-11-28) — no `cast` slice: the `GET /stories/:id` payload stopped carrying it when the
+        // collection was retired. The people, places and things a pane lists now come from
+        // `fixtureKnowledgeEntries()` / `fixtureKnowledgeFrame()`, which belong to the workspace rather than to
+        // this book, so a test passes that frame to the pane or the shell rather than reading it off the view.
         ledger: fixtureLedger(),
         goal: fixtureGoal(),
         ideas: fixtureIdeas(),
@@ -1369,6 +1646,11 @@ export function fixtureActions() {
         unapproveChapter: record('unapproveChapter'),
         // U-10b — the chapter-scale approval (the server approves each finding as its own commit).
         approveChapterFindings: record('approveChapterFindings'),
+        // T4 (AC1) — the per-finding verdict pair, recorded like every other verb so a test on a phrase pane's
+        // Approve/Discard asserts `[['s1', 'f1', 'approved by the Author']]` — the exact store call the button
+        // produced — rather than a "was called" boolean.
+        approveFinding: record('approveFinding'),
+        discardFinding: record('discardFinding'),
         acceptProposal: record('acceptProposal'),
         rejectProposal: record('rejectProposal'),
         undo: record('undo'),
@@ -1421,6 +1703,34 @@ export function fixtureActions() {
             (calls.requestSeedCleanup ??= []).push([storyId, phraseKey, seed]);
 
             return { ok: true, source_hash: seedHashOf(seed), text: seed, changed: false };
+        },
+        // T2 (2026-11-28) — the WORKSPACE knowledge request. Recorded like every other verb, so a test asserts the
+        // exact body the form sent (`[['{kind:"locations",subject:"…",brief:"…"}']]` — the WIRE body, no Story id),
+        // and it RESOLVES, because the pane's confirmation line and its cleared fields are driven by the record
+        // the route answers. The answer is the REQUEST in its `pending` state — never an entry: research lands the
+        // entry on the next `GET /knowledge`, and a stub that invented one here would let a test assert an entry
+        // the desk never read.
+        requestKnowledge: async (input: KnowledgeRequestInput): Promise<WorkspaceKnowledgeRequest> => {
+            (calls.requestKnowledge ??= []).push([input]);
+
+            return {
+                id: 'kreq_new',
+                rev: 1,
+                created_at: NOW,
+                updated_at: NOW,
+                kind: input.kind,
+                subject: input.subject,
+                ...(input.brief === undefined ? {} : { brief: input.brief }),
+                // T4 (AC0) — the field is `status`, and there is no `requested_by`: the frozen contract's row
+                // carries no requester field, and the desk must not invent one.
+                status: 'pending',
+                // D5 (2026-11-29) — the binding pair is PRESENT and null. The real route always answers
+                // `story_id` (the book it bound, or `null` when no Story is open) and omits/`null`s
+                // `work_item_ref` until the sweep arms it; this stub does not model WHICH book the route
+                // would pick, so it says "unbound" rather than inventing an id no test asserts.
+                story_id: null,
+                work_item_ref: null
+            };
         }
     };
 

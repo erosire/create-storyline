@@ -18,7 +18,7 @@
 // beats existed therefore still renders, as the one beat it actually stated, and the desk never claims a list the
 // server never stored.
 import type { Plotline } from '../../types';
-import { plotlineBeatsOf, plotlineDialogueOf } from './story-contract';
+import { plotlineBeatsOf, plotlineGuardrailsOf } from './story-contract';
 
 export interface PlotlineContractProps {
     /** The §4.3 row, or the entry's mirror of one. */
@@ -42,7 +42,11 @@ export function PlotlineContract({
     emptyLine
 }: PlotlineContractProps) {
     const beats = plotlineBeatsOf(plotline);
-    const dialogue = plotlineDialogueOf(plotline);
+    // R-T4d — the ONE list this row renders under the Guardrails label: `plotline.guardrails` when the row carries
+    // it, plus anything the row still holds under the legacy `dialogue` key. A book migrated by copying the old
+    // array into the new one therefore shows each line ONCE, not twice, and a book that was never migrated still
+    // shows what it owes.
+    const guardrails = plotlineGuardrailsOf(plotline);
 
     return (
         <dl className={contractClassName} data-testid={`${testId}-contract`}>
@@ -76,19 +80,22 @@ export function PlotlineContract({
                 </dd>
             </div>
 
-            {/* DIALOGUE IS OPTIONAL, AND ABSENT IS NOT AN EMPTY ROW. The route omits the `Important dialogue:`
-                block when the list has no non-blank item (`phrase/plotpoints.ts:chapterEntryContent`), so the desk
-                omits it too rather than printing a heading over nothing. */}
-            {dialogue.length === 0 ? null : (
+            {/* GUARDRAILS ARE OPTIONAL, AND ABSENT IS NOT AN EMPTY ROW. The route omits the `Guardrails:` block
+                when the list has no non-blank item (`phrase/plotpoints.ts:chapterEntryContent`), and the desk omits
+                the section too rather than printing a heading over nothing. The label was `Important dialogue` until
+                R-T4d widened the field; the section reads BOTH keys, so a legacy row still renders here. */}
+            {guardrails.length === 0 ? null : (
                 <div className={fieldClassName}>
-                    <dt>Important dialogue</dt>
+                    <dt>Guardrails</dt>
                     <dd>
-                        <ul className="sv-contract-dialogue" data-testid={`${testId}-dialogue`}>
-                            {dialogue.map((line, index) => (
+                        {/* `ul` because these do not have a chronological order the way beats do — the contract
+                            checks each of them, not their sequence. */}
+                        <ul className="sv-contract-guardrails" data-testid={`${testId}-guardrails`}>
+                            {guardrails.map((line, index) => (
                                 <li
-                                    className="sv-contract-dialogue-line"
-                                    key={`${testId}-dialogue-${index}`}
-                                    data-testid={`${testId}-dialogue-${index}`}
+                                    className="sv-contract-guardrail"
+                                    key={`${testId}-guardrail-${index}`}
+                                    data-testid={`${testId}-guardrail-${index}`}
                                 >
                                     {line}
                                 </li>

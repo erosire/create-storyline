@@ -21,7 +21,10 @@ import {
     ALL_STORY_PHRASES,
     DEFAULT_STORY_SELECTION,
     STORY_PHRASES,
-    STORY_SUPPLEMENTS,
+    // T2 (2026-11-28) — `STORY_SUPPLEMENTS` is `STORY_KNOWLEDGE` now: the one un-numbered sheet became a
+    // three-row WORKSPACE section (Characters / Locations / Items), and its keys come from the wire's own
+    // category list rather than being hand-listed here.
+    STORY_KNOWLEDGE,
     attentionFor,
     directiveFocus,
     // T-W4 — Phrase ②'s rail model: its ref prefix, its entry rows, and the two predicates the rail's marks
@@ -40,11 +43,25 @@ import {
     summaryGroupEntries,
     summaryGroupFocus,
     summaryGroupRef,
-    summaryReadyForReview
+    summaryReadyForReview,
+    // T2 (2026-11-28) — the workspace knowledge rows' model: the read's landedness (which the rail's
+    // stale-ref rule and the pane's loading line both ask), the creation-order list, the id lookup a
+    // selection ref resolves through, and the panel→subdirectory lookup the rail uses.
+    knowledgeEntries,
+    knowledgeEntryById,
+    knowledgeReadLanded,
+    knowledgeSpecFor
 } from './story-nav';
 import type { PlotlineRailEntry } from './story-nav';
 import { groupSignOffBlockers, lockCheck } from './story-contract';
-import { fixtureGoal, fixtureIdeas, fixturePhrase, fixtureView } from '../testing/story-fixtures';
+import {
+    fixtureGoal,
+    fixtureIdeas,
+    fixtureKnowledgeEntries,
+    fixtureKnowledgeFrame,
+    fixturePhrase,
+    fixtureView
+} from '../testing/story-fixtures';
 import { groupedPhraseView, phraseDetailView, reviewedPhraseView } from '../testing/shell-fakes';
 // T-W4 — the Phrase ② read's type is pinned by name so the fixture builder above cannot drift off the wire
 // shape, and `StoryViewData` is the view every helper below is called with.
@@ -89,22 +106,39 @@ function summaryPhase(
     };
 }
 
-describe('story-nav — two numbered phrases in the rail, the sheet off the numbering (U1, T-W4)', () => {
-    it('offers the Summary and Plotlines phrases, numbered one and two, and keeps every folder', () => {
+describe('story-nav — the numbered phrases in the rail, the sheet off the numbering (U1, T-W4, T6)', () => {
+    it('offers the Summary, Plotlines and Narrative phrases, numbered one to three, and keeps every folder', () => {
+        // T6 (2026-11-28) — the rail gains PHRASE ③. This is not a renumbering: `chapters` never had a rail row, and
+        // Narrative takes the number the loop actually has (the prose IS phase 3), so exactly one ③ row prints.
         expect(STORY_PHRASES).toEqual([
             { key: 'summary', number: 1, title: 'Summary' },
-            { key: 'plotlines', number: 2, title: 'Plotlines' }
+            { key: 'plotlines', number: 2, title: 'Plotlines' },
+            { key: 'narrative', number: 3, title: 'Narrative' }
         ]);
-        // T-W4 — the numbering follows the pipeline: Summary ① → Plotlines ② → Chapters ③. Characters is NOT
+        // T-W4 — the numbering follows the pipeline: Summary ① → Plotlines ② → phase 3 ③. Characters is NOT
         // removed from the product, only from the numbering (it is a supplementary sheet the loop never signs
         // off), and Chapters keeps its pane and its key while having no rail row of its own.
+        //
+        // T6 — `narrative` AND `chapters` BOTH CARRY 3, and the two words are not interchangeable: `narrative` is the
+        // CATALOG KIND whose chapter entries are phase 3's group loop, `chapters` is the loop's PHASE and the desk's
+        // classic-lane panel (`enters_phase:'chapters'` is how the catalog pairs them). The second entry exists for
+        // the surfaces that name a PHASE — a pane title, the crew's attribution — and `STORY_PHRASES` above is the
+        // one list the rail prints, which is why no frame shows the number twice.
         expect(ALL_STORY_PHRASES.map((phrase) => [phrase.number, phrase.key])).toEqual([
             [1, 'summary'],
             [2, 'plotlines'],
+            [3, 'narrative'],
             [3, 'chapters']
         ]);
-        // The sheet the rail still offers, one row deep, with NO number to print.
-        expect(STORY_SUPPLEMENTS).toEqual([{ key: 'characters', title: 'Characters' }]);
+        // T2 (2026-11-28) — the one un-numbered sheet is now the KNOWLEDGE section's three rows. The order is
+        // the wire's canonical kind order (`WORKSPACE_KNOWLEDGE_CATEGORIES`, the mirror of the server's list),
+        // NOT an alphabetical or hand-picked one: the rail, the pane's kind selector and this pin all read the
+        // same frozen array, so a kind the server adds appears in all three at once.
+        expect(STORY_KNOWLEDGE).toEqual([
+            { key: 'characters', title: 'Characters' },
+            { key: 'locations', title: 'Locations' },
+            { key: 'items', title: 'Items' }
+        ]);
     });
 
     it('defaults the desk\'s selection to the Summary phrase\'s own header, not to a group', () => {
@@ -690,6 +724,74 @@ describe('story-nav — a directive about a group addresses the group (U5)', () 
     });
 });
 
+// T2 (2026-11-28) — R1's write half: a directive pressed from a KNOWLEDGE pane. This is the one route in the
+// section that IS story-scoped (`POST /stories/:id/directives`), which is exactly why the sentence has to say
+// WORKSPACE: the rows the Author is pointing at belong to no book, and a label reading "the story's cast"
+// would be the claim the collection retirement just made false.
+describe('story-nav — a directive about a knowledge entry addresses the workspace row (T2, R1)', () => {
+    /** The bar's frame: a Story PLUS the workspace frame — the two arrive from different routes. */
+    function barFrame(knowledge?: ReturnType<typeof fixtureKnowledgeFrame>) {
+        return { ...midReview(), knowledge };
+    }
+
+    it('names the subdirectory and the entry, and refs the workspace row id alone', () => {
+        expect(
+            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'characters', ref: 'kn-char-hale' })
+        ).toEqual({
+            label: 'Characters → Hale → Editor',
+            target: 'Hale, in the workspace’s characters knowledge',
+            placeholder: 'e.g. give Hale a want that fights her need',
+            refs: ['kn-char-hale']
+        });
+        // Locations and Items answer with their OWN words — the three kinds are one branch, and a kind that
+        // fell through to the Characters sentence is the drift R9 exists to catch.
+        expect(
+            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'locations', ref: 'kn-loc-road' })
+        ).toEqual({
+            label: 'Locations → The salt road → Editor',
+            target: 'The salt road, in the workspace’s locations knowledge',
+            placeholder: 'e.g. make the sealed stack unmappable from outside',
+            refs: ['kn-loc-road']
+        });
+        expect(
+            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items', ref: 'kn-item-bell' })
+        ).toEqual({
+            label: 'Items → The harbour tide bell → Editor',
+            target: 'The harbour tide bell, in the workspace’s items knowledge',
+            placeholder: 'e.g. let the refusal citation be forged once',
+            refs: ['kn-item-bell']
+        });
+    });
+
+    it('addresses the workspace category from the subdirectory header, with no refs', () => {
+        expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'locations' })).toEqual({
+            label: 'Locations → Editor',
+            target: 'the workspace’s locations knowledge',
+            placeholder: 'e.g. make the sealed stack unmappable from outside',
+            refs: []
+        });
+    });
+
+    // An unread frame keeps the CATEGORY name rather than inventing a row: the ref is empty, so the directive
+    // asks about the subdirectory as a whole instead of aiming at an entry the desk has not fetched.
+    it('keeps the category sentence while the read is out, and drops a ref the landed frame cannot name', () => {
+        for (const frame of [undefined, fixtureKnowledgeFrame({ entries: null })]) {
+            const focus = directiveFocus(barFrame(frame), { panel: 'items', ref: 'kn-item-bell' });
+
+            expect(focus.label).toBe('Items → Editor');
+            expect(focus.refs).toEqual([]);
+        }
+
+        expect(
+            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items', ref: 'kn-item-retired' }).refs
+        ).toEqual([]);
+        // A row of ANOTHER kind is not this pane's row, and the bar does not silently borrow it.
+        expect(
+            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'characters', ref: 'kn-item-bell' }).refs
+        ).toEqual([]);
+    });
+});
+
 // ---------------------------------------------------------------------------
 // T-W4 — Phrase ②'s rail model, pinned next to the Summary's because it is the SAME model with a different
 // prefix and a different row source. A chapter entry's address is `plotlines-group:<uuid>`; the two prefixes
@@ -911,9 +1013,103 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         expect(selectionTitle(view, { panel: 'plotlines', ref: plotlineGroupRef('gone') })).toBe(
             'Phrase 2 — Plotlines'
         );
-        // The supplementary sheet keeps its title with NO number — the exact claim T-W4 retires.
+        // T2 — the knowledge rows keep their titles with NO phrase number — the exact claim T-W4 retires — and
+        // an entry ref resolves to `title · entry` through the WORKSPACE frame, not through the Story payload.
         expect(selectionTitle(view, { panel: 'characters' })).toBe('Characters');
-        expect(STORY_SUPPLEMENTS.map((sheet) => [sheet.key, sheet.title])).toEqual([['characters', 'Characters']]);
+        expect(STORY_KNOWLEDGE.map((row) => [row.key, row.title])).toEqual([
+            ['characters', 'Characters'],
+            ['locations', 'Locations'],
+            ['items', 'Items']
+        ]);
+        // A knowledge panel is not a phrase, so it has no Seed row and no number in its title — in every kind.
+        expect(
+            STORY_KNOWLEDGE.map((row) => selectionTitle(view, { panel: row.key }, fixtureKnowledgeFrame()))
+        ).toEqual(['Characters', 'Locations', 'Items']);
+        // The frame addresses the entry: the rail's lit row and the pane's open card read off the same lookup.
+        expect(selectionTitle(view, { panel: 'characters', ref: 'kn-char-hale' }, fixtureKnowledgeFrame())).toBe(
+            'Characters · Hale'
+        );
+        // A ref the frame cannot name falls back to the subdirectory's own title, and an UNREAD frame does the
+        // same rather than inventing a row it has not fetched.
+        expect(selectionTitle(view, { panel: 'items', ref: 'kn-item-gone' }, fixtureKnowledgeFrame())).toBe('Items');
+        expect(selectionTitle(view, { panel: 'items', ref: 'kn-item-bell' }, fixtureKnowledgeFrame({ entries: null }))).toBe(
+            'Items'
+        );
+    });
+
+    // T2 (2026-11-28) — the WORKSPACE knowledge model in one place: the three rules the rail and the panes
+    // share, where a wrong answer is invisible in a screenshot of any one pane.
+    it('models the workspace knowledge rows: creation order, one lookup, and unread ≠ empty (T2)', () => {
+        const frame = fixtureKnowledgeFrame();
+
+        // Creation order, oldest first — the same rule every other row list in the desk follows. Renaming a
+        // subject must not make a row jump, so title is never the sort key.
+        expect(knowledgeEntries(frame, 'characters').map((entry) => entry.id)).toEqual([
+            'kn-char-hale',
+            'kn-char-curator',
+            'kn-char-vance'
+        ]);
+        expect(knowledgeEntries(frame, 'locations').map((entry) => entry.id)).toEqual(['kn-loc-stack', 'kn-loc-road']);
+        expect(knowledgeEntries(frame, 'items').map((entry) => entry.id)).toEqual(['kn-item-citation', 'kn-item-bell']);
+        // Each kind reads ONLY its own bucket — a Characters pane printing a location row is the exact drift
+        // the three-pane design is supposed to make impossible.
+        expect(knowledgeEntries(frame, 'items').every((entry) => entry.kind === 'items')).toBe(true);
+
+        // The one lookup a selection ref resolves through, and the miss every caller treats as "show the
+        // subdirectory" rather than "show nothing".
+        expect(knowledgeEntryById(frame, 'locations', 'kn-loc-road')?.title).toBe('The salt road');
+        expect(knowledgeEntryById(frame, 'characters', 'kn-loc-stack')).toBeUndefined();
+        expect(knowledgeEntryById(frame, 'characters', undefined)).toBeUndefined();
+
+        // UNREAD IS NOT EMPTY: the rail draws no child rows and the pane draws its loading line, and neither is
+        // entitled to say "no characters yet". `entries: null` is the wire's word for both, and the answer is
+        // `false` for a missing frame too.
+        expect(knowledgeReadLanded(frame)).toBe(true);
+        expect(knowledgeReadLanded(fixtureKnowledgeFrame({ entries: null }))).toBe(false);
+        expect(knowledgeReadLanded(undefined)).toBe(false);
+        // An unread frame lists nothing rather than guessing, and an error frame has LANDED=false.
+        expect(knowledgeEntries(fixtureKnowledgeFrame({ entries: null }), 'characters')).toEqual([]);
+        expect(knowledgeEntries(undefined, 'items')).toEqual([]);
+
+        // The panel→subdirectory lookup answers for all three panels and for NOTHING else: a phrase or a
+        // folder is not a knowledge pane, and the rail's headings depend on that distinction.
+        expect(knowledgeSpecFor('locations')).toEqual({ key: 'locations', title: 'Locations' });
+        expect([
+            knowledgeSpecFor('summary'),
+            knowledgeSpecFor('narrative'),
+            knowledgeSpecFor('settings'),
+            knowledgeSpecFor('goal')
+        ].map((spec) => spec === undefined)).toEqual([true, true, true, true]);
+
+        // U6's stale-ref rule, applied to a WORKSPACE row: while the read is out, the desk cannot tell a
+        // retracted entry from one it has not fetched, so the selection STANDS; once the frame has landed and
+        // the id is not among THAT KIND's rows, it falls back to the subdirectory.
+        expect(selectionExists(fixtureView(), { panel: 'characters', ref: 'kn-char-gone' }, undefined)).toBe(true);
+        expect(
+            selectionExists(fixtureView(), { panel: 'characters', ref: 'kn-char-gone' }, fixtureKnowledgeFrame({ entries: null }))
+        ).toBe(true);
+        expect(
+            selectionExists(fixtureView(), { panel: 'characters', ref: 'kn-char-hale' }, fixtureKnowledgeFrame())
+        ).toBe(true);
+        expect(
+            selectionExists(fixtureView(), { panel: 'characters', ref: 'kn-char-gone' }, fixtureKnowledgeFrame())
+        ).toBe(false);
+        // A ref that names a row of ANOTHER kind is gone from this pane — the kinds do not share a namespace.
+        expect(
+            selectionExists(fixtureView(), { panel: 'characters', ref: 'kn-item-bell' }, fixtureKnowledgeFrame())
+        ).toBe(false);
+    });
+
+    // R1's wire half: the `cast` COLLECTION is retired, so no fixture, helper or pane may read a story-scoped
+    // cast any more. The type-level check is the only place this can be pinned — the payload simply has no key.
+    it('retires the story-scoped cast collection, so no helper may read it (T2)', () => {
+        const view = fixtureView();
+
+        expect(Object.keys(view)).not.toContain('cast');
+        // The frame the panes read is NOT part of the Story payload: that is what keeps the knowledge rows out
+        // of per-story filtering and out of the delete path.
+        expect(Object.keys(view)).not.toContain('knowledge');
+        expect(fixtureKnowledgeEntries().characters.length).toBe(3);
     });
 
     it('keeps an entry selected while its read is in flight, and drops it once the rows say it is gone', () => {

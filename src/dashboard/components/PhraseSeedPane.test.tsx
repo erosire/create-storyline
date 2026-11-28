@@ -29,8 +29,16 @@ import type { StoryViewData } from './story-contract';
 
 /** The phrase this pane is built for: the one the platform starts from a copied Seed. */
 const PHRASE_TWO: StoryPhraseSpec = ALL_STORY_PHRASES[1]!;
-/** A phrase the desk has no start verb for, so its Seed row has nothing to read (Phrase ③). */
-const PHRASE_THREE: StoryPhraseSpec = ALL_STORY_PHRASES[2]!;
+/**
+ * A phrase the desk has no start verb for, so its Seed row has nothing to read.
+ *
+ * T6 (2026-11-28) — NAMED BY KEY, NOT BY POSITION. This row used to be `ALL_STORY_PHRASES[2]`, which was the third
+ * phrase before Phrase ③ existed; the rail's third row is now `narrative`, and that phrase DOES have a copied Seed
+ * (its Start copies the Summary-plus-contracts package its Plotlines sign-off composed, and the desk reads that phrase's read). The phrase with no
+ * Start route of its own is the classic lane's `chapters` row, and that is the absence this suite pins — so the
+ * lookup says the reason rather than betting on an index.
+ */
+const PHRASE_NO_SEED: StoryPhraseSpec = ALL_STORY_PHRASES.find((row) => row.key === 'chapters')!;
 
 /**
  * The grouped book with the two projected facts the pane reads, set by the caller. `phraseDetail` is the Phrase ②
@@ -193,13 +201,15 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
     });
 
     it('gives a phrase with no copied Seed on the wire its absence, not Phrase ①’s idea', () => {
-        const { container } = mount(seedView({ compiled: true, started: true }), PHRASE_THREE);
+        const { container } = mount(seedView({ compiled: true, started: true }), PHRASE_NO_SEED);
 
-        // Phrase ③ has no start verb, so it has no copied Seed: the honest answer is the absence, and printing the
-        // Author's idea in its place is the defect this requirement retires.
+        // A phrase with no Start route has no copied Seed: the honest answer is the absence, and printing the
+        // Author's idea in its place is the defect this requirement retires. T6 — this is the classic lane's
+        // `chapters` row; the rail's ③ row (`narrative`) has a Seed now, and its pins are in
+        // `StoryView.narrative.test.tsx`.
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('no Seed copied yet');
         expect(screen.getByTestId('phrase-seed-unavailable').textContent).toBe(
-            'This phrase has no Seed on the wire: the desk reads a phrase’s Seed from its own phrase read, and the only phrase the platform starts with a copied Seed is Phrase 2 (U-20).'
+            'This phrase has no Seed on the wire: the desk reads a phrase’s Seed from its own phrase read, and the only phrases the platform starts with a copied Seed are Phrase 2 and Phrase 3 (U-20, L-25a).'
         );
         expect(container.textContent).not.toContain(SEED_IDEA);
         expect(screen.queryByTestId('phrase-seed-compiled')).toBeNull();

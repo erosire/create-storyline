@@ -26,7 +26,7 @@
 import { useState } from 'react';
 import type { PhraseFindingRow, PhraseGroupRow } from '../api';
 import type { StorySelection } from './story-nav';
-import { plotlineGroupRef, summaryGroupRef } from './story-nav';
+import { plotlineGroupRef, narrativeGroupRef, summaryGroupRef } from './story-nav';
 // T2 — the entry's prose region is rendered Markdown (`MarkdownText.tsx`); the diff beside it is not (see the
 // branch at `:965`).
 import { MarkdownText } from './MarkdownText';
@@ -35,7 +35,7 @@ import {
     canAuthorLockGroup,
     canAuthorUnlockGroup,
     // R5 — the chapter contract's two directions: `chapterEntryDraft` decodes the entry's stored text back into
-    // the ORDERED beat/dialogue rows the Author edits, and `ChapterEntryDraft` is that row model.
+    // the ORDERED beat/guardrail rows the Author edits, and `ChapterEntryDraft` is that row model.
     chapterEntryDraft,
     type ChapterEntryDraft,
     findingGroups,
@@ -66,6 +66,10 @@ import {
     isGroupSummary,
     // T-W4 — the per-phrase dial question, so the entry pane's legacy guard asks about the phrase it renders.
     isPlotlinesGroups,
+    // T6 (2026-11-28) — PHRASE ③'s model question, the third of the three and the one that makes the pane's old
+    // `editor` branch wrong: the Narrative entries are PROSE, so this surface shares Phrase ①'s editor and must not
+    // inherit Phrase ①'s dial.
+    isNarrativeGroups,
     phraseGroupById,
     phraseGroups,
     phraseReadError
@@ -87,7 +91,7 @@ import type { StoryActions, StoryViewData } from './story-contract';
  */
 export interface PhraseSurface {
     /** The rail panel these rows navigate to — the selection this surface owns. */
-    panel: 'summary' | 'plotlines';
+    panel: 'summary' | 'plotlines' | 'narrative';
     /** The `data-testid` namespace for the row list (`summary` keeps the existing pins byte-identical). */
     testIdPrefix: string;
     /** One row's test id. The Summary's is `summary-group-<key>` because that is what its acceptance tests address
@@ -117,6 +121,24 @@ export interface PhraseSurface {
     entry: string;
     /** Many entries. */
     entries: string;
+    /**
+     * T6 (2026-11-28) — Whether the phrase this surface renders IS the ENTRY model, and therefore whether an entry
+     * pane can exist at all.
+     *
+     * THE SHARED ENTRY PANE USED TO ASK THIS BY `editor`: prose meant Phrase ① (`isGroupSummary`) and the contract
+     * editor meant Phrase ② (`isPlotlinesGroups`). That held while there were exactly two surfaces and each had one
+     * write shape. PHRASE ③ BREAKS IT: its entries are PROSE, so it takes the `'content'` editor like Phrase ①, and
+     * asking Phrase ①'s dial would send a book with `summary_mode:'sampling'` to the legacy line even though its
+     * Narrative rows are on screen — a classic Summary and a grouped Narrative are a legal pair, because the dials
+     * are independent per phrase (L-14). So the surface names its OWN model question, and the pane has no phrase
+     * branch left in it.
+     */
+    isEntryModel: (view: StoryViewData) => boolean;
+    /**
+     * T6 — the line the entry pane prints when `isEntryModel` answers no. It moved out of the pane's `editor` branch
+     * for the reason above: three phrases, three sentences, and the pane may not guess which book it is on.
+     */
+    legacyLine: string;
     /**
      * The refusal shown in the SEND control's `title` while the Author's write is still empty.
      *
@@ -164,6 +186,9 @@ export const SUMMARY_SURFACE: PhraseSurface = {
     readErrorId: 'group-read-error',
     entry: 'group',
     entries: 'groups',
+    // T6 — Phrase ①'s model question, verbatim the one the entry pane used to hardcode for the prose editor.
+    isEntryModel: isGroupSummary,
+    legacyLine: "This Story's Summary is still compiled from sampling rounds, so it has no groups to open.",
     emptyWriteLine:
         'Write the new text above first — the route refuses an empty group text (R2), so there is nothing to send yet.',
     pendingLine: 'This Summary is written as five groups. Their content arrives with the phrase read.',
@@ -188,6 +213,9 @@ export const PLOTLINE_SURFACE: PhraseSurface = {
     readErrorId: 'plotlines-read-error',
     entry: 'chapter entry',
     entries: 'chapter entries',
+    // T6 — Phrase ②'s model question, verbatim the one the entry pane used to hardcode for the contract editor.
+    isEntryModel: isPlotlinesGroups,
+    legacyLine: "This Story's Plotlines are still written by the classic plotline tools, so it has no chapter entries to open.",
     emptyWriteLine:
         'Write at least one beat first — the route composes this chapter entry’s text and its plotlines contract from the beats IN THE ORDER you list them, and an entry with no beat is refused (P4).',
     // R5 — the beat rows open PREFILLED from the contract the entry carries today, so the first press is not a
@@ -201,6 +229,48 @@ export const PLOTLINE_SURFACE: PhraseSurface = {
         'This Story has started Phrase 2 on the chapter-entry pipeline, so its entries exist — the read that lists them failed. Nothing here is a verdict about the contracts; reload the Story to read the entries again.',
     staleLine: 'This chapter entry is no longer part of the phrase.',
     staleAction: 'Open Plotlines'
+};
+
+/**
+ * T6 (2026-11-28) — PHRASE ③'s chapter PROSE. Every sentence names a CHAPTER, because that is what the row is: the
+ * phrase's entries are prose, not contracts, and an Author reading "chapter entry" over a page of text would be
+ * handed Phrase ②'s vocabulary for a different artifact.
+ *
+ * WHY THE WRITE IS `editor:'content'` WHILE THE MODEL QUESTION IS ITS OWN. The Author's one hand write on this
+ * surface is the chapter's TEXT — `POST …/phrases/groups/:id/revise` with `content`, the verb the Summary groups use
+ * — so the pane gets Phrase ①'s prose editor and NOT the plotpoints contract editor (T3's pin: the beats are the
+ * contract Phase ② wrote, and the prose expands them; there is no second contract to edit here). But the surface
+ * still asks its OWN `isEntryModel` question, because `summary_mode` says nothing about whether this book has a
+ * Narrative row — the defect the new field exists to prevent.
+ */
+export const NARRATIVE_SURFACE: PhraseSurface = {
+    panel: 'narrative',
+    testIdPrefix: 'narrative',
+    rowId: (key) => `narrative-entry-${key}`,
+    paneId: (key) => `narrative-pane-${key}`,
+    refOf: narrativeGroupRef,
+    paneLegacyId: 'narrative-pane-legacy',
+    panePendingId: 'narrative-pane-pending',
+    paneErrorId: 'narrative-pane-error',
+    paneStaleId: 'narrative-pane-stale',
+    readErrorId: 'narrative-read-error',
+    entry: 'chapter',
+    entries: 'chapters',
+    // T6 — the surface's model question and its own legacy line (see `PhraseSurface.isEntryModel`).
+    isEntryModel: isNarrativeGroups,
+    legacyLine:
+        'This Story has no Narrative phrase to open: its phase 3 is the classic chapter lane, and those records are the Chapters pane (L-25a).',
+    // R2 again, in prose words: the route refuses an empty `content`, and the pane's textarea starts EMPTY
+    // (R-T2/F6 — the reading copy is already on screen, so pre-filling it would read the chapter twice).
+    emptyWriteLine:
+        'Write the new prose above first — the route refuses an empty chapter text (R2), so there is nothing to send yet.',
+    pendingLine:
+        'This Narrative phrase is written as one chapter entry per chapter of the Plotlines seed. Their prose arrives with the phrase read.',
+    failureLine: 'The Narrative chapter rows could not be read:',
+    failureNotice:
+        'This Story has started Phrase 3 on the chapter-prose pipeline, so its chapters exist — the read that lists them failed. Nothing here is a verdict about the prose; reload the Story to read the chapters again.',
+    staleLine: 'This chapter is no longer part of the Narrative phrase.',
+    staleAction: 'Open Narrative'
 };
 
 /**
@@ -563,10 +633,11 @@ function FindingRow({
 
 /**
  * R5 (W2) — THE CHAPTER CONTRACT, AS THE AUTHOR EDITS IT: an optional heading, ORDERED beat rows, and optional
- * ORDERED dialogue rows.
+ * ORDERED guardrail rows.
  *
  * WHY ROWS AND NOT PROSE BOXES. The contract IS two lists (`PhrasePlotpointsInput`: `heading` + `beats` +
- * `dialogue`), and array order is the content — the beats are chronological, so C-7 checks the prose against every
+ * `guardrails`, plus the legacy `dialogue` arm an entry's text may still carry), and array order is the content —
+ * the beats are chronological, so C-7 checks the prose against every
  * one of them IN ORDER and C-3/C-8 against the LAST. The pane used to offer six single-line prose fields named
  * `Must happen`/`Must change`/`POV`/`Setups`/`Payoffs`; four of those fields are deprecated on the row
  * (`shared/types.ts:Plotline`) and the two that survive were a list in disguise — one box holding several events
@@ -586,11 +657,27 @@ function FindingRow({
  * with ONE exception: an entry with nothing on the record yet — a row the loop has not written — opens with a single
  * blank beat, because a list with no rows at all gives the Author nothing to type into and an "Add a beat" button
  * they should not have to press to say the first thing.
+ *
+ * T4 — THE LEGACY DIALOGUE ROWS OPEN AS GUARDRAILS. `chapterEntryDraft` already folds an `Important dialogue:`
+ * block into the guardrails list (both labels select one section), and the fold is repeated here for a draft a
+ * caller built by hand: the guardrails rows are the ONE place the Author sees what the chapter owes exactly, so an
+ * unmigrated entry's lines have to be in them — editable, and re-sent as guardrails. Reading the legacy arm at all
+ * is the point: an entry whose block nobody renamed would otherwise open with an empty guardrails section, and the
+ * Author's next send would silently drop lines the chapter still owes.
  */
 const openEntryDraft = (content: string | undefined): ChapterEntryDraft => {
     const draft = chapterEntryDraft(content);
+    const legacy = cleanRows(draft.dialogue ?? []);
+    const guardrails = [...draft.guardrails, ...legacy.filter((line) => !draft.guardrails.includes(line))];
 
-    return { ...draft, beats: draft.beats.length > 0 ? draft.beats : [''] };
+    return {
+        heading: draft.heading,
+        beats: draft.beats.length > 0 ? draft.beats : [''],
+        guardrails,
+        // The legacy arm travels so a reader can tell WHICH items arrived under the old label; the rows and the
+        // send treat the one list as one list.
+        ...(legacy.length === 0 ? {} : { dialogue: legacy })
+    };
 };
 
 /** Trims a contract list and drops the blanks, KEEPING THE ORDER — the desk's half of `contractListOf`. */
@@ -609,21 +696,21 @@ const moveRow = (rows: string[], from: number, to: number): string[] => {
     return next;
 };
 
-/** One ordered section of the contract editor — the beats, or the dialogue. See {@link ContractRows}. */
+/** One ordered section of the contract editor — the beats, or the guardrails. See {@link ContractRows}. */
 interface ContractRowsProps {
     /** The section's label, with its `*` when the route requires at least one row. */
     label: string;
-    /** What ONE row is called, in its own accessible name and in the tooltips: `beat`, or `line`. */
+    /** What ONE row is called, in its own accessible name and in the tooltips: `beat`, or `guardrail`. */
     noun: string;
-    /** The `data-testid` namespace: `group-beat` / `group-dialogue`. A test must be able to address the beats
-     * without guessing that the dialogue rows exist, and vice versa. */
+    /** The `data-testid` namespace: `group-beat` / `group-guardrail`. A test must be able to address the beats
+     * without guessing that the guardrail rows exist, and vice versa. */
     testId: string;
     /** The rows as the Author has them, IN ORDER. The array index IS the beat's position in the chapter. */
     rows: string[];
     onChange: (rows: string[]) => void;
     /** A Writer pass or a lock holds the entry, so every control in the section is shut (U-16 states why). */
     disabled: boolean;
-    /** The floor on removals: a contract keeps its last beat, a dialogue section may go empty. */
+    /** The floor on removals: a contract keeps its last beat, the guardrail section may go empty. */
     minRows: number;
     /** The section's own explanation, carried by the inputs and the add control (U-16). */
     hint: string;
@@ -634,7 +721,7 @@ interface ContractRowsProps {
 /**
  * R5 (W2) — ONE ORDERED LIST OF THE CONTRACT, as rows the Author can edit, reorder, add to, and remove.
  *
- * WHY A SECTION COMPONENT AND NOT INLINE MARKUP: the beats and the dialogue are the SAME shape — a list of strings
+ * WHY A SECTION COMPONENT AND NOT INLINE MARKUP: the beats and the guardrails are the SAME shape — a list of strings
  * where position is meaning — and two hand-written copies of "up, down, remove, add" drift the moment one gets a
  * fix. One component means one set of `data-testid`s per section (`-input-N`, `-up-N`, `-down-N`, `-remove-N`,
  * `-add`), which is also what lets a test pin the ORDER rather than the set.
@@ -644,7 +731,7 @@ interface ContractRowsProps {
  *
  * WHY THE LAST BEAT CANNOT BE REMOVED (`minRows`): an entry with no non-blank beat is the write the route refuses
  * (`contractListOf` drops the blanks, so a list of blanks is no contract), and a control that let the Author delete
- * into that state would be a refusal they had to discover by clicking. The dialogue section's floor is 0 — a chapter
+ * into that state would be a refusal they had to discover by clicking. The guardrail section's floor is 0 — a chapter
  * that owes no lines is a normal chapter — and closing it leaves the key OFF the body, never an empty list.
  */
 function ContractRows({ label, noun, testId, rows, onChange, disabled, minRows, hint, addLabel }: ContractRowsProps) {
@@ -789,23 +876,19 @@ export function PhraseEntryDetail({
     const [lockArmed, setLockArmed] = useState(false);
 
     // A book whose phrase is not the entry model cannot select an entry, so this is the defensive answer, not a
-    // branch the shell produces. THE QUESTION IS PER-PHRASE, and the two dials are independent: a Summary grouped
-    // on `summary_mode:'groups'` says nothing about Phrase ②, whose own Setting (`plotlines_mode`) decides whether
-    // chapter entries exist. So the entry pane asks about the phrase it is rendering — the Summary's own mode for
-    // the prose editor, and `isPlotlinesGroups` (the phrase read's `mode`, falling back to the Story row) for the
-    // contract editor — otherwise a grouped Summary would render a chapter-entry pane over a classic Plotlines book
-    // and print "no chapter entries" as if the phrase were mid-read.
-    if (editor === 'content' ? !isGroupSummary(view) : !isPlotlinesGroups(view)) {
+    // branch the shell produces. T6 — THE QUESTION NOW BELONGS TO THE SURFACE. It used to be inferred from `editor`
+    // (prose ⇒ Phrase ①'s `summary_mode`, plotpoints ⇒ Phrase ②'s `plotlines_mode`), which was sound while each
+    // phrase had exactly one write shape. PHRASE ③ broke the inference: its entries are PROSE and share Phrase ①'s
+    // editor, so an `editor`-based guard would ask a Sampling-Summary book whether it had Narrative chapters and
+    // print the legacy line over a frame full of prose (the two dials are independent per phrase, L-14). Each surface
+    // answers for its own phrase, and the pane keeps no phrase branch at all.
+    if (!surface.isEntryModel(view)) {
         return (
             <PhraseReadState
                 state="legacy"
                 surface={surface}
                 testId={surface.paneLegacyId}
-                overrideLine={
-                    editor === 'content'
-                        ? "This Story's Summary is still compiled from sampling rounds, so it has no groups to open."
-                        : "This Story's Plotlines are still written by the classic plotline tools, so it has no chapter entries to open."
-                }
+                overrideLine={surface.legacyLine}
             />
         );
     }
@@ -896,7 +979,11 @@ export function PhraseEntryDetail({
     // the way out — the route drops the same blanks, so the desk and the entry's text cannot disagree about which
     // beats the contract holds).
     const beats = contract === null ? [] : cleanRows(contract.beats);
-    const dialogue = contract === null ? [] : cleanRows(contract.dialogue);
+    // The one Guardrails field's rows: the draft's `guardrails`, which already FOLDED in anything the entry's text
+    // states under the old `Important dialogue:` label (R-T4d). A chapter written the old way therefore opens with
+    // its lines in this field and lands on the new label the first time the record is sent. Cleaned exactly like the
+    // beats: the editor keeps a blank row to type into, and a blank that goes upstream would print an empty bullet.
+    const guardrails = contract === null ? [] : cleanRows(contract.guardrails);
     const heading = contract === null ? '' : contract.heading.trim();
     const verb = editor === 'content' ? actions.revisePhraseGroup : actions.revisePhraseEntry;
     // U-16: a disabled control states its reason, and the reason is the wire's own state (or the shell's missing
@@ -943,11 +1030,12 @@ export function PhraseEntryDetail({
      * Sends the write, dropping the draft first: what appears next is the server's answer.
      *
      * The two bodies are built apart on purpose. A plotpoints body carries the optional keys ONLY when they say
-     * something (`plotpointsFromBody`'s rule mirrored here — the client does not send a blank it knows the route
-     * will drop), and an empty dialogue section must not overwrite a contract the loop wrote with a blank line. The
-     * BEATS are sent as they stand, in order: re-ordering them in the rows IS the redraft, so nothing sorts them
-     * here, and the one blank row the editor keeps for typing into is dropped by `cleanRows` rather than sent as an
-     * empty beat.
+     * something (`plotpointsFromBody` folds an absent key, an empty list and an all-blank list into ONE answer, so
+     * the client does not send a blank the route would drop), and no blank ROW goes out either — `cleanRows` drops
+     * it, because a blank item is the malformed list the route 400s on. An empty guardrail SECTION is a different
+     * thing and a real one: it says “this chapter owes nothing exact”, and the SERVER honours that by clearing the
+     * field (T13/F6 — `api.ts:PhrasePlotpointsInput` carries the rule and the reason). The BEATS are sent as they
+     * stand, in order: re-ordering them in the rows IS the redraft, so nothing sorts them here.
      */
     const submit = () => {
         // R5 — the first press on a chapter entry OPENS the rows, prefilled from the contract the entry carries.
@@ -971,7 +1059,16 @@ export function PhraseEntryDetail({
                 plotpoints: {
                     beats,
                     ...(heading === '' ? {} : { heading }),
-                    ...(dialogue.length === 0 ? {} : { dialogue })
+                    // R-T4d — the field's ONE key. `guardrails` already carries anything the entry's text stated
+                    // under the old `Important dialogue:` label (`chapterEntryDraft` folds it in), so sending this
+                    // key alone is lossless, and no `dialogue` key goes out: the old label would print again under
+                    // the new one. An EMPTY section is dropped rather than sent empty, and that is a tidiness rule
+                    // only: `plotpointsFromBody` folds absent / `[]` / all-blank into the same answer, so the
+                    // server cannot tell the two spellings apart (T13/F6). What it then does is ITS call, and the
+                    // row follows the body — `syncPlotlineContract` writes `guardrails` from the folded list on
+                    // every install, so an Author who deleted every guardrail line has the field cleared, which is
+                    // the outcome the editor is built for (`api.ts:PhrasePlotpointsInput` carries the rule).
+                    ...(guardrails.length === 0 ? {} : { guardrails })
                     // The deprecated prose is NOT sent: the route recovers beats from a legacy `must_happen` body
                     // for a client that has not caught up, and this desk writes the current shape (R5).
                 },
@@ -1222,7 +1319,7 @@ export function PhraseEntryDetail({
                        surface's pinned tests hold. */
                     editor === 'plotpoints' && contract !== null ? (
                         <p className="sv-group-quiet" data-testid="group-content-rows">
-                            {`${entry.title}’s contract is in the rows below — its heading, its beats in the order they happen, and the lines of dialogue it owes. Send them and the text here is composed from the new ones (P4).`}
+                            {`${entry.title}’s contract is in the rows below — its heading, its beats in the order they happen, and the guardrails it holds. Send them and the text here is composed from the new ones (P4).`}
                         </p>
                     ) : (
                         <MarkdownText className="sv-summary-text sv-group-content" testId="group-content">
@@ -1433,7 +1530,7 @@ export function PhraseEntryDetail({
                         // THE CLOSED EDITOR says what the press does, so the pane never shows a dead button (U-16)
                         // and never shows the same contract twice (the reading copy above is still the record).
                         <p className="sv-group-quiet" data-testid="group-contract-closed">
-                            {`“Revise this ${surface.entry}” opens ${entry.title}’s contract as rows — its heading, its beats in the order they happen, and the lines of dialogue it owes. The rows start as the contract on the record, and nothing is sent until you press again (R5).`}
+                            {`“Revise this ${surface.entry}” opens ${entry.title}’s contract as rows — its heading, its beats in the order they happen, and the guardrails it holds. The rows start as the contract on the record, and nothing is sent until you press again (R5).`}
                         </p>
                     ) : (
                         <div className="sv-group-plotpoints" data-testid="group-plotpoints-fields">
@@ -1466,17 +1563,18 @@ export function PhraseEntryDetail({
                             />
 
                             <ContractRows
-                                label="Important dialogue"
-                                noun="line"
-                                testId="group-dialogue"
-                                rows={contract.dialogue}
+                                label="Guardrails"
+                                noun="guardrail"
+                                testId="group-guardrail"
+                                rows={contract.guardrails}
                                 disabled={busy || locked}
-                                // The section may go EMPTY: a chapter that owes no lines is a normal chapter, and an
-                                // empty list is sent as NO key rather than as a blank the composed text would print.
+                                // The section may go EMPTY: a chapter that states no guardrail is a normal chapter,
+                                // and an empty list is sent as NO key rather than as a blank the composed text
+                                // would print.
                                 minRows={0}
-                                hint="A line this chapter has to land, with the speaker inline (e.g. Mara: “The gate is open.”). Blank lines are dropped, and an empty section sends nothing."
-                                addLabel="Add a line of dialogue"
-                                onChange={(dialogue) => setContract({ ...contract, dialogue })}
+                                hint="What this chapter has to hold to — a line it has to land with the speaker inline (e.g. Mara: “The gate is open.”), a fact the scene cannot contradict, a tone it must keep. Blank rows are dropped, and an empty section sends nothing. A chapter written under the old `Important dialogue:` label opens with those lines already in this field."
+                                addLabel="Add a guardrail"
+                                onChange={(guardrails) => setContract({ ...contract, guardrails })}
                             />
 
                             {/* THE OTHER WAY OUT. Closing drops the rows: the record is the entry's stored text, and

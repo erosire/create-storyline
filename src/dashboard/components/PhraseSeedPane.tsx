@@ -43,7 +43,7 @@
 // (the grouped dial), refused (the server's sentence in `phraseDetailError`), or never requested (this one) — because
 // a waiting wording over the last state is a promise the desk cannot keep.
 import { useState } from 'react';
-import { PHRASE_PLOTLINES_KEY } from '../api';
+import { PHRASE_NARRATIVE_KEY, PHRASE_PLOTLINES_KEY } from '../api';
 import { MarkdownText } from './MarkdownText';
 import {
     customSeedRefusal,
@@ -54,6 +54,18 @@ import {
     // F1 — the dial question the store gates its Phrase ② fetch on (`state.ts:phraseDetailWanted`), read here from
     // the same wire fields so the pane never waits on a read this pipeline does not request.
     isPlotlinesGroups,
+    // T6 (2026-11-28) — PHRASE ③'s Seed, read the same way: its Start copies the package its Plotlines sign-off
+    // composes (the accepted Summary plus every chapter contract — `server/phrase/narrative.ts:narrativeSeedOf`), the
+    // store caches that phrase's read (`state.ts:narrativeDetailWanted`), and the read carries `seed`/`seed_chars`/
+    // `seed_source` like Phrase ②'s. Every one of these is the SAME question Phrase ② asks, asked of the other
+    // phrase's row, and the pane asks it through the contract module so the rail's ③ mark, the Open card and this
+    // pane cannot answer differently.
+    narrativeDetailReadError,
+    narrativeDetailReadLanded,
+    narrativeOpenRefusal,
+    narrativeOpenState,
+    narrativeOpenStatement,
+    narrativeStarted,
     // R6 — "is the Phrase ① read in the frame?" is not the same question as "does this book have a reviewed
     // Summary?", and the pane must not answer the second before the first is settled.
     phraseReadLanded,
@@ -94,16 +106,33 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
     const [armed, setArmed] = useState(false);
     const [seed, setSeed] = useState('');
 
-    // TODAY ONLY PHRASE ② HAS A COPIED SEED TO SHOW. A phrase's Seed comes from that phrase's read, and `state.ts`
-    // fetches the read for `plotlines` alone (`phraseDetailWanted`, U-20); the desk has no start verb, and so no
-    // copied Seed, for any other phrase. The rail therefore renders this pane for Phrase ②'s row and would render
-    // the honest notice below for a phrase the loop cannot start yet.
-    const copyable = phrase.key === PHRASE_PLOTLINES_KEY;
-    const started = copyable && plotlinesStarted(view);
-    // The phrase's OWN read — `phraseDetail`, never `view.phrase`, which is Phrase ①'s surface.
-    const detail = copyable ? (view.phraseDetail ?? undefined) : undefined;
-    const landed = copyable && phraseDetailReadLanded(view);
-    const readError = copyable ? phraseDetailReadError(view) : undefined;
+    // WHICH PHRASES HAVE A COPIED SEED ON THE WIRE. It used to be Phrase ② alone, and the sentence this guard
+    // protects said so; T6 adds PHRASE ③, whose Start copies the Summary-plus-contracts package its Plotlines
+    // sign-off composes whole (`story-contract.narrativeOpenStatement`), and whose read the store now fetches behind
+    // its own gate. The read,
+    // the started mark, the failure slot and the refusal are therefore chosen PER PHRASE, in one place — a pane that
+    // read Phrase ②'s contracts under a rail row lit on `Narrative` would be the mis-slot the ref prefixes exist to
+    // prevent, arrived in copy form.
+    const isNarrative = phrase.key === PHRASE_NARRATIVE_KEY;
+    const copyable = phrase.key === PHRASE_PLOTLINES_KEY || isNarrative;
+    // THE PASTE ARM BELONGS TO PHRASE ② ALONE. The Narrative route has the compiled arm only (T3's pin #5), so a
+    // form here that posted `{ source: 'custom', text }` at it would be a control the server answers 400 — the
+    // U-16 defect in its clearest form: an enabled verb whose body the route refuses.
+    const hasCustomArm = copyable && !isNarrative;
+    // The phrase's own open state, for the frames where the PHASE's question and the Seed's question come apart
+    // (a classic-lane book has no Narrative phrase at all, and a prose phrase's wait is the Plotlines sign-off,
+    // never `summary_compiled`).
+    const narrativeState = isNarrative ? narrativeOpenState(view) : undefined;
+    const started = copyable && (isNarrative ? narrativeStarted(view) : plotlinesStarted(view));
+    // The phrase's OWN read — `phraseDetail` for Phrase ②, `narrativeDetail` for Phrase ③, never `view.phrase`,
+    // which is Phrase ①'s surface.
+    const detail = copyable ? ((isNarrative ? view.narrativeDetail : view.phraseDetail) ?? undefined) : undefined;
+    const landed = copyable && (isNarrative ? narrativeDetailReadLanded(view) : phraseDetailReadLanded(view));
+    const readError = copyable
+        ? isNarrative
+            ? narrativeDetailReadError(view)
+            : phraseDetailReadError(view)
+        : undefined;
     const compiled = summaryIsCompiled(view);
     // IS A PHRASE READ EVEN COMING FOR THIS BOOK? An absent `phraseDetail` is THREE different states, and only one
     // of them is a wait: the read failed (`readError`, printed below from the server's own sentence), the read is in
@@ -113,10 +142,22 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
     // the store's gate is computed from are checked here in the same order the projection sends them — the payload's
     // echoed `plotlines_mode` (the field `state.ts` reads) and `isPlotlinesGroups`, which also answers from the read's
     // own `mode` once it has landed — so the pane and the store cannot disagree about whether text is on its way.
-    const readWanted = copyable && (view.plotlines_mode === 'groups' || isPlotlinesGroups(view));
+    //
+    // T6 — PHRASE ③'s gate is the phrase ROW (`state.ts:narrativeDetailWanted`: the row flag, or an already-cached
+    // read), and a book that was never handed over to the phrase has no Seed to wait for either — its Start has not
+    // copied anything yet.
+    const readWanted = copyable
+        ? isNarrative
+            ? narrativeStarted(view) || detail !== undefined
+            : view.plotlines_mode === 'groups' || isPlotlinesGroups(view)
+        : false;
 
     const title = `${phraseLabel(phrase)} · Seed`;
-    const refusal = copyable ? plotlinesHandoffRefusal(view, actions.startPhrase !== undefined) : '';
+    const refusal = copyable
+        ? isNarrative
+            ? narrativeOpenRefusal(view, actions.startPhrase !== undefined)
+            : plotlinesHandoffRefusal(view, actions.startPhrase !== undefined)
+        : '';
     const canStart = refusal === '';
     // R7 (AC6) — THE PASTE ARM'S OWN GATE, and not the compiled arm's. `plotlinesHandoffRefusal` answers for the
     // button whose Seed is text this Story does not have yet; the paste arm's Seed is the paragraph in the
@@ -124,13 +165,16 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
     // whether anything is compiled (the 409), so a non-empty paste starts the phrase on a book whose Summary was
     // never written. Pinning this button to `canStart` was the desk blocking a move the server allows: the Author
     // with a brief ready of their own had to run Phrase ① to write it down.
-    const customArmRefusal = copyable ? plotlinesCustomStartRefusal(view, actions.startPhrase !== undefined) : '';
+    // T6 — THE PASTE ARM IS PHRASE ②'S ALONE (`hasCustomArm`): the Narrative route has the compiled arm only
+    // (T3's pin #5), so a second arm here would be a control whose body the server refuses (U-16), and a phrase with
+    // one arm has no partly-shut state to explain.
+    const customArmRefusal = hasCustomArm ? plotlinesCustomStartRefusal(view, actions.startPhrase !== undefined) : '';
     const canOpenCustom = customArmRefusal === '';
     // The other half of a partly-shut card: the compiled arm's refusal above stays true, and this sentence says
     // the pane is NOT blocked — only that one arm is — and where the crew goes after this start (L-33).
-    const armNotice = copyable ? plotlinesCustomStartNotice(view, actions.startPhrase !== undefined) : '';
+    const armNotice = hasCustomArm ? plotlinesCustomStartNotice(view, actions.startPhrase !== undefined) : '';
     const seedRefusal = customSeedRefusal(seed);
-    const canStartCustom = actions.startPhrase !== undefined && seedRefusal === '';
+    const canStartCustom = hasCustomArm && actions.startPhrase !== undefined && seedRefusal === '';
 
     // R6 / AC4 + R3 (W2) — HOW MUCH OF THE COPIED SEED THIS READ ACTUALLY CARRIES.
     //
@@ -201,10 +245,27 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                 ) : (
                     <span
                         className="sv-pane-badge"
-                        data-tone={compiled ? 'ready' : 'pending'}
+                        // T6 — PHRASE ③'s gate is the PLOTLINES sign-off, not `summary_compiled`, even though the frozen
+                        // Summary rides inside the Seed that sign-off composes (the Summary plus every chapter contract):
+                        // a compiled Summary on its own says nothing about whether the press is live. `canStart` is the refusal's own answer, which is the same predicate the Open card's
+                        // badge uses (`NarrativePhrasePane`), so the two surfaces cannot print different state words
+                        // for one phrase.
+                        data-tone={isNarrative ? (canStart ? 'ready' : 'pending') : compiled ? 'ready' : 'pending'}
                         data-testid="phrase-seed-state"
                     >
-                        {compiled ? 'ready to start' : 'waiting on the Summary'}
+                        {isNarrative
+                            ? // THE THREE FRAMES THIS PHRASE HAS, in words the Open card and the rail already use:
+                              // the verb is live, the verb is waiting on the Plotlines sign-off, or the book has no
+                              // Narrative phrase at all (the classic lane, T3's pin #4) — a "waiting" word there
+                              // would promise a state the desk never reaches.
+                              narrativeState === 'classic'
+                              ? 'no Narrative phrase'
+                              : canStart
+                                ? 'ready to open'
+                                : 'waiting on the Plotlines'
+                            : compiled
+                              ? 'ready to start'
+                              : 'waiting on the Summary'}
                     </span>
                 )}
             </header>
@@ -212,8 +273,11 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
             {!copyable ? (
                 // A phrase the desk has no read for prints its absence rather than a borrowed text. Phrase ①'s idea
                 // is NOT this phrase's Seed, and printing it here is the exact defect this requirement retires.
+                // T6 (2026-11-28) — the SET grew: Phrase ③'s Start copies the composed package in the same one-way act,
+                // so this line now names both phrases the platform copies a Seed into, and still says why a third
+                // phrase's row prints nothing (its read is not fetched, because its Start has not happened).
                 <p className="sv-pane-subtitle" data-testid="phrase-seed-unavailable">
-                    {`This phrase has no Seed on the wire: the desk reads a phrase’s Seed from its own phrase read, and the only phrase the platform starts with a copied Seed is Phrase 2 (U-20).`}
+                    {`This phrase has no Seed on the wire: the desk reads a phrase’s Seed from its own phrase read, and the only phrases the platform starts with a copied Seed are Phrase 2 and Phrase 3 (U-20, L-25a).`}
                 </p>
             ) : started ? (
                 <>
@@ -225,7 +289,15 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                     <p className="sv-pane-subtitle" data-testid="phrase-seed-chars">
                         {detail === undefined
                             ? `${phraseLabel(phrase)} has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).`
-                            : `${phraseLabel(phrase)} started on its own Seed: these ${detail.seed_chars} characters, copied once at Start — the compiled Phrase 1 Overview, or the words you typed instead.`}
+                            : // T6 — THE SOURCE CLAUSE IS THE PHRASE'S OWN. Phrase ②'s Seed is the compiled Overview or
+                              // the Author's typed brief; Phrase ③'s is the package its Plotlines sign-off composes — the
+                              // frozen Summary PLUS every chapter contract. T10 (2026-11-28): naming only the contracts
+                              // under-stated the Seed, and naming only the Overview would credit Phrase ① ALONE with the
+                              // prose's source — the R12 defect class, one phrase over. The composer is the sign-off, and
+                              // the sentence says so.
+                              isNarrative
+                              ? `${phraseLabel(phrase)} started on its own Seed: these ${detail.seed_chars} characters, copied once at Start — the Seed its Plotlines sign-off composed: the accepted Summary, then every chapter’s contract in order, one entry per contract.`
+                              : `${phraseLabel(phrase)} started on its own Seed: these ${detail.seed_chars} characters, copied once at Start — the compiled Phrase 1 Overview, or the words you typed instead.`}
                     </p>
                     {/* The three answers about the phrase read (U6, one phrase down): the text arrived, it is on its
                         way, or it could not be read — and the server's sentence is the fact in the last case. */}
@@ -299,7 +371,16 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                                 >
                                     {detail.seed_source === 'custom'
                                         ? `This Seed is your own text: you pressed Start on it, the phrase copied it whole, and nothing has rewritten it since (R12, D-72). Its ${detail.seed_chars} characters are the bytes every chapter entry, revision and claim key is written against.`
-                                        : `This Seed is the compiled Phrase 1 Overview, copied whole at the Start (R12, D-72): its ${detail.seed_chars} characters came from the crew's Summary, not from a brief you typed, and nothing has rewritten them since.`}
+                                        : // T6 — `'compiled'` means "copied whole at the Start from whatever the
+                                          // phrase's Seed is", and WHAT that is belongs to the phrase: Phrase ②'s is the
+                                          // Overview Phrase ① wrote, and Phrase ③'s is the PACKAGE its Plotlines sign-off
+                                          // composes — that Summary PLUS every chapter contract. T10 (2026-11-28) fixed the
+                                          // contracts-only wording, which hid the Overview half; naming the Summary ALONE
+                                          // would still credit the wrong phrase with the prose's source (R12), so the
+                                          // sentence names the sign-off as the composer of both halves.
+                                          isNarrative
+                                          ? `This Seed is the package its Plotlines sign-off composed — the accepted Summary it froze, then every chapter’s contract — copied whole at the Start (R12, D-72, L-25a): its ${detail.seed_chars} characters are the Overview AND the beats every chapter of prose is expanded from, not a brief you typed, and nothing has rewritten them since.`
+                                          : `This Seed is the compiled Phrase 1 Overview, copied whole at the Start (R12, D-72): its ${detail.seed_chars} characters came from the crew's Summary, not from a brief you typed, and nothing has rewritten them since.`}
                                 </p>
                             ) : summaryReadLanded ? (
                                 <p
@@ -330,7 +411,13 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                         their own. Same sentence the handoff card carries, phrased for a pane that is not standing on
                         the Summary. */}
                     <p className="sv-pane-subtitle" data-testid="phrase-seed-note">
-                        {`${phraseLabel(phrase)} has no Seed yet. Starting it copies the compiled Phrase 1 Overview into the phrase as that phrase’s own Seed — the text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. You can write the Seed yourself instead. The start is not repeatable (D-72).`}
+                        {isNarrative
+                            ? // T6 — THE SENTENCE IS THE CONTRACT'S, and it is the Open card's own: what the press
+                              // copies (the sign-off's Summary-plus-contracts package), what it signs off when the plotlines
+                              // are still unsigned, and the fact that there is no brief to type. Two panes, one set of
+                              // words, so the Seed row and the phrase's overview cannot describe one press differently.
+                              narrativeOpenStatement(view)
+                            : `${phraseLabel(phrase)} has no Seed yet. Starting it copies the compiled Phrase 1 Overview into the phrase as that phrase’s own Seed — the text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. You can write the Seed yourself instead. The start is not repeatable (D-72).`}
                     </p>
                     {/* U-16: the reason a shut control is shut rides the `title`, and the contract module's own
                         sentence sits under the buttons when the gate is above them (L-13 — the refusal is the
@@ -345,14 +432,21 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                                 canStart
                                     ? armed
                                         ? 'The custom Seed form is open — “Keep the compiled Summary” closes it.'
-                                        : 'Start this phrase from the compiled Summary — the Overview is copied into the phrase as its Seed (R5).'
+                                        : isNarrative
+                                          ? // The Open card's own promise, in the Open card's own words: this press copies
+                                            // the sign-off's Summary-plus-contracts Seed and moves the pointer, and there is
+                                            // nothing to type.
+                                            'Open Narrative from the Seed its Plotlines sign-off composes — the accepted Summary plus every chapter contract (L-25a / D-72).'
+                                          : 'Start this phrase from the compiled Summary — the Overview is copied into the phrase as its Seed (R5).'
                                     : refusal
                             }
                             onClick={startCompiled}
                         >
-                            {`Start ${phrase.title} from the compiled Summary`}
+                            {isNarrative
+                                ? 'Open Narrative from the Summary and contracts'
+                                : `Start ${phrase.title} from the compiled Summary`}
                         </button>
-                        {actions.startPhrase === undefined || armed ? null : (
+                        {actions.startPhrase === undefined || armed || !hasCustomArm ? null : (
                             <button
                                 type="button"
                                 className="button button--ghost"

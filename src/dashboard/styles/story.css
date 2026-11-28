@@ -382,6 +382,18 @@
     font-size: 0.75rem;
 }
 
+/* R-T4b — THE ACCEPT'S RECEIPT LINE, printed only in the rare case the desk still needs it: an Accept that locked
+   the Summary WITHOUT starting Phrase ②. When the phrase did start, the desk moved to its landing card and that
+   card is the report, so this line is not rendered at all. It states what the server actually reported — voided
+   findings, wont-fixed tasks, deleted ideas, and the phrase's own start state — in the same quiet tone as the
+   statement above it, because it is a fact about the last press, not a prompt for the next one. */
+.sv-lock-receipt {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.7rem;
+    overflow-wrap: anywhere;
+}
+
 .sv-lock-button-confirm,
 .sv-backtrack-button-confirm {
     display: flex;
@@ -1024,11 +1036,11 @@
 }
 
 /* ------------------------------------------------------------------ R5 (W2) — THE CHAPTER CONTRACT
-   A chapter entry's contract is an ORDERED list of beats plus an optional ordered list of lines, and both lists are
-   edited as rows and read as rows (`PlotlineContract.tsx`, `PhraseEntries.tsx:ContractRows`). Two shapes, one prefix:
-   the `sv-contract-beats`/`sv-contract-dialogue` pair is the READ-ONLY list the Plotlines pane and the chapter
-   compare view share, and the `sv-contract-rows` block is the EDITOR's rows — order number, field, Up/Down/Remove,
-   and the add control under the list.
+   A chapter entry's contract is an ORDERED list of beats plus an optional list of guardrails (R-T4d renamed the
+   `Important dialogue` field), and both lists are edited as rows and read as rows (`PlotlineContract.tsx`,
+   `PhraseEntries.tsx:ContractRows`). Two shapes, one prefix: the `sv-contract-beats`/`sv-contract-guardrails` pair
+   is the READ-ONLY list the Plotlines pane and the chapter compare view share, and the `sv-contract-rows` block is
+   the EDITOR's rows — order number, field, Up/Down/Remove, and the add control under the list.
 
    WHY AN ORDER NUMBER IS A BOX AND NOT A GUESS: `ol` markers vanish when the list is edited (a blank row is a real
    position the Author is about to fill), and the editor's rows are `div`s, so the number the Author uses to say
@@ -1037,7 +1049,7 @@
 /* The read-only contract. `list-style` stays on because the ORDER is the content C-7 checks; the marker is dropped
    only in the editor, where the row prints its own number. */
 .sv-contract-beats,
-.sv-contract-dialogue {
+.sv-contract-guardrails {
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
@@ -1049,15 +1061,15 @@
     overflow-wrap: anywhere;
 }
 
-.sv-contract-dialogue {
-    /* The lines are quoted speech, not steps: an em-dash-style marker reads as a line of dialogue where a number
-       would read as another beat. */
+.sv-contract-guardrails {
+    /* A guardrail is a constraint the scene has to hold to, not a step in the chapter's order: an em-dash-style
+       marker reads as a standing requirement where a number would read as another beat. */
     list-style: '— ';
     color: var(--dim);
 }
 
 .sv-contract-beat,
-.sv-contract-dialogue-line {
+.sv-contract-guardrail {
     /* A beat is one sentence of a contract; a wrapped second line lines up under the text, not under the marker. */
     padding-left: 0.1rem;
 }
@@ -1071,7 +1083,7 @@
     font-style: italic;
 }
 
-/* THE EDITOR'S SECTION. One block per section (beats, then dialogue), label above the rows. */
+/* THE EDITOR'S SECTION. One block per section (beats, then guardrails), label above the rows. */
 .sv-contract-rows {
     display: flex;
     flex-direction: column;
@@ -3859,9 +3871,37 @@
     font-size: 0.64rem;
 }
 
-/* ---- characters */
+/* ---- knowledge (the workspace's three subdirectories: Characters, Locations, Items)
 
-.char-empty {
+   T2 (2026-11-28) — THE `kn-*` FAMILY REPLACES THE `char-*` ONE. The cast sheet was one story-scoped
+   pane with a fixed field grid (name/gender/want/need/arc/voice/state), and every rule below belongs to
+   the workspace pane that replaced it: entries are one subject + prose, so the grid is gone, and the two
+   new blocks are the request form and the requests list. All three subdirectories share these rules
+   (`components/knowledge-pane.tsx` is the only renderer), which is what keeps Characters/Locations/Items
+   visually identical — the category only changes `sv-knowledge--<kind>` for a hook, never the layout. */
+
+.kn-pending {
+    margin: 0.2rem 0 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+}
+
+/* The refused read prints the SERVER's sentence, so it reads as a problem rather than as work in
+   progress — the pending line above must never be mistaken for it. */
+.kn-pending--error {
+    color: var(--danger);
+}
+
+/* A degraded read (R1): the amber of `.field__hint--warn`, because the store answered and the answer is
+   incomplete. It is neither the muted pending line (work in progress) nor the danger line (a refusal): the rows
+   under it are real, and only their completeness is in question. */
+.kn-partial {
+    margin: 0.2rem 0 0;
+    color: var(--amber);
+    font-size: 0.78rem;
+}
+
+.kn-empty {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -3869,13 +3909,13 @@
     padding: 1rem 0.2rem;
 }
 
-.char-empty-title {
+.kn-empty-title {
     margin: 0;
     color: var(--text-strong);
     font-size: 0.95rem;
 }
 
-.char-empty-hint {
+.kn-empty-hint {
     max-width: 34rem;
     margin: 0;
     color: var(--muted);
@@ -3883,8 +3923,10 @@
     line-height: 1.55;
 }
 
-.char-start,
-.char-update {
+/* The two directive buttons. They were `.char-start`/`.char-update`; the pair stays identical because the
+   three subdirectories offer the same two affordances and nothing else. */
+.kn-start,
+.kn-update {
     padding: 0.34rem 0.7rem;
     border: 1px solid var(--accent);
     border-radius: var(--radius-sm);
@@ -3896,45 +3938,47 @@
     cursor: pointer;
 }
 
-.char-start:hover:not(:disabled),
-.char-update:hover:not(:disabled) {
+.kn-start:hover:not(:disabled),
+.kn-update:hover:not(:disabled) {
     background: var(--accent);
     color: var(--surface);
 }
 
-.char-start:disabled,
-.char-update:disabled {
+.kn-start:disabled,
+.kn-update:disabled {
     opacity: 0.45;
     cursor: not-allowed;
 }
 
-.char-list {
+.kn-list {
     display: flex;
     flex-direction: column;
     gap: 0.55rem;
 }
 
-.char-card {
+.kn-card {
     padding: 0.75rem 0.8rem;
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
     background: var(--surface);
 }
 
-.char-card-head {
+.kn-card-head {
     display: flex;
     align-items: baseline;
     gap: 0.5rem;
     margin-bottom: 0.45rem;
 }
 
-.char-card-name {
+.kn-card-title {
     margin: 0;
     color: var(--text-strong);
     font-size: 0.9rem;
 }
 
-.char-card-gender {
+/* The attribution sits at the end of the head row: the subject is what the Author reads first, and the
+   name of whoever wrote it (crew, Researcher, or themselves) is the one qualification beside it. */
+.kn-card-author {
     margin-left: auto;
     color: var(--dim);
     font-size: 0.64rem;
@@ -3942,36 +3986,33 @@
     text-transform: uppercase;
 }
 
-.char-card-fields {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-    gap: 0.4rem 1rem;
+.kn-card-detail {
     margin: 0;
-}
-
-.char-card-field dt {
-    color: var(--muted);
-    font-size: 0.64rem;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-}
-
-.char-card-field dd {
-    margin: 0.08rem 0 0;
     color: var(--text);
     font-size: 0.76rem;
-    line-height: 1.5;
+    line-height: 1.55;
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
 
-.char-card-field--state {
-    grid-column: 1 / -1;
-    padding-top: 0.3rem;
-    border-top: 1px dashed var(--line);
+.kn-card-request,
+.kn-card-request-link {
+    margin: 0.4rem 0 0;
+    color: var(--dim);
+    font-size: 0.66rem;
 }
 
-.char-actions {
+.kn-card-request-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.kn-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -3979,9 +4020,141 @@
     padding-top: 0.5rem;
 }
 
-.char-actions-hint {
+.kn-actions-hint {
     color: var(--dim);
     font-size: 0.69rem;
+}
+
+/* ---- the request form: the Author's one write into the workspace knowledge surface */
+
+.kn-request-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 1rem;
+    padding: 0.85rem 0.9rem 1rem;
+    border: 1px dashed var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft, var(--surface));
+}
+
+.kn-request-form-title {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 0.84rem;
+}
+
+.kn-request-form-hint {
+    max-width: 40rem;
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.7rem;
+    line-height: 1.5;
+}
+
+.kn-request-field {
+    max-width: 34rem;
+}
+
+.kn-request-field--brief {
+    max-width: 46rem;
+}
+
+.kn-request-form .field__row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.15rem;
+}
+
+/* The confirmation is deliberately calmer than the error family: the press landed, and the sentence is
+   "asked, pending" — not "done". */
+.kn-request-sent {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.7rem;
+}
+
+.kn-request-duplicate {
+    margin: 0;
+    color: var(--warning, var(--muted));
+    font-size: 0.7rem;
+}
+
+/* ---- the requests list: what the workspace has asked, in every kind, newest first (server order) */
+
+.kn-requests {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 1rem;
+}
+
+.kn-requests-title {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.kn-requests-empty {
+    margin: 0;
+    color: var(--dim);
+    font-size: 0.7rem;
+}
+
+.kn-request-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.kn-request {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    font-size: 0.72rem;
+}
+
+.kn-request-kind {
+    color: var(--muted);
+    font-size: 0.64rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.kn-request-subject {
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.kn-request-state {
+    margin-left: auto;
+    color: var(--dim);
+    font-size: 0.64rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.kn-request-note {
+    color: var(--danger);
+    font-size: 0.66rem;
+    overflow-wrap: anywhere;
+}
+
+.kn-request-entry {
+    color: var(--dim);
+    font-size: 0.64rem;
 }
 
 /* ---- plotlines */
@@ -4145,6 +4318,15 @@
 .find-row--taste,
 .find-row--closed {
     border-left-color: var(--line-strong);
+}
+
+/* T4 (AC1) — the verdict pair sits at the foot of an OPEN row, in the phrase pane that owns the claim.
+   Same ghost buttons the Author queue uses; the row keeps its spacing and the buttons never wrap into
+   the evidence line. */
+.find-actions {
+    display: flex;
+    gap: 0.4rem;
+    margin-top: 0.4rem;
 }
 
 .find-head {

@@ -1708,6 +1708,30 @@
     white-space: nowrap;
 }
 
+/* The child row's name and its current revision (`Premise v2`) read as ONE label, while the state word,
+   badge and score still group at the row's right end. The wrapper carries the `flex: 1` the bare name used
+   to carry, and the name shrinks inside it so the version never gets pushed out by a long title. */
+.outline-label {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+}
+
+.outline-label .outline-name {
+    flex: 0 1 auto;
+}
+
+.outline-version {
+    flex: none;
+    color: var(--dim);
+    font-family: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Menlo, Consolas, monospace;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
 .outline-ready {
     display: inline-flex;
     flex: none;
@@ -1912,6 +1936,117 @@
     border-left: 2px solid var(--amber);
     color: var(--amber);
     padding-left: 19px;
+}
+
+/* T4 (AC2) — THE CUSTOM-PHRASE RAIL FURNITURE.
+
+   `.outline-phase` becomes the positioning context for the row's remove affordance: the affordance is a
+   SIBLING of the header button (a nested button is not valid markup), so it floats over the row's right
+   edge where the chevron-end whitespace already is, appearing only on hover/focus so the resting rail
+   stays a plain navigator. */
+.outline-phase {
+    position: relative;
+}
+
+.outline-remove {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--muted);
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+    opacity: 0;
+    transition:
+        opacity 120ms linear,
+        color 120ms linear,
+        border-color 120ms linear;
+}
+
+/* The affordance shows on row hover AND on its own focus — a keyboard user tabbing straight to it must
+   see what they are on. Same ghost palette as every other rail control: remove is destructive but quiet,
+   never the urgent red the stalled marks use. */
+.outline-phase:hover .outline-remove,
+.outline-remove:focus-visible {
+    opacity: 1;
+}
+
+.outline-remove:hover {
+    color: var(--text-strong);
+    border-color: var(--line-strong);
+}
+
+/* The add toggle sits under the phrase list, in the same quiet register as the rail's pending lines. */
+.outline-add {
+    margin: 4px 0 2px;
+}
+
+.outline-add-toggle {
+    padding: 4px 8px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.outline-add-toggle:hover {
+    color: var(--text-strong);
+    background: var(--surface-2);
+}
+
+/* The open form: three quiet fields stacked in the rail's own measure — it is rail furniture, not a modal. */
+.outline-add-form {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 6px 0;
+    padding: 7px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+}
+
+.outline-add-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.outline-add-label {
+    color: var(--dim);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.outline-add-input {
+    padding: 4px 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 11.5px;
+}
+
+.outline-add-actions {
+    display: flex;
+    gap: 6px;
+}
+
+/* The refusal line is the rail's own amber — the same word for "this press will not land" as the
+   pending-error line above, so the rail answers both kinds of "not yet" in one voice. */
+.outline-add-error {
+    margin: 0;
+    color: var(--amber);
+    font-size: 10.5px;
 }
 
 .sr-only {

@@ -8,13 +8,21 @@
 //   3. `'unknown'` and an ABSENT key share one mark whose words are "phrase not named" — never Phrase ①;
 //   4. no rows, no marks: an absent slice is not a claim that Phrase ① is running.
 //
+// T9 (2026-11-28) ADDS PHRASE ③ TO THAT ORDER, and rule 2 is the one it stresses. `crewPhraseMarks` walks a FIXED
+// key list (`['summary','plotlines','narrative','unknown']`) rather than the Map's keys — that is what keeps the
+// chips stable across refetches — so a key the server can send that the list omits is grouped, counted and then
+// DROPPED. A Narrative thread would simply vanish from the status line: a missing chip, not a wrong one, and the
+// kind of gap no assertion against the old three-word list could see. `contract.ts:RunPhraseKey` now carries
+// `'narrative'`, so the list carries it too, and the label stays the rail's own (`ALL_STORY_PHRASES` →
+// `Phrase 3 — Narrative`): the server ships a KEY and never a phrase name (`projections.ts:runPhraseKeyOf`).
+//
 // The rows are built off `story-fixtures.ts:fixtureRuns()` (one `working` writer `r-5` claiming `w-9`, one
 // `torn_down` editor `r-2` claiming `w-7`, story-fixtures.ts:725-771) so the fixture's own shape — not a row
 // invented for this file — decides what "live" and "closed" mean here.
 import { describe, expect, it } from 'vitest';
 
 import { crewPhraseMarks } from './story-nav';
-import { fixtureRuns } from '../testing/story-fixtures';
+import { fixtureNarrativeRuns, fixtureRuns } from '../testing/story-fixtures';
 import type { ProjectedRun } from '../api';
 
 const [FIXTURE_LIVE, FIXTURE_CLOSED] = fixtureRuns();
@@ -111,6 +119,68 @@ describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)',
         ]);
     });
 
+    // THE T9 REGRESSION. `crewPhraseMarks` iterates a FIXED key list, so a key the list omits is grouped, counted
+    // and then dropped — a live Narrative thread used to disappear from the status line entirely (a missing chip,
+    // not a wrong one). `RunPhraseKey` carries `'narrative'` now, and the list must carry it with it.
+    it('a PHRASE-③ thread reads in the rail’s own words — it is never dropped and never "phrase not named" (T9)', () => {
+        expect(crewPhraseMarks([live('narrative')])).toEqual([
+            { key: 'narrative', text: 'Phrase 3 — Narrative', count: 1, claimKeys: ['w-9'] }
+        ]);
+        // THE WORDS ARE THE RAIL'S, not the server's: the projection ships the key and no phrase NAME anywhere
+        // (`projections.ts` never spells one), so a rail that renumbers cannot leave the crew line printing an old
+        // number. `ALL_STORY_PHRASES` is the one list that decides it.
+        expect(crewPhraseMarks([live('narrative')])[0].text).toBe('Phrase 3 — Narrative');
+        // Two prose threads are still ONE chip: the grouping is per phrase, because twelve live prose threads would
+        // be twelve chips on a one-line status strip.
+        expect(
+            crewPhraseMarks([
+                live('narrative', { started_at: '2026-11-11T11:57:30.000Z' }),
+                { ...FIXTURE_CLOSED!, state: 'working' as const, ended_at: null, delegated: [], phrase_key: 'narrative' as const, started_at: '2026-11-11T11:30:00.000Z' }
+            ])
+        ).toEqual([
+            { key: 'narrative', text: 'Phrase 3 — Narrative', count: 2, claimKeys: ['w-7', 'w-9'] }
+        ]);
+    });
+
+    it('names ALL THREE phrases and the unnamed set, in the rail’s order — Phrase ③ between ② and the unnamed (T9)', () => {
+        // The order is the pipeline, not the arrival order of the rows: shuffled input, fixed output, so the status
+        // line cannot reshuffle between two refetches of the same crew.
+        const marks = crewPhraseMarks([
+            live('unknown', { id: 'r-8', work_item_ref: 'wi_group_check_4c1d8e2a77b0f5a3' }),
+            live('narrative', { id: 'r-6', work_item_ref: 'wi_narrative_chapter_2' }),
+            live('plotlines'),
+            live('summary', { id: 'r-7', work_item_ref: 'wi_structure_seed_3f9a1c7b5d2e8a40_1' })
+        ]);
+
+        expect(marks.map((mark) => [mark.key, mark.text, mark.count])).toEqual([
+            ['summary', 'Phrase 1 — Summary', 1],
+            ['plotlines', 'Phrase 2 — Plotlines', 1],
+            ['narrative', 'Phrase 3 — Narrative', 1],
+            ['unknown', 'phrase not named', 1]
+        ]);
+        // Each chip carries its own thread's claim key — the evidence one hover away, per phrase.
+        expect(marks.map((mark) => mark.claimKeys)).toEqual([
+            ['wi_structure_seed_3f9a1c7b5d2e8a40_1'],
+            ['w-9'],
+            ['wi_narrative_chapter_2'],
+            ['wi_group_check_4c1d8e2a77b0f5a3']
+        ]);
+    });
+
+    it('keeps a Phrase-③ thread separate from the unnamed set, which is the whole point of R4’s honest half', () => {
+        // A prose thread and a vector-hash pass on the same frame: the prose one is NAMED, the other is not, and
+        // folding the two together would claim the crew is working on a phrase the rows do not name.
+        expect(
+            crewPhraseMarks([
+                live('narrative', { id: 'r-6', work_item_ref: 'wi_narrative_chapter_2' }),
+                live(undefined, { id: 'r-9', work_item_ref: 'wi_review_groups_9c2b7a4d1e8f3056' })
+            ])
+        ).toEqual([
+            { key: 'narrative', text: 'Phrase 3 — Narrative', count: 1, claimKeys: ['wi_narrative_chapter_2'] },
+            { key: 'unknown', text: 'phrase not named', count: 1, claimKeys: ['wi_review_groups_9c2b7a4d1e8f3056'] }
+        ]);
+    });
+
     it('no rows, no slice, a closed crew and an unclaimed live thread each say nothing invented', () => {
         expect(crewPhraseMarks([])).toEqual([]);
         expect(crewPhraseMarks(undefined)).toEqual([]);
@@ -118,6 +188,57 @@ describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)',
         // A live row with no claim key still gets its mark; the evidence list is simply empty.
         expect(crewPhraseMarks([live('summary', { work_item_ref: undefined })])).toEqual([
             { key: 'summary', text: 'Phrase 1 — Summary', count: 1, claimKeys: [] }
+        ]);
+    });
+});
+
+// T13/F4 (2026-11-28) — THE SAME READ, FED THE FIXTURE'S OWN PROSE ROWS.
+//
+// Every case above builds its rows off `fixtureRuns()` (the two UNATTRIBUTED threads) and overlays a `phrase_key`.
+// That is the right way to pin the RULE; it cannot pin the fixture, and the rule is only worth anything over rows
+// that look like the server's. `fixtureNarrativeRuns()` is the fixture's narrative crew — one live prose batch and
+// one torn-down — spelled off `server/loop/work.ts` and carrying the projection's `phrase_key`, so these two
+// assertions are the wire-shaped half of the coverage: the fixture drifting away from that shape fails HERE, and
+// the case below also proves the live-only rule (rule 1) on a row nobody wrote for this file.
+describe('story-nav.crewPhraseMarks — the fixture’s prose crew (T13/F4)', () => {
+    it('the live prose thread is ONE Phrase-③ mark and the torn-down one is not an answer', () => {
+        expect(crewPhraseMarks(fixtureNarrativeRuns())).toEqual([
+            {
+                key: 'narrative',
+                text: 'Phrase 3 — Narrative',
+                // Only `r-nar-2` is live; `r-nar-1` is history, and history never joins a chip.
+                count: 1,
+                // The claim key is the prose batch family the fixture carries, unchanged.
+                claimKeys: ['wi_draft_groups_phrase_narrative_1_c3d5a97e6b281f40_1']
+            }
+        ]);
+    });
+
+    it('the fixture’s live thread sits in the fixed four-set order, taken whole and shuffled in last-but-one', () => {
+        const [fixtureProseLive] = fixtureNarrativeRuns();
+        // Shuffled on purpose: the ORDER of the marks is the pipeline's, never the arrival order of the rows, and
+        // the narrative row enters this frame as the fixture wrote it — only its id is renamed, because this file
+        // already has a live `r-5` and two rows with one id would make the tie-break the thing under test.
+        const marks = crewPhraseMarks([
+            live('unknown', { id: 'r-8', work_item_ref: 'wi_group_check_4c1d8e2a77b0f5a3' }),
+            { ...fixtureProseLive!, id: 'r-nar-shuffled' },
+            live('plotlines'),
+            live('summary', { id: 'r-7', work_item_ref: 'wi_structure_seed_3f9a1c7b5d2e8a40_1' })
+        ]);
+
+        expect(marks.map((mark) => [mark.key, mark.text, mark.count])).toEqual([
+            ['summary', 'Phrase 1 — Summary', 1],
+            ['plotlines', 'Phrase 2 — Plotlines', 1],
+            ['narrative', 'Phrase 3 — Narrative', 1],
+            ['unknown', 'phrase not named', 1]
+        ]);
+        // The prose chip's evidence is the fixture's claim ref, verbatim — the family the loop mints for a prose
+        // batch, not the placeholder this file used before the fixture had a narrative row of its own.
+        expect(marks.map((mark) => mark.claimKeys)).toEqual([
+            ['wi_structure_seed_3f9a1c7b5d2e8a40_1'],
+            ['w-9'],
+            ['wi_draft_groups_phrase_narrative_1_c3d5a97e6b281f40_1'],
+            ['wi_group_check_4c1d8e2a77b0f5a3']
         ]);
     });
 });
