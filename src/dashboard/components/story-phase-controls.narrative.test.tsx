@@ -13,15 +13,18 @@
 //   · `Accept final Plotlines → Narrative` on the CHAPTER-ENTRY lane, plain `Lock phase Plotlines` on the classic
 //     lane (T3's pin #4) — an arrow to a phrase the route will not create is the over-promise T4 removed from ①;
 //   · phase ③'s sign-off is `status:'completed'` (L-25a): plain lock sentence, no arrow, and NO receipt anywhere;
-//   · a receipt prints under the control whose accept it reports, and under that one only.
+//   · a receipt prints under the control whose accept it reports, and under that one only;
+//   · U1 (2026-11-29) — the accept is ENABLED over every reason `lockCheck` answers, and those reasons print under
+//     it as an advice block whose override line says the requirements belong to the crew. The control disables
+//     only when the shell binds no verb.
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { PhaseControls } from './story-phase-controls';
 import { lockCheck } from './story-contract';
+import type { StoryActions, StoryViewData } from './story-contract';
 import { fixtureActions, fixtureView } from '../testing/story-fixtures';
 import { narrativeDetailView, phraseDetailView } from '../testing/shell-fakes';
-import type { StoryViewData } from './story-contract';
 import type { PhaseLockReceipt } from '../api';
 import type { Story, StoryPhase } from '../../types';
 
@@ -71,13 +74,19 @@ function afterPlotlinesAccept(extra: Partial<StoryViewData> = {}) {
     );
 }
 
-function renderControls(view: StoryViewData, options: { showLock?: boolean; acceptPhase?: StoryPhase } = {}) {
-    const harness = fixtureActions();
+function renderControls(
+    view: StoryViewData,
+    options: { showLock?: boolean; acceptPhase?: StoryPhase; actions?: StoryActions } = {}
+) {
+    // The pinned verb bag by default. The U1 case at the bottom of this file passes a shell that binds NO
+    // sign-off verb, because that is the only state that still shuts the accept now the crew's requirements
+    // stopped disabling it.
+    const actions = options.actions ?? fixtureActions().actions;
 
     const rendered = render(
         <PhaseControls
             view={view}
-            actions={harness.actions}
+            actions={actions}
             lock={lockCheck(view)}
             {...(options.showLock === undefined ? {} : { showLock: options.showLock })}
             {...(options.acceptPhase === undefined ? {} : { acceptPhase: options.acceptPhase })}
@@ -86,7 +95,6 @@ function renderControls(view: StoryViewData, options: { showLock?: boolean; acce
 
     return {
         ...rendered,
-        calls: harness.calls,
         statement: () => rendered.container.querySelector('.sv-lock-statement')?.textContent ?? null
     };
 }
@@ -97,11 +105,11 @@ function lockLabelOf(rendered: { container: HTMLElement }): string | undefined {
 }
 
 describe('story-phase-controls — the accept names the phrase it opens, on the lane that has one', () => {
-    it('keeps phase ①\'s fused arrow unconditional (the T4 baseline)', () => {
+    it("keeps phase ①'s fused arrow unconditional (the T4 baseline)", () => {
         const rendered = renderControls(phaseOne());
 
-        expect(lockLabelOf(rendered)).toBe('Accept final Summary → Phrase 2');
-        expect(rendered.statement()).toContain('and starts Phrase 2 from the compiled Summary (D-72).');
+        expect(lockLabelOf(rendered)).toBe('Accept final Summary → Plotlines');
+        expect(rendered.statement()).toContain('and starts Plotlines from the compiled Summary (D-72).');
     });
 
     it('names Narrative on the chapter-entry lane, in the same breath as the acts the lock performs', () => {
@@ -122,7 +130,7 @@ describe('story-phase-controls — the accept names the phrase it opens, on the 
         expect(readSaysGroups.statement()).toContain('classic lane');
     });
 
-    it('drops the arrow on the classic lane, where the route creates no Narrative row (T3\'s pin #4)', () => {
+    it("drops the arrow on the classic lane, where the route creates no Narrative row (T3's pin #4)", () => {
         const rendered = renderControls(phaseTwoClassic());
 
         expect(lockLabelOf(rendered)).toBe('Lock phase Plotlines');
@@ -131,14 +139,14 @@ describe('story-phase-controls — the accept names the phrase it opens, on the 
         );
         // A `mode:'classic'` read says the same thing: the two witnesses agree, and neither counts rows.
         expect(
-            lockLabelOf(renderControls({ ...phaseTwoGrouped(), phraseDetail: phraseDetailView('s1', { mode: 'classic' }) }))
+            lockLabelOf(
+                renderControls({ ...phaseTwoGrouped(), phraseDetail: phraseDetailView('s1', { mode: 'classic' }) })
+            )
         ).toBe('Lock phase Plotlines');
     });
 
     it('keeps the plain lock sentence for phase ③, whose lock IS completion (L-25a)', () => {
-        const rendered = renderControls(
-            frame({ phase: 'chapters', plotlines_locked: true, summary_locked: true })
-        );
+        const rendered = renderControls(frame({ phase: 'chapters', plotlines_locked: true, summary_locked: true }));
 
         expect(lockLabelOf(rendered)).toBe('Lock phase Chapters');
         expect(lockLabelOf(rendered)).not.toContain('→');
@@ -151,7 +159,7 @@ describe('story-phase-controls — the accept names the phrase it opens, on the 
 });
 
 describe('story-phase-controls — the receipt prints under the accept it reports, and the phase-② one survives the pointer moving', () => {
-    it('prints the phase-② accept\'s account on the frame the accept made, with the route\'s reason verbatim', () => {
+    it("prints the phase-② accept's account on the frame the accept made, with the route's reason verbatim", () => {
         // `StoryView` names the phase whose accept this pane offers, because `story.phase` has already moved.
         const rendered = renderControls(afterPlotlinesAccept(), { showLock: false, acceptPhase: 'plotlines' });
 
@@ -190,10 +198,13 @@ describe('story-phase-controls — the receipt prints under the accept it report
     });
 
     it('stays silent once Narrative is open, because the prose pane under the Author is the report', () => {
-        const rendered = renderControls(afterPlotlinesAccept({ phrase_started: { plotlines: true, narrative: true } }), {
-            showLock: false,
-            acceptPhase: 'plotlines'
-        });
+        const rendered = renderControls(
+            afterPlotlinesAccept({ phrase_started: { plotlines: true, narrative: true } }),
+            {
+                showLock: false,
+                acceptPhase: 'plotlines'
+            }
+        );
 
         expect(rendered.container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
         // A landed prose read is the other proof of the same fact, and it answers without a projection frame.
@@ -215,20 +226,17 @@ describe('story-phase-controls — the receipt prints under the accept it report
         // A SUMMARY receipt on the phase-② pane: the leg decides, not the pane, and this leg belongs to Phase ①'s
         // control. `lockOpensPhrase`'s test pins the landing half of the same rule.
         const summaryOnPlotlinePane = renderControls(
-            frame(
-                { phase: 'plotlines', plotlines_locked: true, plotlines_mode: 'groups' },
-                {
-                    phaseLockReceipt: {
-                        phase: 'summary',
-                        deleted_ideas: 1,
-                        voided_findings: 2,
-                        wontfixed_tasks: 0,
-                        next_phase: 'plotlines',
-                        phrase_started: false,
-                        phrase_start_reason: 'the Summary was already signed'
-                    }
-                } as Partial<StoryViewData>
-            ),
+            frame({ phase: 'plotlines', plotlines_locked: true, plotlines_mode: 'groups' }, {
+                phaseLockReceipt: {
+                    phase: 'summary',
+                    deleted_ideas: 1,
+                    voided_findings: 2,
+                    wontfixed_tasks: 0,
+                    next_phase: 'plotlines',
+                    phrase_started: false,
+                    phrase_start_reason: 'the Summary was already signed'
+                }
+            } as Partial<StoryViewData>),
             { acceptPhase: 'plotlines' }
         );
 
@@ -243,7 +251,10 @@ describe('story-phase-controls — the receipt prints under the accept it report
             phrase_start_reason: ''
         };
         const phaseThreeReceipt = renderControls(
-            frame({ phase: 'chapters', plotlines_locked: true, status: 'ready' }, { phaseLockReceipt: chaptersReceipt }),
+            frame(
+                { phase: 'chapters', plotlines_locked: true, status: 'ready' },
+                { phaseLockReceipt: chaptersReceipt }
+            ),
             { showLock: false, acceptPhase: 'chapters' }
         );
 
@@ -275,12 +286,110 @@ describe('story-phase-controls — the receipt prints under the accept it report
         // pinned — a moved node is not a changed contract.
         expect(rendered.container.querySelector('.sv-lock-block')).not.toBeNull();
         expect(screen.getByTestId('phase-lock-receipt').textContent).toBe(
-            'The accept landed: the Summary is signed off, and Phrase 2 did not open — this Story has no compiled Summary to start the plotlines Phrase from (R5, D-76). ' +
+            'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary to start the plotlines Phrase from (R5, D-76). ' +
                 'It voided 3 open findings, closed 1 open task as wontfix and deleted 2 Ideas tray rows. ' +
-                '“Start Phrase 2 from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
+                '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
         );
         // THE PANE DOES NOT OFFER THE PHRASE-② LEG on this frame either: the Story stands in phase ①, so the default
         // `acceptPhase` is the current phase.
-        expect(lockLabelOf(rendered)).toBe('Accept final Summary → Phrase 2');
+        expect(lockLabelOf(rendered)).toBe('Accept final Summary → Plotlines');
+    });
+});
+
+// U1 (2026-11-29) — THE SIGN-OFF IS NEVER HELD. The gate's reasons became advice, and the only state that still
+// disables the control is a shell that binds no verb. These cases pin both halves, and the safety mechanism that
+// replaced the disable (arm, then confirm): a live button over an unmet bar is only honest if the press cannot
+// commit without the Author reading the sentence first.
+describe('story-phase-controls — the accept is live over every crew requirement, which prints as advice (U1)', () => {
+    /**
+     * Phase ①, unsigned, with the crew's bar NOT met: the Goal answers two failing criteria, the phase's tray
+     * holds an undecided Idea, and the round still has a draft in it. Every one of those lines used to grey the
+     * button; each is a requirement the CREW waits on (D-33, D-34, D-35's dial, §16.6), and none of them is a
+     * wait the Author has to keep.
+     */
+    function phaseOneHeld() {
+        const base = fixtureView();
+
+        return { ...base, story: { ...base.story, phase: 'summary' as const, summary_locked: false } };
+    }
+
+    /** The three lines above, verbatim — the SAME strings `lockCheck` answers, so the rail's tick and this block
+     *  cannot drift apart, and the Author reads the crew's own reasons rather than a paraphrase of them. */
+    const CREW_REASONS = [
+        'the Goal has not passed: C-8, C-11 still failing (4/7 · failing: C-8, C-11)',
+        '1 Idea still in the tray — each must be selected, discarded, or deferred first (L-7a)',
+        '1 Summary revision still in this round — the engine selects the winner once every draft has its screening reviews (§16.6)'
+    ];
+
+    it('stays ENABLED while `lockCheck.reasons` is non-empty, and prints them under the button as advice', () => {
+        const view = phaseOneHeld();
+        const gate = lockCheck(view);
+
+        // The crew's bar is genuinely unmet on this frame — the block would be vacuous if it were not.
+        expect(gate.canLock).toBe(false);
+        expect(gate.reasons).toEqual(CREW_REASONS);
+
+        const rendered = renderControls(view);
+        const lock = rendered.container.querySelector('.sv-lock-button') as HTMLButtonElement;
+
+        // THE PIN THAT MATTERS: not disabled, over three outstanding reasons.
+        expect(lock.disabled).toBe(false);
+        expect(lock.textContent).toBe('Accept final Summary → Plotlines');
+        // A live button still states the click's own sentence in its `title` — the `Not yet: …` reason line is
+        // gone with the disable it explained.
+        expect(lock.getAttribute('title')).toBe(rendered.statement());
+        // The reasons are still there, and still the gate's own words — a click made blind is worse than a wait.
+        expect(
+            Array.from(rendered.container.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)
+        ).toEqual(CREW_REASONS);
+        expect(rendered.container.querySelector('[data-testid="lock-advice-notice"]')?.textContent).toBe(
+            `Before you accept: ${CREW_REASONS.join(' · ')}`
+        );
+        // …and the line that says WHICH requirements they are, so the block is not read as a wait someone else
+        // will lift. Without it the list still looks like a refusal that forgot to disable the button.
+        expect(rendered.container.querySelector('[data-testid="lock-advice-override"]')?.textContent).toBe(
+            'You can accept anyway — these requirements gate the crew’s auto-approval, not you.'
+        );
+    });
+
+    it('commits the accept the Author was told to wait for — the two-step confirm is the safety, not a grey button', () => {
+        const view = phaseOneHeld();
+        const harness = fixtureActions();
+        const { container } = render(<PhaseControls view={view} actions={harness.actions} lock={lockCheck(view)} />);
+        const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
+
+        // The first press ARMS: the sentence about what the click deletes and installs comes up first (L-32).
+        fireEvent.click(lock);
+
+        expect((container.querySelector('.sv-confirm-text') as HTMLElement).textContent).toBe(
+            (document.querySelector('.sv-lock-statement') as HTMLElement).textContent
+        );
+        expect(harness.calls.lockPhase).toBeUndefined();
+
+        // The second press is the act, and it lands over every outstanding requirement.
+        fireEvent.click(container.querySelector('.sv-confirm-yes') as HTMLButtonElement);
+
+        expect(harness.calls.lockPhase).toEqual([['s1']]);
+    });
+
+    it('prints no advice block at all when the crew has nothing outstanding (no invented warning)', () => {
+        const rendered = renderControls(phaseTwoGrouped());
+
+        // Phase ② with the Goal passing and the tray empty is the frame whose gate is genuinely EMPTY — the
+        // Summary's round clauses do not apply to it. A "nothing to warn you about" paragraph would be a
+        // sentence about an absence, so the block renders none of itself.
+        expect(lockCheck(phaseTwoGrouped()).canLock).toBe(true);
+        expect(rendered.container.querySelector('.sv-lock-reasons')).toBeNull();
+        expect(rendered.container.querySelector('[data-testid="lock-advice"]')).toBeNull();
+    });
+
+    it('disables ONLY when the shell binds no sign-off verb, and says so on the control', () => {
+        // The frame's reasons are still outstanding — proof that the grey rectangle now names a shell fault,
+        // never a crew requirement.
+        const rendered = renderControls(phaseOneHeld(), { actions: {} });
+        const lock = rendered.container.querySelector('.sv-lock-button') as HTMLButtonElement;
+
+        expect(lock.disabled).toBe(true);
+        expect(lock.getAttribute('title')).toBe('The sign-off route is not available in this shell.');
     });
 });

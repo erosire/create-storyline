@@ -107,8 +107,8 @@ describe('StalledReview — the review surface and the four exits (U-1a, L-23)',
 
         // `f2` was `fixed`, so the default render drops it. Make it open and the list is two rows: `f2`
         // (created ago(150)) is OLDER than `f1` (ago(60)), so it leads.
-        view.findings = view.findings.map((finding): Finding =>
-            finding.id === 'f2' ? { ...finding, state: 'confirmed' } : finding
+        view.findings = view.findings.map(
+            (finding): Finding => (finding.id === 'f2' ? { ...finding, state: 'confirmed' } : finding)
         );
 
         render(<StalledReview view={view} actions={actions} />);

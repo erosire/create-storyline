@@ -54,12 +54,11 @@ async function bound(
         // The Story payload, in the phase the case says, and — for the regression — in the NEW phase from the lock
         // onwards. `storyView` reads the row, so the phase is written where the projection puts it.
         getStory: vi.fn(async (storyId: string) =>
-            storyView(storyRow(storyId, {
-                phase:
-                    options.phaseAfterTheVerb !== undefined && lockCalls > 0
-                        ? options.phaseAfterTheVerb
-                        : phase
-            }))
+            storyView(
+                storyRow(storyId, {
+                    phase: options.phaseAfterTheVerb !== undefined && lockCalls > 0 ? options.phaseAfterTheVerb : phase
+                })
+            )
         )
     };
 

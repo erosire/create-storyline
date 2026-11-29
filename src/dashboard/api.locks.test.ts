@@ -63,7 +63,12 @@ describe('api — POST /stories/:id/phrases/groups/:groupId/lock (R1)', () => {
     it('escapes a group id the projection invented, so an odd id cannot escape its path segment', async () => {
         vi.stubGlobal(
             'fetch',
-            vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => lockedResult('story_1', 'grp/odd') }))
+            vi.fn(async () => ({
+                ok: true,
+                status: 200,
+                statusText: 'OK',
+                json: async () => lockedResult('story_1', 'grp/odd')
+            }))
         );
 
         await api.lockPhraseGroup('story_1', 'grp/odd');

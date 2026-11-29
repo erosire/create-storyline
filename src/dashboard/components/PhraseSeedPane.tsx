@@ -47,6 +47,15 @@ import { PHRASE_NARRATIVE_KEY, PHRASE_PLOTLINES_KEY } from '../api';
 import { MarkdownText } from './MarkdownText';
 import {
     customSeedRefusal,
+    // S2 (2026-11-29) - the seed-SOURCE picker. `phraseSeedCandidates` is the upstream rule (catalog `order`, and only
+    // an instance with a compiled result to hand on), `phraseSeedCandidateLabel` is the option text, and
+    // `phraseInstancesInOrder` is where this kind's catalog `order` comes from when the book already has a row of it -
+    // the wire's number rather than a desk guess. `isPhraseInstanceSeedable` decides whether the STARTED phrase on
+    // screen is itself a Seed a downstream phrase may take.
+    isPhraseInstanceSeedable,
+    phraseInstancesInOrder,
+    phraseSeedCandidateLabel,
+    phraseSeedCandidates,
     // U6, one phrase down: the three answers about a phrase read are "landed", "on its way", "unread" — and the
     // server's own sentence is the actionable fact in the last case. The rail's lines use the same pair.
     phraseDetailReadError,
@@ -98,13 +107,43 @@ export interface PhraseSeedPaneProps {
     actions?: StoryActions;
     /** The phrase the rail opened, so the heading and the wording name it. */
     phrase: StoryPhraseSpec;
+    /**
+     * S2 (2026-11-29) - the instance the rail's "+ from this Seed" press picked as this phrase's Seed source
+     * (`story-nav.StorySelection.seedFrom`). It is the picker's DEFAULT, nothing more: the Author's own pick in the
+     * select wins over it, and an absent value means the compiled arm.
+     */
+    seedFrom?: string;
 }
 
-export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPaneProps) {
+export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseSeedPaneProps) {
     // Local state about a WRITE IN PROGRESS only, exactly as `PlotlinesHandoff` keeps it (P1): the paste arm, and the
     // Author's pending text, which is dropped on send so what appears next is the server's answer.
     const [armed, setArmed] = useState(false);
     const [seed, setSeed] = useState('');
+    // S2 - the Author's OWN pick of a Seed source, kept apart from the rail's preselection on purpose. The preselection
+    // arrives as a prop and changes when a different rail row is pressed; the pick is local and only ever wins. Keeping
+    // them in one value would mean a re-render from the rail overwrote a choice the Author just made in this select.
+    // `null` means "the Author has not touched this control", which is the ONLY state in which the rail's preselection
+    // applies. An empty string is a PICK — the picker's first option, "this Story's own compiled result" — and folding
+    // the two into `''` would make that option unreachable whenever the rail preselected a row: the Author's explicit
+    // choice would silently keep the preselected Seed.
+    const [sourcePick, setSourcePick] = useState<string | null>(null);
+
+    // S2 - THE SEED-SOURCE PICKER'S OPTIONS: the instances UPSTREAM of this phrase's kind (catalog `order`) that have a
+    // compiled result to hand on (signed off, or themselves seeded from a compiled result). The kind's order comes from
+    // its own rows when the book has any - the wire's number - and falls back to the preset's rung, which IS the
+    // catalog order for the three preset kinds. A Summary offers nothing here, and that is correct rather than an empty
+    // select: it is the tree's root, so its Seed comes from outside the tree (the Author's paste).
+    const kindOrder =
+        phraseInstancesInOrder(view.phraseInstances).find((row) => row.key === phrase.key)?.order ?? phrase.number;
+    const seedCandidates = phraseSeedCandidates(
+        view.phraseInstances,
+        { key: phrase.key, order: kindOrder },
+        // An instance seeds children, never itself: without this, a re-start of the row under the cursor could pick
+        // itself as its own parent.
+        phrase.id
+    );
+    const pickedSource = seedCandidates.find((row) => row.id === (sourcePick ?? seedFrom ?? ''));
 
     // WHICH PHRASES HAVE A COPIED SEED ON THE WIRE. It used to be Phrase ② alone, and the sentence this guard
     // protects said so; T6 adds PHRASE ③, whose Start copies the Summary-plus-contracts package its Plotlines
@@ -124,6 +163,19 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
     // never `summary_compiled`).
     const narrativeState = isNarrative ? narrativeOpenState(view) : undefined;
     const started = copyable && (isNarrative ? narrativeStarted(view) : plotlinesStarted(view));
+    // This phrase's own compiled result, for the sentence below about who may seed FROM it.
+    const selfSeedable = isPhraseInstanceSeedable({
+        id: phrase.id ?? '',
+        key: phrase.key,
+        title: phrase.title,
+        order: kindOrder,
+        instance: phrase.instance ?? 0,
+        label: phrase.label ?? phrase.title,
+        started: started,
+        signed_off: phrase.signedOff === true,
+        seed_source: phrase.seedSource ?? null
+    });
+
     // The phrase's OWN read — `phraseDetail` for Phrase ②, `narrativeDetail` for Phrase ③, never `view.phrase`,
     // which is Phrase ①'s surface.
     const detail = copyable ? ((isNarrative ? view.narrativeDetail : view.phraseDetail) ?? undefined) : undefined;
@@ -159,6 +211,18 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
             : plotlinesHandoffRefusal(view, actions.startPhrase !== undefined)
         : '';
     const canStart = refusal === '';
+    // S2 (2026-11-29) - THE PICKED-SEED ARM'S OWN GATE. The compiled refusals ask "does this Story have a compiled
+    // Overview to copy?" - the question of the arm whose Seed IS that Overview. A press that names `from_phrase_id`
+    // answers a different question, and the candidate list IS its gate (upstream by catalog order, and a compiled
+    // result exists to hand on). The one condition every arm shares is the verb itself: a host that wires no
+    // `startPhrase` renders no live start, whatever the Seed is (U-16).
+    const startRefusal =
+        pickedSource === undefined
+            ? refusal
+            : actions.startPhrase === undefined
+              ? 'This desk wires no start verb, so no Seed can be copied from here.'
+              : '';
+    const canStartFromSource = startRefusal === '';
     // R7 (AC6) — THE PASTE ARM'S OWN GATE, and not the compiled arm's. `plotlinesHandoffRefusal` answers for the
     // button whose Seed is text this Story does not have yet; the paste arm's Seed is the paragraph in the
     // Author's hand, and the Start verb says so — it checks a `custom` body with no text (400) BEFORE it asks
@@ -210,11 +274,20 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
 
     /** The default arm: the route copies the compiled Summary (`{source:'compiled'}`). */
     const startCompiled = () => {
-        if (!canStart) return;
+        // S2 - a picked upstream instance IS a Seed. `plotlinesHandoffRefusal`/`narrativeOpenRefusal` answer for the
+        // COMPILED arm (they ask whether this Story's own Overview is compiled); a body naming `from_phrase_id` is
+        // answered by the route's phrase arm instead, whose only precondition is the one the candidate list already
+        // applied - the instance has a compiled result. So the compiled gate does not shut this press.
+        if (pickedSource === undefined && !canStart) return;
+        if (actions.startPhrase === undefined) return;
 
         setArmed(false);
         setSeed('');
-        void actions.startPhrase?.(view.story.id, phrase.key, { source: 'compiled' });
+        void actions.startPhrase?.(
+            view.story.id,
+            phrase.key,
+            pickedSource === undefined ? { source: 'compiled' } : { source: 'phrase', from_phrase_id: pickedSource.id }
+        );
     };
 
     /** The paste arm: the route copies what the Author typed (`{source:'custom', text}`). */
@@ -259,10 +332,10 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                               // Narrative phrase at all (the classic lane, T3's pin #4) — a "waiting" word there
                               // would promise a state the desk never reaches.
                               narrativeState === 'classic'
-                              ? 'no Narrative phrase'
-                              : canStart
-                                ? 'ready to open'
-                                : 'waiting on the Plotlines'
+                                ? 'no Narrative phrase'
+                                : canStart
+                                  ? 'ready to open'
+                                  : 'waiting on the Plotlines'
                             : compiled
                               ? 'ready to start'
                               : 'waiting on the Summary'}
@@ -277,7 +350,7 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                 // so this line now names both phrases the platform copies a Seed into, and still says why a third
                 // phrase's row prints nothing (its read is not fetched, because its Start has not happened).
                 <p className="sv-pane-subtitle" data-testid="phrase-seed-unavailable">
-                    {`This phrase has no Seed on the wire: the desk reads a phrase’s Seed from its own phrase read, and the only phrases the platform starts with a copied Seed are Phrase 2 and Phrase 3 (U-20, L-25a).`}
+                    {`This phrase has no Seed on the wire: the desk reads a phrase’s Seed from its own phrase read, and the only phrases the platform starts with a copied Seed are Plotlines and Narrative (U-20, L-25a).`}
                 </p>
             ) : started ? (
                 <>
@@ -297,7 +370,7 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                               // the sentence says so.
                               isNarrative
                               ? `${phraseLabel(phrase)} started on its own Seed: these ${detail.seed_chars} characters, copied once at Start — the Seed its Plotlines sign-off composed: the accepted Summary, then every chapter’s contract in order, one entry per contract.`
-                              : `${phraseLabel(phrase)} started on its own Seed: these ${detail.seed_chars} characters, copied once at Start — the compiled Phrase 1 Overview, or the words you typed instead.`}
+                              : `${phraseLabel(phrase)} started on its own Seed: these ${detail.seed_chars} characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`}
                     </p>
                     {/* The three answers about the phrase read (U6, one phrase down): the text arrived, it is on its
                         way, or it could not be read — and the server's sentence is the fact in the last case. */}
@@ -380,7 +453,7 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                                           // sentence names the sign-off as the composer of both halves.
                                           isNarrative
                                           ? `This Seed is the package its Plotlines sign-off composed — the accepted Summary it froze, then every chapter’s contract — copied whole at the Start (R12, D-72, L-25a): its ${detail.seed_chars} characters are the Overview AND the beats every chapter of prose is expanded from, not a brief you typed, and nothing has rewritten them since.`
-                                          : `This Seed is the compiled Phrase 1 Overview, copied whole at the Start (R12, D-72): its ${detail.seed_chars} characters came from the crew's Summary, not from a brief you typed, and nothing has rewritten them since.`}
+                                          : `This Seed is the compiled Summary Overview, copied whole at the Start (R12, D-72): its ${detail.seed_chars} characters came from the crew's Summary, not from a brief you typed, and nothing has rewritten them since.`}
                                 </p>
                             ) : summaryReadLanded ? (
                                 <p
@@ -397,6 +470,17 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                             ) : null}
                         </>
                     )}
+                    {/* S2 (2026-11-29) — THIS SEED IS A SOURCE NOW. The read-only rule used to be the end of the
+                        sentence, and on a tree it is only half of it: this phrase cannot be re-seeded, but its compiled
+                        result is exactly what a DOWNSTREAM phrase seeds from — "from Summary 1, Summary 2, users can
+                        sample out Plotline 1, Plotline 2". Saying so here is what stops a read-only pane from reading
+                        as a dead end; it names the press rather than growing a second start control here (the rail row
+                        owns it, and this pane has no kind list to start a phrase from). */}
+                    {started && selfSeedable ? (
+                        <p className="sv-group-notice" data-testid="phrase-seed-downstream">
+                            {`Its compiled result is a Seed another phrase can start from: press "+ from this Seed" on the ${phraseLabel(phrase)} row, or pick it from a phrase that has not started yet.`}
+                        </p>
+                    ) : null}
                     {/* D-72 as a sentence, not a dead button: the phrase cannot be re-seeded, so the pane states the
                         rule where the Author would otherwise look for the control (U-16). */}
                     <p className="sv-group-notice" data-testid="phrase-seed-oneway">
@@ -417,8 +501,43 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                               // are still unsigned, and the fact that there is no brief to type. Two panes, one set of
                               // words, so the Seed row and the phrase's overview cannot describe one press differently.
                               narrativeOpenStatement(view)
-                            : `${phraseLabel(phrase)} has no Seed yet. Starting it copies the compiled Phrase 1 Overview into the phrase as that phrase’s own Seed — the text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. You can write the Seed yourself instead. The start is not repeatable (D-72).`}
+                            : `${phraseLabel(phrase)} has no Seed yet. Starting it copies the compiled Summary Overview into the phrase as that phrase’s own Seed — the text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. You can write the Seed yourself instead. The start is not repeatable (D-72).`}
                     </p>
+                    {/* S2 (2026-11-29) — THE SEED-SOURCE PICKER, with the sentence that says what picking one does.
+                        It sits ABOVE the buttons because it decides what they copy: the default option is this Story's
+                        own compiled result (the arm the desk has always had), and every other option is another
+                        instance's — "Summary 1", "Summary 2" — named by the projection, with the seed identity that
+                        tells two compiled results of ONE instance apart.
+                        WHY A SELECT AND NOT A ROW OF BUTTONS: the choice is between a list that grows with the book,
+                        and a button rail that re-lays itself every time an instance appears.
+                        WHY IT IS ABSENT FOR A ROOT KIND: a Summary has nothing upstream, so its paste arm is its only
+                        arm, and a one-option select would be a control that says nothing. */}
+                    {seedCandidates.length === 0 || actions.startPhrase === undefined ? null : (
+                        <div className="sv-field-row" data-testid="phrase-seed-source-row">
+                            <label className="sv-field-label" htmlFor="phrase-seed-source">
+                                Seed from
+                            </label>
+                            <select
+                                id="phrase-seed-source"
+                                className="sv-summary-field"
+                                data-testid="phrase-seed-source"
+                                value={pickedSource?.id ?? ''}
+                                onChange={(event) => setSourcePick(event.target.value)}
+                            >
+                                <option value="">this Story's own compiled result</option>
+                                {seedCandidates.map((row) => (
+                                    <option key={row.id} value={row.id}>
+                                        {phraseSeedCandidateLabel(row)}
+                                    </option>
+                                ))}
+                            </select>
+                            <p className="sv-group-notice" data-testid="phrase-seed-source-note">
+                                Picking one starts a NEW phrase beside the ones you already have: that instance's
+                                compiled result is copied into the new phrase as its own Seed, and the instance you
+                                picked stays exactly where it stands (D-72 — a copied Seed is never re-seeded).
+                            </p>
+                        </div>
+                    )}
                     {/* U-16: the reason a shut control is shut rides the `title`, and the contract module's own
                         sentence sits under the buttons when the gate is above them (L-13 — the refusal is the
                         server's reason, not one invented here). */}
@@ -427,9 +546,9 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                             type="button"
                             className="sv-plotlines-handoff-button"
                             data-testid="phrase-seed-compiled"
-                            disabled={!canStart || armed}
+                            disabled={!canStartFromSource || armed}
                             title={
-                                canStart
+                                canStartFromSource
                                     ? armed
                                         ? 'The custom Seed form is open — “Keep the compiled Summary” closes it.'
                                         : isNarrative
@@ -438,13 +557,18 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                                             // nothing to type.
                                             'Open Narrative from the Seed its Plotlines sign-off composes — the accepted Summary plus every chapter contract (L-25a / D-72).'
                                           : 'Start this phrase from the compiled Summary — the Overview is copied into the phrase as its Seed (R5).'
-                                    : refusal
+                                    : startRefusal
                             }
                             onClick={startCompiled}
                         >
-                            {isNarrative
-                                ? 'Open Narrative from the Summary and contracts'
-                                : `Start ${phrase.title} from the compiled Summary`}
+                            {pickedSource !== undefined
+                                ? // S2 - the label names the Seed being copied, because on a branched book "the
+                                  // compiled Summary" is no longer one thing: it is Summary 1's or Summary 2's, and the
+                                  // Author has to be able to see which one the press is about to copy.
+                                  `Start ${phrase.title} from ${phraseSeedCandidateLabel(pickedSource)}`
+                                : isNarrative
+                                  ? 'Open Narrative from the Summary and contracts'
+                                  : `Start ${phrase.title} from the compiled Summary`}
                         </button>
                         {actions.startPhrase === undefined || armed || !hasCustomArm ? null : (
                             <button
@@ -465,9 +589,9 @@ export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPanePro
                             </button>
                         )}
                     </div>
-                    {canStart || armed ? null : (
+                    {canStartFromSource || armed ? null : (
                         <p className="sv-group-notice sv-group-notice--warn" data-testid="phrase-seed-refusal">
-                            {refusal}
+                            {startRefusal}
                         </p>
                     )}
                     {/* THE OTHER HALF OF A PARTLY-SHUT PANE (R7 / AC6), in the handoff card's own words: the

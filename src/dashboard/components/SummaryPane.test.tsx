@@ -218,10 +218,7 @@ describe('SummaryPane — locked law, and the one way in (U-4, U-16, L-30, L-32)
             Array.from(premise.querySelectorAll('h1,h2,h3,h4,h5,h6,p')).map(
                 (block) => `${block.tagName}:${block.textContent ?? ''}`
             )
-        ).toEqual([
-            'H2:Premise',
-            'P:A flooded city keeps its memory in a sealed cathedral.'
-        ]);
+        ).toEqual(['H2:Premise', 'P:A flooded city keeps its memory in a sealed cathedral.']);
         expect(premise.querySelector('strong')?.textContent).toBe('sealed');
         expect(premise.textContent).not.toContain('## ');
         expect(premise.textContent).not.toContain('**');
@@ -523,9 +520,7 @@ describe('SummaryPane — locked law, and the one way in (U-4, U-16, L-30, L-32)
             />
         );
 
-        expect(
-            Array.from(document.querySelectorAll('.find-meta')).map((line) => line.textContent)
-        ).toEqual([
+        expect(Array.from(document.querySelectorAll('.find-meta')).map((line) => line.textContent)).toEqual([
             'C-14 · about the Summary as a whole (finding_draft)',
             'C-11 · on this revision (finding_scoped)'
         ]);
@@ -661,7 +656,13 @@ describe('SummaryPane — locked law, and the one way in (U-4, U-16, L-30, L-32)
 
         // A `pending` block, EVEN when a caller offers it: §4.15 refuses a draft whose Writer has not closed.
         rerender(
-            <SummaryPane story={story} summary={summary} focus={LIVE[2]!} focusSelectable onSelectRevision={() => undefined} />
+            <SummaryPane
+                story={story}
+                summary={summary}
+                focus={LIVE[2]!}
+                focusSelectable
+                onSelectRevision={() => undefined}
+            />
         );
 
         expect([button().textContent, button().disabled]).toEqual(['Pending', true]);
@@ -669,7 +670,13 @@ describe('SummaryPane — locked law, and the one way in (U-4, U-16, L-30, L-32)
         // A parked draft: opened for its detail and its reason, never for a write — so it prints no control
         // at all, only the state named as plain text where the button would sit.
         rerender(
-            <SummaryPane story={story} summary={summary} focus={PARKED} focusSelectable onSelectRevision={() => undefined} />
+            <SummaryPane
+                story={story}
+                summary={summary}
+                focus={PARKED}
+                focusSelectable
+                onSelectRevision={() => undefined}
+            />
         );
 
         expect(document.querySelector('.sv-summary-draft-select')).toBeNull();
@@ -677,7 +684,13 @@ describe('SummaryPane — locked law, and the one way in (U-4, U-16, L-30, L-32)
 
         // The other parked spelling (`merged_into`, §4.17) reads exactly the same.
         rerender(
-            <SummaryPane story={story} summary={summary} focus={MERGED} focusSelectable onSelectRevision={() => undefined} />
+            <SummaryPane
+                story={story}
+                summary={summary}
+                focus={MERGED}
+                focusSelectable
+                onSelectRevision={() => undefined}
+            />
         );
 
         expect(document.querySelector('.sv-summary-draft-select')).toBeNull();
@@ -715,9 +728,7 @@ describe('SummaryPane — locked law, and the one way in (U-4, U-16, L-30, L-32)
             />
         );
 
-        expect(
-            screen.getByText('Discard reason: the other draft named its price in the first paragraph')
-        ).toBeTruthy();
+        expect(screen.getByText('Discard reason: the other draft named its price in the first paragraph')).toBeTruthy();
         // The forbidden phrasings: phase ① has no Editor draft pick (D-47), and the discard reason is not
         // the winner's `selection_note` re-labelled.
         expect(document.body.textContent).not.toContain('Editor’s discard reason');

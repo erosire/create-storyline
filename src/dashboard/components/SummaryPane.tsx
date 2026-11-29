@@ -27,6 +27,9 @@ import {
     type BacktrackTarget,
     type FindingRevisionScope
 } from './story-contract';
+// U2 - `phrasePaneTitle` is the pane heading's one word: the focused instance's projected label, or the
+// kind's title. The pane gets the word from its caller (`StoryView`), because it is not a frame owner.
+import { phrasePaneTitle } from './story-nav';
 import type { SummaryRevisionEntry } from './story-nav';
 
 /**
@@ -49,6 +52,13 @@ const SUMMARY_FIELDS: Array<{ key: keyof Summary; label: string; prose: true }> 
 
 export interface SummaryPaneProps {
     story: Story;
+    /**
+     * U2 (2026-11-29) - the heading's word: the Summary INSTANCE the rail focused ("Summary 2"), or the
+     * kind's title ("Summary") when the frame has no focus. It arrives as a prop rather than being computed
+     * here because this pane is not a frame owner - it is handed `story`/`summary`, not the Story frame - and
+     * `StoryView` is the surface that holds the instance rows. Absent keeps the word the pane always used.
+     */
+    paneTitle?: string;
     summary?: Summary | null;
     /** Every Summary revision, oldest first. The rail's Revision 1…N and this list agree; the pane's own card
      *  list is NOT a subset of it (R1) — it is the one row `onRecordRevisionId` names. The whole list is still
@@ -133,13 +143,10 @@ function revisionFields(
     summary?: Summary | null
 ): Array<{ key: keyof Summary; label: string; value: string; inherited: boolean; prose: boolean }> {
     const body = revision.body;
-    const record =
-        body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+    const record = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
     const nested = record.fields;
     const source =
-        nested && typeof nested === 'object' && !Array.isArray(nested)
-            ? (nested as Record<string, unknown>)
-            : record;
+        nested && typeof nested === 'object' && !Array.isArray(nested) ? (nested as Record<string, unknown>) : record;
 
     return SUMMARY_FIELDS.map(({ key, label, prose }) => {
         const own = source[key];
@@ -168,7 +175,8 @@ function revisionFields(
  */
 function findingScopeLabel(entry: SummaryRevisionEntry, finding: Finding): string {
     const related = finding.related_refs ?? [];
-    const scope: FindingRevisionScope = entry.findingScopes?.[finding.id] ?? (related.length === 0 ? 'artifact' : 'selected');
+    const scope: FindingRevisionScope =
+        entry.findingScopes?.[finding.id] ?? (related.length === 0 ? 'artifact' : 'selected');
 
     // Only the whole-artifact answer changes the sentence: a row naming a draft IS about this revision.
     return scope === 'artifact' ? 'about the Summary as a whole' : 'on this revision';
@@ -207,8 +215,7 @@ function RevisionFindingList({ entry }: { entry: SummaryRevisionEntry }) {
                             data-testid={`finding-${finding.id}-kind`}
                         >
                             {findingKindLabel(finding.kind)}
-                        </span>
-                        {' '}
+                        </span>{' '}
                         {/* The cost and where the finding stands read as one unit: the badge says what
                             it costs, the state says what has happened to it (D-33/D-34). */}
                         <span className="find-tags">
@@ -363,16 +370,12 @@ function RevisionCard({
                 <span className="sv-summary-draft-meta">
                     {revision.state} · {entry.findings.length} finding{entry.findings.length === 1 ? '' : 's'}
                 </span>
-                {recommended ? (
-                    <span className="sv-summary-draft-pick">{recommendationLabel(phase)}</span>
-                ) : null}
+                {recommended ? <span className="sv-summary-draft-pick">{recommendationLabel(phase)}</span> : null}
             </header>
 
             <RevisionFields revision={revision} summary={summary} />
 
-            {revision.selection_note ? (
-                <p className="sv-summary-draft-note">{revision.selection_note}</p>
-            ) : null}
+            {revision.selection_note ? <p className="sv-summary-draft-note">{revision.selection_note}</p> : null}
 
             {/* R1: no discard reason is printed here. `story-nav.ts:330` derives `discardReason` ONLY while
                 the row's state is `discarded`, and only the row ON RECORD reaches this card, so the paragraph
@@ -433,9 +436,7 @@ function SummaryRevisionPane({
             <RevisionFields revision={entry.revision} summary={summary} />
 
             {entry.editorNote ? (
-                <p className="sv-summary-draft-note">
-                    Editor’s note on this revision: {entry.editorNote.note}
-                </p>
+                <p className="sv-summary-draft-note">Editor’s note on this revision: {entry.editorNote.note}</p>
             ) : null}
 
             {/* T4/R1: the opened revision says WHY it was discarded, in neutral wording. Never "Editor's
@@ -484,7 +485,8 @@ export function SummaryPane({
     reviewLimit,
     onSetSummaryReview,
     onBacktrack,
-    backtrackNote
+    backtrackNote,
+    paneTitle = 'Summary'
 }: SummaryPaneProps) {
     const locked = story.summary_locked;
     const standardSampling = sampling ?? story.summary_sampling ?? 0;
@@ -546,7 +548,7 @@ export function SummaryPane({
     return (
         <section className={`sv-pane sv-summary${locked ? ' sv-pane-locked' : ''}`} aria-label="Summary">
             <header className="sv-pane-head">
-                <h3 className="sv-pane-title">Summary — Phrase 1</h3>
+                <h3 className="sv-pane-title">{paneTitle}</h3>
                 {readyForReview ? (
                     <span className="sv-summary-ready" title="ready for review">
                         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -572,11 +574,10 @@ export function SummaryPane({
             {!locked ? (
                 <section className="sv-summary-review-dials" aria-label="Summary review dials">
                     <p className="sv-summary-review-dials-hint">
-                        Phase ① writes {standardSampling} complete Summaries per round. The Critics critique
-                        each draft, and the round settles by itself: the engine keeps the draft with the fewest
-                        findings — fewest critical, then fewest high, then fewest total, then the earliest sample
-                        (§6.5, §16.6) — and parks the rest as discarded history. No Editor picks a column in phase ①.
-                        Both counts are yours.
+                        Phase ① writes {standardSampling} complete Summaries per round. The Critics critique each draft,
+                        and the round settles by itself: the engine keeps the draft with the fewest findings — fewest
+                        critical, then fewest high, then fewest total, then the earliest sample (§6.5, §16.6) — and
+                        parks the rest as discarded history. No Editor picks a column in phase ①. Both counts are yours.
                     </p>
                     <label className="sv-summary-review-count">
                         <span>Writers per Summary round</span>
@@ -658,9 +659,7 @@ export function SummaryPane({
             <section className="sv-summary-revisions" aria-label="Summary revisions">
                 {/* R1: the count is the count of CARDS rendered — the row on record, so at most 1 — not the
                     length of the revision record. The rail beside it still keeps the full Revision 1…N. */}
-                <h4 className="sv-summary-current-title">
-                    Revisions · {current.length}
-                </h4>
+                <h4 className="sv-summary-current-title">Revisions · {current.length}</h4>
                 {current.length === 0 ? (
                     // Two different empties, and the pane says which one it is. Nothing has landed is the
                     // round-not-run case; a Story whose revision record holds only superseded, parked or
@@ -691,14 +690,14 @@ export function SummaryPane({
 
             {!locked ? (
                 <p className="sv-summary-note">
-                    This pane is read-only in v1: the pinned API has no Author summary write, so the Writer expands
-                    it (D-3). Use the directive bar below to tell the Editor what to change here; it reviews the
-                    direction and updates the Summary.
+                    This pane is read-only in v1: the pinned API has no Author summary write, so the Writer expands it
+                    (D-3). Use the directive bar below to tell the Editor what to change here; it reviews the direction
+                    and updates the Summary.
                 </p>
             ) : (
                 <p className="sv-summary-note">
-                    There is no other way to change a locked Summary: an agent write is refused naming P5, and the
-                    only move is a Backtrack (D-3, L-30, L-31).
+                    There is no other way to change a locked Summary: an agent write is refused naming P5, and the only
+                    move is a Backtrack (D-3, L-30, L-31).
                 </p>
             )}
 

@@ -66,7 +66,7 @@ describe('SettingsPane — which Plotlines pipeline this Story runs (T-W4)', () 
         // The hover states the direction of the write the next click will send, so it cannot disagree with the
         // body (`plotlinesModeTitle`).
         expect(box.getAttribute('title')).toBe(
-            'Turn Phrase 2 onto the chapter-entry pipeline: the Plotlines phrase writes one entry per chapter its brief declares, and those entries are what you revise.'
+            'Turn Plotlines onto the chapter-entry pipeline: the Plotlines phrase writes one entry per chapter its brief declares, and those entries are what you revise.'
         );
         // Nothing is "closed" on a dial the phrase has not started.
         expect(container.querySelector('[data-testid="plotlines-mode-closed"]')).toBeNull();
@@ -82,7 +82,7 @@ describe('SettingsPane — which Plotlines pipeline this Story runs (T-W4)', () 
 
         expect(box.checked).toBe(true);
         expect(box.getAttribute('title')).toBe(
-            'Turn Phrase 2 back to the classic plotline tools: the Plotlines pane goes back to the §4.3 records, and no chapter entries are written for this Story.'
+            'Turn Plotlines back to the classic plotline tools: the Plotlines pane goes back to the §4.3 records, and no chapter entries are written for this Story.'
         );
 
         fireEvent.click(box);
@@ -120,7 +120,7 @@ describe('SettingsPane — which Plotlines pipeline this Story runs (T-W4)', () 
         const refusal = plotlinesModeRefusal(harness.view, true);
 
         expect(refusal).toBe(
-            'Phrase 2 has started on this Story: its Seed, its brief and its chapter entries were written against the mode that produced them, so the dial closed with the start — switching it now would leave rows the new mode cannot explain.'
+            'Plotlines has started on this Story: its Seed, its brief and its chapter entries were written against the mode that produced them, so the dial closed with the start — switching it now would leave rows the new mode cannot explain.'
         );
         expect(box.getAttribute('title')).toBe(refusal);
         expect(screen.getByTestId('setting-plotlines-mode-row').getAttribute('title')).toBe(refusal);

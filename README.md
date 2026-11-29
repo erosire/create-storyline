@@ -55,7 +55,12 @@ lives in the separate `@underload/storyline` package/repository and is never imp
   phrase panes (Summary groups, Plotlines chapters, Seed views). The create card asks the server's catalog
   (`GET /phrases`) which kinds a story may begin with and offers them in the catalog's order; the same
   endpoint is the Author's own list, so a phrase added with `POST /phrases` (and removed with
-  `DELETE /phrases/:key`) sits on every book's rail below the three preset rows. The findings a phrase
+  `DELETE /phrases/:key`) sits on every book's rail below the three preset rows — and since 2026-11-29
+  that rail is a **tree of Phrase instances**: a book may hold several Summaries or several Plotlines at
+  once, each with its own Seed, entries and sign-off, and the server's own label string says which one a
+  pane is showing (spec §20, U-30). The Accept control is never greyed out by a gate the desk cannot see —
+  the retired gates print as advisories beside the receipt (U-31) — and the reviewed Summary pane lists
+  every clean combination the instance produced, labelled by its per-group numbers (U-32). The findings a phrase
   raised are listed on that phrase's pane, not in a story-level tray, and a **Knowledge** section opens the
   workspace's three shelves — Characters, Locations, Items — where the Author may ask for research
   (`POST /knowledge/requests`) but never edits a row. The chapter-count
@@ -74,7 +79,9 @@ lives in the separate `@underload/storyline` package/repository and is never imp
   (`@underload/storyline`'s `src/storyline-server.swagger.yaml`).
 - **The product contract** — `documents/specifications.md`. The server package's `knowledge.md` is the
   map to it, and the code here cites the same requirement ids (`L-`, `D-`, `U-`, `S-`, `T-`, `G-`, `E-`,
-  `P-`, `V-`) the documents define.
+  `P-`, `V-`) the documents define. Where a code comment cites a WAVE TASK label instead — the 2026-11-29
+  instance wave's `S1`–`S12`, `S2/R1`–`S2/R4`, `S4`, `U1` and `D-3`–`D-9` — the collision is recorded in
+  the spec's decision-id notes (server spec §22.8, desk spec §20), not in the code.
 
 ### Running it
 

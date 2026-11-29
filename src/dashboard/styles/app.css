@@ -1980,6 +1980,69 @@
     border-color: var(--line-strong);
 }
 
+/* S2 (2026-11-29) — THE PHRASE TREE. The rail stopped listing KINDS at fixed rungs and started listing ROWS, and a
+   row's place now comes from where its Seed came from (`parent_phrase_id`), not from its kind. The rail paints a flat
+   list in tree order (`story-nav.flattenPhraseTree`), so the depth the walk reports IS the nesting: one indent step per
+   level, and the step is small because a 320px rail has to fit "Plotlines 2" plus its state word at depth 2.
+   The guide line on a nested row is what makes the parent visible when the rail scrolls: an indented row with no line
+   reads as "further down the list", which is the exact misreading the fixed rail produced. */
+.outline-phase--depth-1 {
+    margin-left: 12px;
+}
+
+.outline-phase--depth-2 {
+    margin-left: 24px;
+}
+
+.outline-phase--depth-3 {
+    margin-left: 36px;
+}
+
+.outline-phase--depth-1,
+.outline-phase--depth-2,
+.outline-phase--depth-3 {
+    padding-left: 8px;
+    border-left: 1px solid var(--line-strong);
+}
+
+/* THE SPAWN AFFORDANCE — "+ from this Seed", one per instance row. Unlike `.outline-remove` it is NOT hover-gated:
+   the press is the entry point to the flow the tree exists for, and a control the Author cannot find without moving the
+   mouse is a control that does not exist. It is a sibling of the header button (a nested button is not markup), so it
+   sits over the row's right-edge whitespace like its destructive neighbour; when a row carries BOTH (a started custom
+   phrase), remove steps aside rather than covering it. */
+.outline-spawn {
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    padding: 1px 6px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--muted);
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+}
+
+.outline-spawn:hover,
+.outline-spawn:focus-visible {
+    color: var(--text-strong);
+    border-color: var(--accent);
+}
+
+.outline-phase--instance:has(.outline-remove) .outline-remove {
+    right: 112px;
+}
+
+/* The `+ new phrase` instance form reuses the kind form's field classes; a textarea is the one control they never
+   styled, and it needs the rail's measure rather than an input's single line. */
+.outline-add-form textarea.outline-add-input {
+    resize: vertical;
+    min-height: 56px;
+    font-family: inherit;
+    line-height: 1.4;
+}
+
 /* The add toggle sits under the phrase list, in the same quiet register as the rail's pending lines. */
 .outline-add {
     margin: 4px 0 2px;

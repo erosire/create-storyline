@@ -73,9 +73,10 @@ describe('PlotlineChapters — the contract beside the prose (U-4, decision 0/5,
         expect(
             Array.from(row.querySelectorAll<HTMLElement>('.sv-plotline-field dt')).map((dt) => dt.textContent)
         ).toEqual(['Beats', 'Guardrails']);
-        expect(
-            Array.from(row.querySelectorAll('.sv-contract-beats > li')).map((item) => item.textContent)
-        ).toEqual(['The index answers in a voice that is not hers.', 'She stops trusting the record.']);
+        expect(Array.from(row.querySelectorAll('.sv-contract-beats > li')).map((item) => item.textContent)).toEqual([
+            'The index answers in a voice that is not hers.',
+            'She stops trusting the record.'
+        ]);
         expect(
             Array.from(row.querySelectorAll('.sv-contract-guardrails > li')).map((item) => item.textContent)
         ).toEqual(['"That is my voice, and it is not in the catalogue."']);
@@ -101,13 +102,14 @@ describe('PlotlineChapters — the contract beside the prose (U-4, decision 0/5,
         renderPane();
         const row = chapterRow('The Sealed Stack');
 
-        expect(
-            Array.from(row.querySelectorAll('.sv-contract-beats > li')).map((item) => item.textContent)
-        ).toEqual(['She is refused entry and names the refusal.', 'She goes from archivist to trespasser.']);
-        expect(row.querySelector('.sv-contract-guardrails')).toBeNull();
-        expect(Array.from(row.querySelectorAll<HTMLElement>('.sv-plotline-field dt')).map((dt) => dt.textContent)).toEqual([
-            'Beats'
+        expect(Array.from(row.querySelectorAll('.sv-contract-beats > li')).map((item) => item.textContent)).toEqual([
+            'She is refused entry and names the refusal.',
+            'She goes from archivist to trespasser.'
         ]);
+        expect(row.querySelector('.sv-contract-guardrails')).toBeNull();
+        expect(
+            Array.from(row.querySelectorAll<HTMLElement>('.sv-plotline-field dt')).map((dt) => dt.textContent)
+        ).toEqual(['Beats']);
     });
 
     it('says plainly when a chapter has no contract to be judged against (C-1, P4)', () => {
@@ -138,6 +140,83 @@ describe('PlotlineChapters — the contract beside the prose (U-4, decision 0/5,
         expect(within(finding).getByText('Act two changes nothing')).toBeTruthy();
         expect(within(finding).getByText('approved')).toBeTruthy();
         expect(within(finding).getByText('3× seen (D-16)')).toBeTruthy();
+        // U1 (2026-11-29) — `f1` is `approved` BY THE CREW (`approved_by:'auto'`, D-35's sweep acting on the
+        // Author's behalf), so this row is CLOSED: no verdict control, and the sentence that says so.
+        expect(within(finding).getByText('accepted by the crew — this cannot be undone')).toBeTruthy();
+        expect(finding.querySelector('[data-testid="chapter-finding-f1-approve"]')).toBeNull();
+    });
+
+    // U1 (2026-11-29) — THE ROW-SCALE VERDICT, beside the chapter-scale one below. The batch verb answers the
+    // queue's rows; this is the Author answering ONE claim, in either pending state, from the row that lists it.
+    it('gives the Author Approve and Discard on every pending finding row, and names a crew-accepted row as final', async () => {
+        const { actions, calls } = fixtureActions();
+        const view = fixtureView();
+
+        view.findings = [
+            ...view.findings,
+            // The two PENDING states — nobody has answered either one.
+            {
+                ...fixtureFindings()[0],
+                id: 'f-c2-unconf',
+                target_ref: 'c2',
+                related_refs: [],
+                state: 'unconfirmed',
+                approved_by: null
+            },
+            {
+                ...fixtureFindings()[0],
+                id: 'f-c2-conf',
+                target_ref: 'c2',
+                related_refs: [],
+                state: 'confirmed',
+                approved_by: null
+            },
+            // Accepted by the sweep on the Author's behalf (D-35): the one verdict the Author may not re-open.
+            {
+                ...fixtureFindings()[0],
+                id: 'f-c2-auto',
+                target_ref: 'c2',
+                related_refs: [],
+                state: 'approved',
+                approved_by: 'auto'
+            },
+            // Accepted by the Author: open work with an answer on it, so no pair and no final sentence.
+            {
+                ...fixtureFindings()[0],
+                id: 'f-c2-author',
+                target_ref: 'c2',
+                related_refs: [],
+                state: 'approved',
+                approved_by: 'author'
+            }
+        ];
+        renderPane({ actions, view });
+
+        const row = chapterRow('Ghost Index');
+
+        for (const id of ['f-c2-unconf', 'f-c2-conf']) {
+            expect(row.querySelector(`[data-testid="chapter-finding-${id}-approve"]`)).toBeTruthy();
+            expect(row.querySelector(`[data-testid="chapter-finding-${id}-discard"]`)).toBeTruthy();
+        }
+
+        // The crew-accepted row: no control, one sentence. The `Author`-approved row gets neither — the absence
+        // of the marker is what separates "the crew decided for you" from "you decided".
+        expect(row.querySelector('[data-testid="chapter-finding-f-c2-auto-approve"]')).toBeNull();
+        expect(row.querySelector('[data-testid="chapter-finding-f-c2-auto-discard"]')).toBeNull();
+        expect(row.querySelector('[data-testid="chapter-finding-f-c2-auto-final"]')?.textContent).toBe(
+            'accepted by the crew — this cannot be undone'
+        );
+        expect(row.querySelector('[data-testid="chapter-finding-f-c2-author-approve"]')).toBeNull();
+        expect(row.querySelector('[data-testid="chapter-finding-f-c2-author-final"]')).toBeNull();
+
+        await click(row.querySelector('[data-testid="chapter-finding-f-c2-unconf-approve"]') as HTMLButtonElement);
+
+        // The pinned verb pair, Story-first, with the audit line every other findings surface sends.
+        expect(calls.approveFinding).toEqual([['s1', 'f-c2-unconf', 'approved by the Author']]);
+
+        await click(row.querySelector('[data-testid="chapter-finding-f-c2-conf-discard"]') as HTMLButtonElement);
+
+        expect(calls.discardFinding).toEqual([['s1', 'f-c2-conf', 'discarded by the Author']]);
     });
 
     it('offers Unapprove on the finished chapter only, and it is not a backtrack (§14 item 11, L-31)', async () => {

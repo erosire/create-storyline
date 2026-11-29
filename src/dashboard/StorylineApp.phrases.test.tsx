@@ -81,21 +81,34 @@ function railPhraseNames(container: HTMLElement): string[] {
 
 /** Clicks a phrase row of the rail and lets the desk settle. */
 async function pressPhrase(container: HTMLElement, title: string): Promise<void> {
-    const row = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find(
-        (element) => element.textContent?.includes(title)
+    const row = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find((element) =>
+        element.textContent?.includes(title)
     ) as HTMLElement;
 
     await click(row);
 }
 
-describe('the desk — the workspace\'s phrase is a row, a pane, and a sentence (T4, AC2)', () => {
-    it('lists the custom phrase under the catalog\'s title, after the numbered presets', async () => {
+describe("the desk — the workspace's phrase is a row, a pane, and a sentence (T4, AC2)", () => {
+    it("lists the custom phrase under the catalog's title, after the numbered presets", async () => {
         const { container } = await mountDesk();
 
-        expect(railPhraseNames(container)).toEqual(['Summary', 'Plotlines', 'Narrative', 'World Bible']);
-        // The preset row keeps its circle and the custom row has none to keep.
-        const customRow = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find(
-            (row) => row.textContent?.includes('World Bible')
+        // S2 (2026-11-29) — the rail's rows are INSTANCES (`GET /stories/:id/phrases`), so the preset rungs print
+        // the projection's labels ("Summary 1", "Plotlines 1-3"), and only a kind with NO instance keeps a
+        // kind-level row - which is why `Narrative` and the workspace's custom phrase still read as titles.
+        expect(railPhraseNames(container)).toEqual([
+            'Summary 1',
+            'Plotlines 1',
+            'Plotlines 2',
+            'Plotlines 3',
+            'Narrative',
+            'World Bible'
+        ]);
+        // S2 (2026-11-29) — NO ROW WEARS A NUMBER. The presets used to keep a `Phrase 1/2/3` chip and the custom
+        // row had none to keep, and that asymmetry was itself the numbering the request retired. The rail now prints
+        // the projection's label per instance and the kind's title otherwise, so no row carries a number of the
+        // desk's making — which is what the count below says out loud.
+        const customRow = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find((row) =>
+            row.textContent?.includes('World Bible')
         )!;
 
         expect(customRow.querySelector('.outline-index')).toBeNull();
@@ -103,7 +116,7 @@ describe('the desk — the workspace\'s phrase is a row, a pane, and a sentence 
             Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).filter(
                 (row) => row.querySelector('.outline-index') !== null
             )
-        ).toHaveLength(3);
+        ).toHaveLength(0);
     });
 
     it('opens the phrase as a phrase: its catalog identity, and its own findings section', async () => {
@@ -133,7 +146,7 @@ describe('the desk — the workspace\'s phrase is a row, a pane, and a sentence 
         expect(bar.querySelector('.directive-bar__label')?.textContent).toBe('World Bible → Editor');
     });
 
-    it('keeps a preset\'s sentence byte-for-byte while the workspace carries a custom row', async () => {
+    it("keeps a preset's sentence byte-for-byte while the workspace carries a custom row", async () => {
         const { container } = await mountDesk();
 
         await pressPhrase(container, 'Summary');
@@ -157,7 +170,15 @@ describe('the desk — adding and removing a phrase, with no reload in between (
         expect(callsOf(client, 'createPhrase')).toEqual([[{ key: 'themes', title: 'Themes' }]]);
         // The rail is the receipt: the row the create route appended is on it, in catalog order, and the desk
         // never reloaded or re-opened the book to get there.
-        expect(railPhraseNames(container)).toEqual(['Summary', 'Plotlines', 'Narrative', 'World Bible', 'Themes']);
+        expect(railPhraseNames(container)).toEqual([
+            'Summary 1',
+            'Plotlines 1',
+            'Plotlines 2',
+            'Plotlines 3',
+            'Narrative',
+            'World Bible',
+            'Themes'
+        ]);
         expect(callsOf(client, 'getPhraseCatalog').length).toBeGreaterThan(1);
         expect(store.getSnapshot().phraseCatalog?.map((row) => row.key)).toEqual([
             ...PHRASE_CATALOG_ROWS.map((row) => row.key),
@@ -172,13 +193,19 @@ describe('the desk — adding and removing a phrase, with no reload in between (
         await click(container.querySelector('[data-testid="outline-remove-world-bible"]') as HTMLElement);
 
         expect(callsOf(client, 'deletePhrase')).toEqual([['world-bible']]);
-        expect(railPhraseNames(container)).toEqual(['Summary', 'Plotlines', 'Narrative']);
+        expect(railPhraseNames(container)).toEqual([
+            'Summary 1',
+            'Plotlines 1',
+            'Plotlines 2',
+            'Plotlines 3',
+            'Narrative'
+        ]);
         // A preset never grows the affordance, so the desk cannot offer a press the route would refuse.
         expect(container.querySelector('[data-testid="outline-remove-summary"]')).toBeNull();
         expect(container.querySelectorAll('.outline-remove')).toHaveLength(0);
     });
 
-    it('keeps the phrase out of the rail when the route refuses, and says the server\'s sentence', async () => {
+    it("keeps the phrase out of the rail when the route refuses, and says the server's sentence", async () => {
         const { container, client, store } = await mountDesk({
             // Counted, like every route these cases read: a bare async fn has no call list to assert.
             createPhrase: vi.fn(async () => {
@@ -195,7 +222,17 @@ describe('the desk — adding and removing a phrase, with no reload in between (
         expect(callsOf(client, 'createPhrase')).toEqual([[{ key: 'bibles', title: 'Bibles' }]]);
         // Nothing appeared, because nothing was created — and the refusal is the server's own line, not a
         // paraphrase or a silent rail.
-        expect(railPhraseNames(container)).toEqual(['Summary', 'Plotlines', 'Narrative', 'World Bible']);
+        // S2 (2026-11-29) — the rail's rows are INSTANCES (`GET /stories/:id/phrases`), so the preset rungs print
+        // the projection's labels ("Summary 1", "Plotlines 1-3"), and only a kind with NO instance keeps a
+        // kind-level row - which is why `Narrative` and the workspace's custom phrase still read as titles.
+        expect(railPhraseNames(container)).toEqual([
+            'Summary 1',
+            'Plotlines 1',
+            'Plotlines 2',
+            'Plotlines 3',
+            'Narrative',
+            'World Bible'
+        ]);
         expect(store.getSnapshot().error).toBe('a phrase named bibles already exists');
     });
 });

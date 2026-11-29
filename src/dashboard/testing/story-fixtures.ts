@@ -60,7 +60,11 @@ import type {
     WorkspaceKnowledgeFrame,
     WorkspaceKnowledgeSurface,
     // T2 — the request body the `fixtureActions` stub records, so the fixture asserts the WIRE body.
-    KnowledgeRequestInput
+    KnowledgeRequestInput,
+    // S2 (2026-11-29) - the rail's TREE rows. The fixture states them as the wire row (`api.ts:PhraseInstanceRow`)
+    // because the rail renders `label` VERBATIM: a test that pinned a reshaped object would be pinning the desk's
+    // invention rather than the string the projection sends.
+    PhraseInstanceRow
 } from '../api';
 // R6 — the five Summary groups come from the catalog module, not from a copy: the rail, the panes and these
 // fixtures all read the same product data, so a test cannot pin a group set the server does not send (R1).
@@ -72,6 +76,9 @@ import {
     criterionById,
     fixtureVocabulary,
     orderedPhraseGroupDefinitions,
+    // S2 (2026-11-29) - the single-branch book's rows, which `fixturePhraseInstances()` branches off of rather than
+    // restating: one copy of the wire shape, so a field the contract adds lands in both places at once.
+    PHRASE_INSTANCE_ROWS,
     seedHashOf
 } from './product-values';
 import type { CompletionPreview, StoryActions, StoryViewData } from '../components/story-contract';
@@ -514,9 +521,7 @@ export function fixtureKnowledgeRequests(): WorkspaceKnowledgeRequest[] {
  * A pane test that wants a different frame state passes its own object (`{entries:null, requests:[]}` is the
  * unread read, and `{entries, requests, error:'…'}` is the refusal), exactly as `shell-fakes` does for reads.
  */
-export function fixtureKnowledgeFrame(
-    overrides: Partial<WorkspaceKnowledgeFrame> = {}
-): WorkspaceKnowledgeFrame {
+export function fixtureKnowledgeFrame(overrides: Partial<WorkspaceKnowledgeFrame> = {}): WorkspaceKnowledgeFrame {
     return { entries: fixtureKnowledgeEntries(), requests: fixtureKnowledgeRequests(), error: null, ...overrides };
 }
 
@@ -612,8 +617,94 @@ export function fixtureFindings(): Finding[] {
     ];
 }
 
-/** §4.17 — the Ideas of the CURRENT phase, plus one from phase ① (D-36: trays are phase-scoped). */
-export function fixtureIdeas(): Idea[] {
+/**
+ * U4 (2026-11-29) — CLAIMS THAT NAME ONE PHRASE INSTANCE, for the D-33 per-instance findings scope.
+ *
+ * `fixtureFindings()` is the single-Summary book: its rows name a `phrase_key` and no instance, which is exactly
+ * the legacy shape, and it stays that way so the pre-U4 tests keep answering the question they answer today. This
+ * list is the book U2/S1 made real - TWO live instances of one kind (`fixturePhraseInstances()`'s `Summary 1` and
+ * `Summary 2`, ids `ph_summary_1` / `ph_summary_2`) raising claims against the SAME chapter (`c1`) - which is the
+ * only shape that can tell a scoped surface from an unscoped one. Every row targets `c1` on purpose: the chapter
+ * rows in `PlotlineChapters` and the per-phrase panel then read the same seven rows, and a surface that forgets
+ * the instance cut shows 7 where a scoped one shows 5 or 3.
+ *
+ * THE STATES ARE CHOSEN PER ROW, not at random, so one list covers the whole U4/U1 matrix:
+ *   - `f-sum1-*` belong to Summary 1 (the pane under Summary 2 may print neither);
+ *   - `f-sum2-open` is `unconfirmed` and `f-sum2-confirmed` is `confirmed` - both PENDING, so both get the
+ *     Author's Approve/Discard pair (`story-contract.isPendingFinding`);
+ *   - `f-sum2-auto` is `approved` + `approved_by:'auto'` - crew-accepted, FINAL, so it gets no pair and prints
+ *     `CREW_ACCEPTED_NOTICE` instead (`story-contract.isCrewAcceptedFinding`), and it is still OPEN;
+ *   - `f-sum2-second` is a second `confirmed` row, so the chapter batch button's count can differ between the
+ *     two instances rather than being 2 under both;
+ *   - `f-legacy` names NO instance - the row raised before the instance model - and the rule at
+ *     `story-contract.findingsForPhraseInstance` keeps it under EVERY instance, because a hidden claim is a
+ *     claim the Author can never answer;
+ *   - `f-sum1-fixed` is the only CLOSED row, so the panel's `N closed findings` summary is instance-specific.
+ *
+ * COSTS ARE NOT DECORATIVE: `fixtureStory().auto_approve` is `['critical','major']` (D-35's dial), so the
+ * `major` rows are crew-drained and only the `minor` confirmed rows are the Author's approval work - which is
+ * what the rail's `N findings to approve` mark counts (`story-nav.storyAttention`).
+ *
+ * THE MIRROR NOW CARRIES THE KEY, SO NO ROW IS WIDENED. The server files a claim against an instance
+ * (`server/shared/types.ts`'s optional `phrase_id`) and the story route copies the stored record whole
+ * (`projections.ts:796` spreads `{...finding}`), so the key IS on the wire; the desk's `src/types.ts:Finding`
+ * mirror declares it as the optional field it is, so a fixture row that names an instance is a `Finding`
+ * without a cast (the widening cast this fixture used to carry, and the paragraph explaining it, are gone).
+ * `story-contract.PhraseScopedFindingRow` reads the key structurally, so these rows filter exactly like the
+ * wire rows do, and no test casts.
+ */
+export function fixtureInstanceFindings(): Finding[] {
+    const row = (
+        id: string,
+        state: Finding['state'],
+        cost: Finding['cost'],
+        phraseId: string | undefined,
+        title: string
+    ): Finding => {
+        const base: Finding = {
+            id,
+            rev: 1,
+            created_at: ago(30),
+            updated_at: ago(6),
+            story_id: 's1',
+            // PHASE (3)'S KEY ON EVERY ROW: `story-nav.findingPanel` folds it onto the rail's (3) row, and these
+            // rows are Summary-instance claims, so the key is `'summary'` and the INSTANCE is the differentiator.
+            phrase_key: 'summary',
+            // Every row names the same chapter, so the instance cut is the ONLY thing that separates the lists.
+            target_ref: 'c1',
+            criterion_ref: 'C-8',
+            title,
+            evidence: 'ch. 1, para 1 - the promise the Summary 2 Overview makes is not the one the text keeps.',
+            cost,
+            kind: 'issue',
+            fingerprint: `fp-u4-${id}`,
+            state,
+            seen_count: 1
+        };
+
+        // THE KEY RIDES ONLY WHEN THE ROW NAMES AN INSTANCE. An absent `phrase_id` is the pre-instance row U4's
+        // fallback keeps under EVERY instance (`story-contract.findingsForPhraseInstance`), so it is left
+        // unwritten rather than set to `undefined`, and no cast is needed since `types.ts:Finding` declares it.
+        return phraseId === undefined ? base : { ...base, phrase_id: phraseId };
+    };
+
+    return [
+        row('f-sum1-confirmed', 'confirmed', 'major', 'ph_summary_1', "Summary 1's promise outlives its premise"),
+        row('f-sum1-fixed', 'fixed', 'major', 'ph_summary_1', 'Summary 1 already repaired this'),
+        row('f-sum2-open', 'unconfirmed', 'minor', 'ph_summary_2', 'Summary 2 restates the Seed as a constraint'),
+        row('f-sum2-confirmed', 'confirmed', 'minor', 'ph_summary_2', 'Summary 2 never says who is lying'),
+        row('f-sum2-auto', 'approved', 'minor', 'ph_summary_2', 'Summary 2 double-books the keeper'),
+        row('f-sum2-second', 'confirmed', 'minor', 'ph_summary_2', 'Summary 2 drops the flood from the record'),
+        // THE FALLBACK ROW: no `phrase_id` key at all, so it survives every instance cut (U4's doctrine).
+        row('f-legacy', 'confirmed', 'minor', undefined, 'A claim from before the book had instances')
+    ].map((finding) =>
+        // U1 - the crew-accepted row needs the stamp, and `approved_by` is optional on the mirror, so only this
+        // one row carries it (`story-contract.AUTO_APPROVED_BY`, D-35).
+        finding.id === 'f-sum2-auto' ? { ...finding, approved_by: 'auto' } : finding
+    );
+}
+
+/** §4.17 — the Ideas of the CURRENT phase, plus one from phase ① (D-36: trays are phase-scoped). */ export function fixtureIdeas(): Idea[] {
     const decided: Idea = {
         // D-32: the earlier decision the repeat must be shown WITH.
         id: 'i-old',
@@ -1451,9 +1542,30 @@ export function fixturePhrase(overrides: Partial<PhraseView> = {}): PhraseView {
     ];
 
     const tasks: PhraseTaskRow[] = [
-        { id: 't-theme', title: 'rewrite Theme to answer the promise it borrows', state: 'claimed', owner_role: 'writer', attempts: 1, finding_ref: 'f-cross' },
-        { id: 't-ending', title: 'write the Ending group', state: 'open', owner_role: 'writer', attempts: 0, finding_ref: null },
-        { id: 't-tone', title: 'set the tone the premise implies', state: 'done', owner_role: 'writer', attempts: 1, finding_ref: null }
+        {
+            id: 't-theme',
+            title: 'rewrite Theme to answer the promise it borrows',
+            state: 'claimed',
+            owner_role: 'writer',
+            attempts: 1,
+            finding_ref: 'f-cross'
+        },
+        {
+            id: 't-ending',
+            title: 'write the Ending group',
+            state: 'open',
+            owner_role: 'writer',
+            attempts: 0,
+            finding_ref: null
+        },
+        {
+            id: 't-tone',
+            title: 'set the tone the premise implies',
+            state: 'done',
+            owner_role: 'writer',
+            attempts: 1,
+            finding_ref: null
+        }
     ];
 
     const open = findings.filter((finding) => ['unconfirmed', 'confirmed', 'approved'].includes(finding.state));
@@ -1484,7 +1596,12 @@ export function fixturePhrase(overrides: Partial<PhraseView> = {}): PhraseView {
             open_findings: open.length,
             blocking_findings: blocking.length,
             open_tasks: tasks.filter((task) => task.state !== 'done').length,
-            mirror: { summary_id: 'sum-1', in_sync: true, locked: false, fields: ['premise', 'promise', 'theme', 'tone'] }
+            mirror: {
+                summary_id: 'sum-1',
+                in_sync: true,
+                locked: false,
+                fields: ['premise', 'promise', 'theme', 'tone']
+            }
         },
         // D-67 — the reviewed block for the mid-review book, and it is `pending` because the book IS: Ending
         // has no text at all, and every group is named by an unresolved ISSUE row (the critical `f-cross` on
@@ -1522,8 +1639,18 @@ export function fixturePhrase(overrides: Partial<PhraseView> = {}): PhraseView {
             // The two ISSUE rows, with the catalog KEYS each one scopes to (`f-minor` is a proposal and
             // `f-fixed` is archived, so neither holds a clean verdict back).
             blocking_issues: [
-                { id: 'f-cross', title: 'the promise names a cost the premise never sets up', cost: 'critical', group_keys: ['promise', 'theme'] },
-                { id: 'f-wide', title: 'the Overview never says who the keeper is lying for', cost: 'major', group_keys: definitions.map((definition) => definition.key) }
+                {
+                    id: 'f-cross',
+                    title: 'the promise names a cost the premise never sets up',
+                    cost: 'critical',
+                    group_keys: ['promise', 'theme']
+                },
+                {
+                    id: 'f-wide',
+                    title: 'the Overview never says who the keeper is lying for',
+                    cost: 'major',
+                    group_keys: definitions.map((definition) => definition.key)
+                }
             ],
             // Theme is mid-rewrite (`writer_busy`), which is the state the choose refuses on.
             writer_busy: true
@@ -1541,21 +1668,96 @@ export function fixtureView(
     options: {
         completion?: CompletionPreview | null;
         phrase?: PhraseView;
+        /**
+         * S2 (2026-11-29) - the rail's TREE rows. Absent means the instance read has not landed, which is the state the
+         * rail renders as its kind-level fallback; `[]` is a landed answer that says the book holds no rows, and a test
+         * that means one of the two says so here rather than hoping the pane guesses right.
+         */
+        phraseInstances?: PhraseInstanceRow[] | null;
+        /** S2 - the instance `?phrase=` focuses. Absent means the server's default row of each kind. */
+        activePhraseId?: string | null;
         /** R2 — opts the Story into the Editor-locking Setting (see `fixtureStory`). */
         editorGroupLocking?: boolean;
-    } = {},
+        /**
+         * U4 (2026-11-29) — the Story-level claims the panes list, in place of `fixtureFindings()`. A U4 test needs
+         * rows that name an INSTANCE (`fixtureInstanceFindings()`), and the frame has to carry them the same way the
+         * story route does — as `view.findings` — rather than reaching into the built view afterwards.
+         */
+        findings?: Finding[];
+    } = {}
 ): StoryViewData {
     const base = fixtureViewBase(options);
 
+    // S2 (2026-11-29) — THE INSTANCE OVERRIDES ARE NOT GATED ON `phrase`. An instance test wants a frame that carries
+    // ROWS and a FOCUS, and it has no reason to hand in a group payload to get them, so the two slots ride on the
+    // base for EVERY path — `fixturePhraseView` delegates here too, so a phrase-frame test can branch the rail as well.
+    const framed: StoryViewData = {
+        ...base,
+        ...(options.findings === undefined ? {} : { findings: options.findings }),
+        ...(options.phraseInstances === undefined ? {} : { phraseInstances: options.phraseInstances }),
+        ...(options.activePhraseId === undefined ? {} : { activePhraseId: options.activePhraseId })
+    };
+
     if (options.phrase === undefined) {
-        return base;
+        return framed;
     }
 
-    return { ...base, story: { ...base.story, summary_mode: 'groups' }, phrase: options.phrase };
+    return {
+        ...framed,
+        story: { ...framed.story, summary_mode: 'groups' },
+        phrase: options.phrase
+    };
+}
+
+/**
+ * S2 (2026-11-29) - A BOOK THAT HAS BRANCHED: two Summary instances, each with a Plotlines child of its own.
+ *
+ * THIS IS THE FRAME EVERY INSTANCE-RULE TEST WANTS, because it is the shape the fixed rail got wrong. The Author's
+ * words: "There could be Summary 1, Summary 2, and then from Summary 1, Summary 2, users can sample out Plotline 1,
+ * Plotline 2." So:
+ *   - `Summary 2` is a SECOND instance of the same kind, signed off in the negative - an open row the desk may not
+ *     mark reviewed just because its sibling is;
+ *   - `Plotlines 3` hangs off `Summary 2`, NOT off the first Summary, which is the lineage edge (`parent_phrase_id`)
+ *     the rail draws and the picker reads;
+ *   - the labels are the projection's strings, so a rail test that renders `Phrase 2` fails here rather than passing
+ *     off a desk-built name.
+ *
+ * Built FROM `PHRASE_INSTANCE_ROWS` rather than beside it: one copy of the wire shape, and a contract field added once
+ * reaches both.
+ */
+export function fixturePhraseInstances(): PhraseInstanceRow[] {
+    const [summaryOne] = PHRASE_INSTANCE_ROWS;
+
+    return [
+        // The shared list's THIRD Plotlines row is dropped on purpose: the branch added below re-uses its id
+        // (`ph_plotlines_3`) with a different parent, and two rows with one id would give the rail two React keys
+        // and the tests two rows to tell apart. `PHRASE_INSTANCE_ROWS` stays untouched for the desk-wide default.
+        ...PHRASE_INSTANCE_ROWS.slice(0, 3),
+        {
+            ...summaryOne,
+            id: 'ph_summary_2',
+            instance: 2,
+            label: 'Summary 2',
+            // Open, not signed off: its groups are still moving, so it is not yet a Seed a downstream phrase may take.
+            signed_off: false,
+            signed_off_at: null,
+            signed_off_by: null
+        },
+        {
+            ...PHRASE_INSTANCE_ROWS[1],
+            id: 'ph_plotlines_3',
+            instance: 3,
+            label: 'Plotlines 3',
+            // THE EDGE UNDER TEST: this child's parent is the SECOND Summary, so the rail nests it under `Summary 2`
+            // and the picker offers `Summary 2` only where a compiled result exists to seed from (it does not yet).
+            parent_phrase_id: 'ph_summary_2',
+            seed_from_vector_hash: '9f8e7d6c5b4a3f21'
+        }
+    ];
 }
 
 function fixtureViewBase(
-    options: { completion?: CompletionPreview | null; editorGroupLocking?: boolean } = {},
+    options: { completion?: CompletionPreview | null; editorGroupLocking?: boolean } = {}
 ): StoryViewData {
     return {
         story: fixtureStory(options.editorGroupLocking === true),

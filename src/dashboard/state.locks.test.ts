@@ -111,15 +111,17 @@ describe('the store — the lock commits the read the route answered (R1)', () =
     });
 
     it('opens a locked group the same way, and commits the read that says it is open again', async () => {
-        const unlockPhraseGroup = vi.fn(async (storyId: string): Promise<PhraseGroupLockResult> => ({
-            story_id: storyId,
-            group_id: 'grp-tone',
-            locked: false,
-            locked_revision: null,
-            locked_by: null,
-            locked_at: null,
-            view: groupedPhraseView(storyId)
-        }));
+        const unlockPhraseGroup = vi.fn(
+            async (storyId: string): Promise<PhraseGroupLockResult> => ({
+                story_id: storyId,
+                group_id: 'grp-tone',
+                locked: false,
+                locked_revision: null,
+                locked_by: null,
+                locked_at: null,
+                view: groupedPhraseView(storyId)
+            })
+        );
         const { client, store } = harness({ unlockPhraseGroup });
 
         await store.openStory('s1');
@@ -158,7 +160,8 @@ describe('the store — the lock commits the read the route answered (R1)', () =
 
 describe('the store — a refused lock is cached where the pane can print it (R1, L-13)', () => {
     it('caches the server’s sentence per group, names the verb, and leaves the cached rows untouched', async () => {
-        const refusal = 'the Writer is replacing this group right now (run_write_groups_1), so the lock would commit text about to move (R4).';
+        const refusal =
+            'the Writer is replacing this group right now (run_write_groups_1), so the lock would commit text about to move (R4).';
         const { store } = harness({
             lockPhraseGroup: async () => {
                 throw new ApiError(409, refusal);
@@ -241,10 +244,7 @@ describe('the store — a refused lock is cached where the pane can print it (R1
         await store.openStory('s2');
         await store.lockPhraseGroup('s2', 'grp-tone');
 
-        expect(Object.keys(store.getSnapshot().groupLockErrors).sort()).toEqual([
-            's1:grp-tone',
-            's2:grp-tone'
-        ]);
+        expect(Object.keys(store.getSnapshot().groupLockErrors).sort()).toEqual(['s1:grp-tone', 's2:grp-tone']);
 
         await store.deleteStory('s1');
 

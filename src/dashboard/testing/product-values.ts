@@ -16,7 +16,7 @@
 // stored artifact — the Seed, the Summary, a plotline, the ledger, a template's
 // selection_rules — which is what makes a boolean with a citation possible at all (P6).
 
-import type { PhraseCatalogEntry, StoryVocabulary } from '../api';
+import type { PhraseCatalogEntry, PhraseInstanceRow, StoryVocabulary } from '../api';
 import { type Criterion, type Goal, WORKSPACE_KNOWLEDGE_CATEGORIES } from '../../types';
 // T2 (2026-11-28) — the rail's KNOWLEDGE labels, imported so `KNOWLEDGE_CATEGORY_ROWS` below cannot hold a
 // title the rail no longer prints. `story-nav` is a pure module (no DOM, no fetch) and imports nothing from this
@@ -153,7 +153,8 @@ export const BUILT_IN_CRITERIA: Criterion[] = [
         // T2 (2026-11-28) — the sentence used to point at "the cast record", the per-Story sheet that left with
         // the `cast` collection. The record the behaviour belongs in is the workspace's Characters knowledge now,
         // and a fixture that still named the old one would teach the next reader a concept the product retired.
-        fix_hint: 'Add the scene that owns the change, or bring the behaviour back to the workspace Characters knowledge (D-9).'
+        fix_hint:
+            'Add the scene that owns the change, or bring the behaviour back to the workspace Characters knowledge (D-9).'
     },
     {
         id: 'C-10',
@@ -372,7 +373,7 @@ export const MOCK_SUMMARY_GROUPS: readonly MockPhraseGroupDefinition[] = [
         key: 'ending',
         title: 'Ending',
         description:
-            "Where the story lands and what resolves: the outcome the premise and the promise are answered by, including what is deliberately left open.",
+            'Where the story lands and what resolves: the outcome the premise and the promise are answered by, including what is deliberately left open.',
         order: 5
     }
 ];
@@ -447,7 +448,8 @@ export function chapterEntryContent(
 
     if (heading !== '') blocks.push(`Heading: ${heading}`);
     if (beats.length > 0) blocks.push(['Beats:', ...beats.map((beat) => `- ${beat}`)].join('\n'));
-    const rows = legacy.length === 0 ? guardrails : [...guardrails, ...legacy.filter((item) => !guardrails.includes(item))];
+    const rows =
+        legacy.length === 0 ? guardrails : [...guardrails, ...legacy.filter((item) => !guardrails.includes(item))];
     if (rows.length > 0) blocks.push(['Guardrails:', ...rows.map((item) => `- ${item}`)].join('\n'));
 
     return blocks.join('\n');
@@ -483,7 +485,7 @@ export const PHRASE_CATALOG_ROWS: PhraseCatalogEntry[] = [
         key: 'plotlines',
         title: 'Plotlines Phrase',
         description:
-            'The book\'s chapter contracts, one entry per chapter: each entry holds that chapter\'s precise plotpoints \u2014 the beats it has to deliver, in order, and the guardrails that have to happen exactly as stated (lines, thoughts, events), owner written inline \u2014 and the `plotlines` rows are the mirror the loop already reads.',
+            "The book's chapter contracts, one entry per chapter: each entry holds that chapter's precise plotpoints \u2014 the beats it has to deliver, in order, and the guardrails that have to happen exactly as stated (lines, thoughts, events), owner written inline \u2014 and the `plotlines` rows are the mirror the loop already reads.",
         order: 2,
         enabled: true,
         starts_on_demand: true,
@@ -535,6 +537,119 @@ export const PHRASE_CATALOG_ROWS: PhraseCatalogEntry[] = [
 ];
 
 /**
+ * S2 (2026-11-29) — `GET /stories/:id/phrases`: THE STORY'S PHRASE INSTANCE ROWS, as one in-flight book answers them.
+ *
+ * THIS IS THE DESK'S MIRROR OF THE WIRE, not a second authority: every field is the shape `api.ts:PhraseInstanceRow`
+ * pins, and `label` is the string the PROJECTION owns - the desk renders it verbatim, so a fixture that spelled
+ * "Phrase 1" here would let a test pass against a label the server never sends.
+ *
+ * THE SHAPE IS THE FEATURE. One `summary` row and three `plotlines` rows, every Plotlines parented to the SAME Summary:
+ * that is the family tree the rail draws ("from Summary 1, Summary 2, users can sample out Plotline 1, Plotline 2"), and
+ * it is the frame a seed-source picker is tested against. The narrative kind has NO row here, which is the other half
+ * of the shape: a kind nobody started keeps its kind-level rail row, and the desk may not invent an instance for it.
+ *
+ * A test that wants TWO Summaries spreads `fixturePhraseInstances()` (story-fixtures) over these rows rather than
+ * editing this mirror - this list is what a book that has never branched looks like.
+ */
+// TWO FIELD SETS ON PURPOSE, AND THE READER HAS TO KNOW WHICH ONE IT IS READING (D-1, 2026-11-29).
+// `entries` / `revision` / `updated_at` / `focused` are what `projections.ts:phraseInstanceRows` answers TODAY.
+// `order` and `started` are the S2 promise the desk codes against — the server does not project them yet, which is
+// why `api.ts:PhraseInstanceRow` types both as optional and why `story-contract.phraseInstancesInOrder` falls back
+// to first-appearance rank instead of `NaN` arithmetic. A reader that trusted `started` alone would call a phrase
+// with 4 entries "not started" on today's server, so the contract helper treats `started` as a hint and reads the
+// fields that ARE on the wire. `api.vectors.test.ts` pins the today-only shape (no `order`, no `started`); this
+// mirror carries both, so a pane is exercised against the superset rather than against a shape neither build sends.
+export const PHRASE_INSTANCE_ROWS: PhraseInstanceRow[] = [
+    {
+        id: 'ph_summary_1',
+        key: 'summary',
+        title: 'Summary Phrase',
+        order: 1,
+        instance: 1,
+        label: 'Summary 1',
+        started: true,
+        // Signed off: this is the compiled result a downstream phrase seeds from, which is the gate the picker reads.
+        signed_off: true,
+        signed_off_at: '2026-11-09T10:00:00.000Z',
+        signed_off_by: 'author',
+        // Its own Seed came from outside the tree - the Author's Story Idea, pasted - so it is a ROOT.
+        seed_source: 'custom',
+        parent_phrase_id: null,
+        seed_from_vector_hash: null,
+        // The TODAY fields: five groups with text, the third revision of this instance, and no focus (the read
+        // answers the kind's default row unless `?phrase=` says otherwise).
+        entries: 5,
+        revision: 3,
+        updated_at: '2026-11-09T09:55:00.000Z',
+        focused: false
+    },
+    {
+        id: 'ph_plotlines_1',
+        key: 'plotlines',
+        title: 'Plotlines Phrase',
+        order: 2,
+        instance: 1,
+        label: 'Plotlines 1',
+        started: true,
+        signed_off: false,
+        signed_off_at: null,
+        signed_off_by: null,
+        // A copied compiled result, with the combination it was composed from: that pair is what tells two children of
+        // ONE Summary apart in the picker, and it is why `label` alone is not an identity.
+        seed_source: 'compiled',
+        parent_phrase_id: 'ph_summary_1',
+        seed_from_vector_hash: 'ab12cd34ef56ab12',
+        entries: 4,
+        revision: 2,
+        updated_at: '2026-11-10T08:20:00.000Z',
+        focused: false
+    },
+    {
+        id: 'ph_plotlines_2',
+        key: 'plotlines',
+        title: 'Plotlines Phrase',
+        order: 2,
+        instance: 2,
+        label: 'Plotlines 2',
+        started: true,
+        signed_off: false,
+        signed_off_at: null,
+        signed_off_by: null,
+        // The SAME combination of the SAME parent: two chapter pipelines branched off one compiled Summary, which is
+        // exactly the case the old fixed rail rendered as one flat "Phrase 2" row.
+        seed_source: 'compiled',
+        parent_phrase_id: 'ph_summary_1',
+        seed_from_vector_hash: 'ab12cd34ef56ab12',
+        entries: 3,
+        revision: 1,
+        updated_at: '2026-11-11T14:05:00.000Z',
+        focused: false
+    },
+    {
+        id: 'ph_plotlines_3',
+        key: 'plotlines',
+        title: 'Plotlines Phrase',
+        order: 2,
+        instance: 3,
+        label: 'Plotlines 3',
+        started: true,
+        signed_off: false,
+        signed_off_at: null,
+        signed_off_by: null,
+        seed_source: 'compiled',
+        parent_phrase_id: 'ph_summary_1',
+        seed_from_vector_hash: 'ff00aa11bb22cc33',
+        // STARTED AND EMPTY: the row exists, and `entries: 0` is the wire's own answer for a phrase whose Seed was
+        // copied but whose runs have written nothing yet. `started: true` beside it is the promise's spelling of the
+        // same fact, and the pair is the case a reader that guesses from `entries` gets wrong.
+        entries: 0,
+        revision: 0,
+        updated_at: '2026-11-12T07:40:00.000Z',
+        focused: false
+    }
+];
+
+/**
  * T4 (AC2) — ONE CUSTOM PHRASE CATALOG ROW, for tests that want the rail to hold a phrase the Author added.
  *
  * WHY IT IS SEPARATE FROM `PHRASE_CATALOG_ROWS` AND NOT APPENDED TO IT: that list is the desk's mirror of the
@@ -560,7 +675,8 @@ export const PHRASE_CUSTOM_ROW: PhraseCatalogEntry = {
 };
 
 /** The server's sample/critic defaults, mocked for fixtures. */
-export const DEFAULT_SUMMARY_SAMPLING = 3;export const DEFAULT_SUMMARY_CRITICS = 5;
+export const DEFAULT_SUMMARY_SAMPLING = 3;
+export const DEFAULT_SUMMARY_CRITICS = 5;
 
 /** The server's auto-approve default, mocked for fixtures. */
 export const DEFAULT_AUTO_APPROVE_COSTS = ['critical', 'major', 'minor'] as const;
@@ -587,7 +703,6 @@ export const KNOWLEDGE_CATEGORY_ROWS = WORKSPACE_KNOWLEDGE_CATEGORIES.map((key) 
     key,
     title: knowledgeCategoryTitle(key)
 }));
-
 
 /** The server's Story-frame vocabulary, mocked for fixtures. */
 export function fixtureVocabulary(): StoryVocabulary {

@@ -25,8 +25,17 @@ import {
     buildRevisionUnits,
     classifyChapter,
     competingRevisionsFor,
+    // U4 (2026-11-29) — the chapter rows and the approve-all count read ONE scoped list, the same instance cut
+    // every other findings surface uses (`story-contract.findingsForPhraseInstance`, cited there for the rule
+    // and for why a row with no `phrase_id` stays visible).
+    findingsForPhraseInstance,
     findingKindLabel,
     findingKindToken,
+    // U1 (2026-11-29) — the Author's per-row verdict pair on a chapter's findings, and the marker that says a
+    // crew-accepted row (D-35's `approved_by:'auto'`) is closed.
+    CREW_ACCEPTED_NOTICE,
+    isCrewAcceptedFinding,
+    isPendingFinding,
     undoTargetFor
 } from './story-contract';
 import type { StoryActions, StoryViewData } from './story-contract';
@@ -55,6 +64,15 @@ export interface PlotlineChaptersProps {
     title?: string;
     /** The rail's selected chapter; absent means every chapter, grouped as before. */
     onlyChapterRef?: string;
+    /**
+     * U4 (2026-11-29) — THE INSTANCE the frame is standing on, threaded by `StoryView` off
+     * `story-contract.focusedPhraseInstanceId(view, active.panel)`. The §4.6 chapter records below are one list
+     * per Story, but the claims naming them belong to an instance (`Finding.phrase_id`), and the Author clicking
+     * from `Narrative 2` expects the rows `Narrative 2` raised — not every instance's rows at once. Absent means
+     * the desk cannot say (no instance read has landed, the classic lane, a kind with no rows), and the pane
+     * then lists what it always listed: `story-contract.findingsForPhraseInstance`'s one fallback rule.
+     */
+    phraseId?: string | null;
 }
 
 export function PlotlineChapters({
@@ -64,7 +82,8 @@ export function PlotlineChapters({
     liveRuns,
     killedRuns,
     title = 'Plotlines and chapters — the contract beside the prose (U-4)',
-    onlyChapterRef
+    onlyChapterRef,
+    phraseId
 }: PlotlineChaptersProps) {
     const units = buildRevisionUnits(view);
     const shownChapters = onlyChapterRef
@@ -114,16 +133,43 @@ export function PlotlineChapters({
                                 // `related_refs` is this chapter's problem too — the same test the server's
                                 // bulk approve uses (`approve-all` in api/routes.ts), so the number on the
                                 // button is the number of findings the click approves.
-                                const chapterFindings = view.findings.filter(
-                                    (finding) =>
-                                        (finding.target_ref === chapter.id ||
-                                            (finding.related_refs ?? []).includes(chapter.id)) &&
-                                        finding.state !== 'fixed' &&
-                                        finding.state !== 'discarded'
+                                const chapterFindings = findingsForPhraseInstance(
+                                    view.findings.filter(
+                                        (finding) =>
+                                            (finding.target_ref === chapter.id ||
+                                                (finding.related_refs ?? []).includes(chapter.id)) &&
+                                            finding.state !== 'fixed' &&
+                                            finding.state !== 'discarded'
+                                    ),
+                                    phraseId
                                 );
                                 // U-10b: only the queue's rows move — an `unconfirmed` finding is the Editor's
                                 // triage, and an `approved` one is already authorised work (D-34).
+                                // U4 — and the count is the SCOPED list's count: `approvable` derives from
+                                // `chapterFindings`, so "Approve this chapter's findings — N" is the number of
+                                // rows printed above it, never the number the other instance also raised here.
                                 const approvable = chapterFindings.filter((finding) => finding.state === 'confirmed');
+                                // U1 (2026-11-29) — the pair every pending row gets below, bound once per chapter so
+                                // the JSX stays declarative. U-10b's batch stays the chapter-scale move (it answers
+                                // the queue's `confirmed` rows); this is the row-scale one, and it covers BOTH
+                                // pending states — the Author may accept or reject any claim while it is still
+                                // undecided, without waiting for the crew to confirm it first (U1).
+                                const approve = actions.approveFinding
+                                    ? (findingId: string) =>
+                                          void actions.approveFinding?.(
+                                              view.story.id,
+                                              findingId,
+                                              'approved by the Author'
+                                          )
+                                    : undefined;
+                                const discard = actions.discardFinding
+                                    ? (findingId: string) =>
+                                          void actions.discardFinding?.(
+                                              view.story.id,
+                                              findingId,
+                                              'discarded by the Author'
+                                          )
+                                    : undefined;
 
                                 return (
                                     <article className="sv-chapter-row" key={chapter.id}>
@@ -186,8 +232,7 @@ export function PlotlineChapters({
                                                                 data-testid={`finding-${finding.id}-kind`}
                                                             >
                                                                 {findingKindLabel(finding.kind)}
-                                                            </span>
-                                                            {' '}
+                                                            </span>{' '}
                                                             <span className={`sv-finding-cost sv-cost-${finding.cost}`}>
                                                                 {finding.cost}
                                                             </span>
@@ -196,6 +241,50 @@ export function PlotlineChapters({
                                                             {finding.seen_count > 1 ? (
                                                                 <span className="sv-finding-seen">
                                                                     {finding.seen_count}× seen (D-16)
+                                                                </span>
+                                                            ) : null}
+                                                            {/* U1 (2026-11-29) — the row's own verdict, beside the
+                                                                chapter batch: pending rows only, and a row the crew
+                                                                accepted on the Author's behalf (D-35's
+                                                                `approved_by:'auto'`) gets the final sentence instead
+                                                                of a control. The pair is bound or absent, never greyed
+                                                                — an unbound verb prints plain text, as every other
+                                                                findings surface does. */}
+                                                            {isPendingFinding(finding) && (approve || discard) ? (
+                                                                <span
+                                                                    className="sv-chapter-finding-actions"
+                                                                    data-testid={`chapter-finding-${finding.id}-actions`}
+                                                                >
+                                                                    {approve ? (
+                                                                        <>
+                                                                            <button
+                                                                                type="button"
+                                                                                className="button button--ghost sv-chapter-finding-approve"
+                                                                                data-testid={`chapter-finding-${finding.id}-approve`}
+                                                                                onClick={() => approve(finding.id)}
+                                                                            >
+                                                                                Approve
+                                                                            </button>{' '}
+                                                                        </>
+                                                                    ) : null}
+                                                                    {discard ? (
+                                                                        <button
+                                                                            type="button"
+                                                                            className="button button--ghost sv-chapter-finding-discard"
+                                                                            data-testid={`chapter-finding-${finding.id}-discard`}
+                                                                            onClick={() => discard(finding.id)}
+                                                                        >
+                                                                            Discard
+                                                                        </button>
+                                                                    ) : null}
+                                                                </span>
+                                                            ) : null}
+                                                            {isCrewAcceptedFinding(finding) ? (
+                                                                <span
+                                                                    className="sv-chapter-finding-final"
+                                                                    data-testid={`chapter-finding-${finding.id}-final`}
+                                                                >
+                                                                    {CREW_ACCEPTED_NOTICE}
                                                                 </span>
                                                             ) : null}
                                                         </li>
@@ -209,6 +298,14 @@ export function PlotlineChapters({
                                                 names, and it only appears when the chapter holds confirmed
                                                 findings, so it is never a blind batch. The audit line is fixed
                                                 copy, because the click is itself the reason (D-8).
+
+                                                WHY THE BATCH STILL COUNTS `confirmed` ROWS ONLY, now that U1 gives
+                                                the Author a verdict on every PENDING row: this button is the route's
+                                                bulk approve (`api.ts:approveChapterFindings`), and the row's audit
+                                                sentence promises "every confirmed finding on this chapter" — a
+                                                count the route does not perform would be the same over-promise the
+                                                accept's line was corrected for (D-78). The `unconfirmed` rows the
+                                                batch skips are answered one at a time, by the pair on the row above.
                                             */}
                                             {approvable.length > 0 ? (
                                                 <button

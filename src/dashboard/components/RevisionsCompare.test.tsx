@@ -24,7 +24,9 @@ function contestedUnit() {
 function blocksOf(root: ParentNode): string[] {
     return Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,h6,p,ul,ol,table,pre,blockquote,hr')).map((block) => {
         if (block.tagName === 'UL' || block.tagName === 'OL') {
-            return `UL:${Array.from(block.querySelectorAll('li')).map((item) => item.textContent).join('|')}`;
+            return `UL:${Array.from(block.querySelectorAll('li'))
+                .map((item) => item.textContent)
+                .join('|')}`;
         }
 
         return `${block.tagName}:${block.textContent ?? ''}`;
@@ -183,9 +185,7 @@ describe('RevisionsCompare — the Author\u2019s window onto divergence (U-13, D
         expect((columns[1].querySelector('.sv-revision-body') as HTMLElement).textContent).toBe(
             'The index answered in her own voice, and she did not recognise it.'
         );
-        expect(
-            (columns[0].querySelector('.sv-revision-verdict-state') as HTMLElement).textContent
-        ).toBe('hard fail');
+        expect((columns[0].querySelector('.sv-revision-verdict-state') as HTMLElement).textContent).toBe('hard fail');
     });
 
     it('keeps a body the wire sent as fields on one line per field — the newline is the layout (D-7)', () => {

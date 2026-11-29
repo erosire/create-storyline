@@ -104,7 +104,7 @@ function viewWith(findings: Finding[]): StoryViewData {
     return { ...base, story: { ...base.story, pending_kind: 'none' }, ideas: [], findings };
 }
 
-describe('the rail\'s phrase list — the presets, then the workspace\'s customs (AC2)', () => {
+describe("the rail's phrase list — the presets, then the workspace's customs (AC2)", () => {
     // THE CATALOG IS UNREAD, NOT EMPTY. `GET /phrases` has not answered (or refused), and the three presets are
     // facts the desk knows regardless — so the rail keeps drawing the pipeline instead of collapsing to customs-only.
     it('lists the three numbered presets when the catalog is unread, refused, or empty', () => {
@@ -119,7 +119,7 @@ describe('the rail\'s phrase list — the presets, then the workspace\'s customs
         expect(railPhraseSpecs([])).toEqual(expected);
     });
 
-    it('appends the Author\'s phrase after the presets, spelled exactly as the catalog row said it', () => {
+    it("appends the Author's phrase after the presets, spelled exactly as the catalog row said it", () => {
         expect(railPhraseSpecs(CUSTOM_CATALOG)).toEqual([
             { key: 'summary', number: 1, title: 'Summary' },
             { key: 'plotlines', number: 2, title: 'Plotlines' },
@@ -128,7 +128,7 @@ describe('the rail\'s phrase list — the presets, then the workspace\'s customs
         ]);
     });
 
-    it('keeps the catalog\'s order among customs, because that is the order the Author added them in', () => {
+    it("keeps the catalog's order among customs, because that is the order the Author added them in", () => {
         const two: PhraseCatalogEntry[] = [
             ...CUSTOM_CATALOG,
             catalogRow('themes', 'Themes', { description: 'What the book is about.', custom: true })
@@ -162,17 +162,15 @@ describe('the rail\'s phrase list — the presets, then the workspace\'s customs
     // A row the Author left untitled still has to be tellable from the next row, and its key is the word the
     // route addresses anyway (`POST /phrases/:key`).
     it('titles an untitled custom by its key, and drops a blank description rather than printing one', () => {
-        expect(
-            railPhraseSpecs([catalogRow('loose-ends', '   ', { description: '  ', custom: true })])
-        ).toEqual([
+        expect(railPhraseSpecs([catalogRow('loose-ends', '   ', { description: '  ', custom: true })])).toEqual([
             ...STORY_PHRASES,
             { key: 'loose-ends', number: 0, title: 'loose-ends', custom: true }
         ]);
     });
 });
 
-describe('the desk\'s words for a phrase — preset, custom, or a key it has never seen (R4)', () => {
-    it('resolves a custom panel through the catalog, and a preset through the desk\'s own list', () => {
+describe("the desk's words for a phrase — preset, custom, or a key it has never seen (R4)", () => {
+    it("resolves a custom panel through the catalog, and a preset through the desk's own list", () => {
         expect(phraseSpecFor('world-bible', CUSTOM_CATALOG)).toEqual(CUSTOM_SPEC);
         expect(phraseSpecFor('narrative')).toEqual({ key: 'narrative', number: 3, title: 'Narrative' });
     });
@@ -194,11 +192,11 @@ describe('the desk\'s words for a phrase — preset, custom, or a key it has nev
 
     it('prints a custom without a circle number, and a preset with its own', () => {
         expect(phraseLabel(customPhraseSpec(PHRASE_CUSTOM_ROW))).toBe('World Bible');
-        expect(phraseLabel(STORY_PHRASES[0])).toBe('Phrase 1 — Summary');
-        expect(phraseLabel(ALL_STORY_PHRASES[3])).toBe('Phrase 3 — Chapters');
+        expect(phraseLabel(STORY_PHRASES[0])).toBe('Summary');
+        expect(phraseLabel(ALL_STORY_PHRASES[3])).toBe('Chapters');
     });
 
-    it('titles a custom phrase\'s pane from the catalog, and by its key while the read is missing', () => {
+    it("titles a custom phrase's pane from the catalog, and by its key while the read is missing", () => {
         const view = fixtureView();
         const selection: StorySelection = { panel: 'world-bible' };
 
@@ -210,7 +208,7 @@ describe('the desk\'s words for a phrase — preset, custom, or a key it has nev
 describe('findings reach the phrase that owns them (AC1)', () => {
     // The three frames that decide the rule: a row keyed to this phrase, a row keyed to the classic lane's
     // phase-③ word, and a row nobody keyed. The last two are why the filter is not `finding.phrase_key === panel`.
-    it('lists on ③ the rows that are ③\'s work, including the classic lane\'s `chapters` spelling', () => {
+    it("lists on ③ the rows that are ③'s work, including the classic lane's `chapters` spelling", () => {
         const view = viewWith([
             claim('sum-1', 'summary', { target_ref: 'sum1' }),
             claim('nar-1', 'narrative', { target_ref: 'c1' }),
@@ -229,7 +227,7 @@ describe('findings reach the phrase that owns them (AC1)', () => {
 
     // The wire order survives: the panes list rows in the order the server sent them, so a re-sort here would
     // move rows between two fetches and make the pane flicker.
-    it('keeps the wire order rather than sorting a phrase\'s rows', () => {
+    it("keeps the wire order rather than sorting a phrase's rows", () => {
         const view = viewWith([
             claim('z-last', 'narrative', { title: 'z' }),
             claim('a-first', 'narrative', { title: 'a' })
@@ -304,7 +302,7 @@ describe('the directive bar speaks a custom phrase (AC2)', () => {
         });
     });
 
-    it('keeps a preset sentence byte-for-byte, so customs did not move the pipeline\'s words', () => {
+    it("keeps a preset sentence byte-for-byte, so customs did not move the pipeline's words", () => {
         expect(directiveFocus(focusView, { panel: 'summary' })).toEqual({
             label: 'Summary → Editor',
             target: 'the Summary',

@@ -56,6 +56,7 @@ import {
     // T4 (AC1c/AC2) — the phrase pane's own findings filter, and the pair that titles a CUSTOM phrase's pane.
     phraseFindings,
     phraseLabel,
+    phrasePaneTitle,
     phraseSpecFor,
     phraseTitleFor,
     recommendedRevisionId,
@@ -69,6 +70,10 @@ import {
 import type { StorySelection } from './story-nav';
 import {
     isGroupSummary,
+    // U4 (2026-11-29) — the instance a pane's rows belong to: the rail's focus for that kind, or the kind's default
+    // row, or `undefined` when the desk has no instance read. The chapter panes take it as a prop so their findings
+    // rows follow the rail row the Author clicked (`story-contract.findingsForPhraseInstance`).
+    focusedPhraseInstanceId,
     // T-W4 — the phrase question and the phrase-swap view: the route picks the surface from the Setting, and the
     // shared entry components read the phrase slot, so Phrase ② renders through the swapped view.
     isPlotlinesGroups,
@@ -148,9 +153,7 @@ function PhaseThreeControls({
                     story={story}
                     ledgerState={ledgerState}
                     onAccept={
-                        actions.acceptCompletion
-                            ? (storyId) => void actions.acceptCompletion?.(storyId)
-                            : undefined
+                        actions.acceptCompletion ? (storyId) => void actions.acceptCompletion?.(storyId) : undefined
                     }
                 />
             ) : null}
@@ -287,9 +290,7 @@ export function StoryView({
     // what `PhraseSeedPane` prints from that phrase's own read. A KNOWLEDGE panel is not a phrase, so the rail never
     // offers it a Seed row, and `KnowledgePane` already falls back to the whole subdirectory for a ref it cannot
     // resolve, so leaving it ungated is the honest fallback rather than a blank content area.
-    const seedPhrase = seedOpen
-        ? ALL_STORY_PHRASES.find((candidate) => candidate.key === active.panel)
-        : undefined;
+    const seedPhrase = seedOpen ? ALL_STORY_PHRASES.find((candidate) => candidate.key === active.panel) : undefined;
     // T4 (AC2b) — is the rail standing on a phrase the AUTHOR created? `phraseSpecFor` answers a spec for a
     // preset too, so the custom check is the flag itself, not the absence of a branch. With the catalog
     // unread a custom panel key resolves to nothing and the pane falls through to its honest "no rows"
@@ -336,7 +337,9 @@ export function StoryView({
                             title={[
                                 `which phrase the crew's live threads belong to — read off the group rows each thread holds or the phrase its claim key is keyed on (R4, V-3, R10)`,
                                 mark.count > 1 ? `${mark.count} threads on it` : '1 thread on it',
-                                mark.claimKeys.length > 0 ? `claims: ${mark.claimKeys.join(', ')}` : 'no work item claimed yet'
+                                mark.claimKeys.length > 0
+                                    ? `claims: ${mark.claimKeys.join(', ')}`
+                                    : 'no work item claimed yet'
                             ].join(' · ')}
                         >
                             crew: {mark.text}
@@ -353,7 +356,16 @@ export function StoryView({
                 {seedPhrase === undefined ? null : seedPhrase.key === 'summary' ? (
                     <SeedPane view={view} phrase={seedPhrase} />
                 ) : (
-                    <PhraseSeedPane view={view} actions={actions} phrase={seedPhrase} />
+                    <PhraseSeedPane
+                        view={view}
+                        actions={actions}
+                        phrase={seedPhrase}
+                        // S2 (2026-11-29) — the rail row that opened this Seed may have PICKED a Seed source
+                        // (its "+ from this Seed" press, `story-nav.railSpawnTarget`). It rides the selection,
+                        // not the frame, so the pane sees exactly the press that focused it - and only as a
+                        // default: the Author can still change the select.
+                        seedFrom={active.seedFrom}
+                    />
                 )}
 
                 {active.panel === 'summary' && !seedOpen ? (
@@ -398,6 +410,9 @@ export function StoryView({
                             )
                         ) : (
                             <SummaryPane
+                                // U2 - the heading names the instance the rail focused ("Summary 2"), or the kind
+                                // word with no focus; the pane itself takes no frame, so the word is passed in.
+                                paneTitle={phrasePaneTitle(view, 'summary', 'Summary')}
                                 story={story}
                                 summary={view.summary}
                                 revisions={revisions}
@@ -421,9 +436,7 @@ export function StoryView({
                                     story.summary_locked ? backtrackStatement(story, 'summary', view) : undefined
                                 }
                                 onBacktrack={
-                                    actions.backtrack
-                                        ? (phase) => void actions.backtrack?.(story.id, phase)
-                                        : undefined
+                                    actions.backtrack ? (phase) => void actions.backtrack?.(story.id, phase) : undefined
                                 }
                             />
                         )}
@@ -459,7 +472,7 @@ export function StoryView({
                             so a Revision pane or a group pane never grows a second copy of the verb. It renders
                             while the phrase has NOT started (the button, or the sentence saying why not) and as the
                             receipt afterwards, so the Author who starts the phrase from here sees the copied Seed
-                            and the way into Phrase 2 without losing the frame they pressed in.
+                            and the way into Plotlines without losing the frame they pressed in.
                             It is NOT gated on `story.phase === 'summary'`: the compiled Summary stays the phrase's
                             Seed after phase ① signs off, and an Author who reaches the Summary late still has to be
                             able to start the next phrase. */}
@@ -494,12 +507,7 @@ export function StoryView({
                     />
                 ) : null}
                 {active.panel === 'items' ? (
-                    <ItemsPane
-                        knowledge={knowledge}
-                        actions={actions}
-                        storyId={story.id}
-                        selectedRef={active.ref}
-                    />
+                    <ItemsPane knowledge={knowledge} actions={actions} storyId={story.id} selectedRef={active.ref} />
                 ) : null}
 
                 {active.panel === 'plotlines' && !seedOpen ? (
@@ -518,6 +526,13 @@ export function StoryView({
                                     actions={actions}
                                     selection={active}
                                     onSelect={onSelect}
+                                    // D-76 / S3 — the family tree's edge resolves against the PARENT's combination
+                                    // list, and the parent on this frame is the Summary read: a Plotlines instance's
+                                    // Seed is `(parent_phrase_id, seed_from_vector_hash)`, the hash of one of the
+                                    // Summary's certified Overviews (`routes.ts`'s lineage write). The swapped view
+                                    // puts Phrase ②'s own read in `view.phrase`, so the Summary's `vectors` are read
+                                    // off the UNSWAPPED frame here — the only place in this file that still has it.
+                                    seedVectors={view.phrase?.vectors}
                                 />
                             ) : (
                                 <PlotlinesEntryPane
@@ -558,18 +573,18 @@ export function StoryView({
                             killedRuns={killedRuns}
                             // T-W4 — the numbering moved with the rail: Phrase ② is Plotlines, so Chapters is ③.
                             // The pane's heading and the rail's vocabulary are one fact (`story-nav.ALL_STORY_PHRASES`).
-                            title="Chapters — Phrase 3"
+                            // U4 (2026-11-29) — the findings rows under each chapter are cut to the Phrase-③ instance
+                            // the rail is standing on — the same kind the heading above is titled from. With no
+                            // instance read in the frame the helper answers `undefined` and the pane lists everything
+                            // it always listed (`story-contract.findingsForPhraseInstance`'s fallback).
+                            phraseId={focusedPhraseInstanceId(view, 'narrative')}
+                            title={phrasePaneTitle(view, 'narrative', 'Chapters')}
                             onlyChapterRef={active.ref}
                         />
                         {/* T6 — the close-out half moved into `PhaseThreeControls`, because phase 3 gained a second
                             surface and the conditions are the PHASE's, not the pane's. The rendered tree here is the
                             same fragment in the same order. */}
-                        <PhaseThreeControls
-                            view={view}
-                            actions={actions}
-                            lock={lock}
-                            ledgerState={ledgerState}
-                        />
+                        <PhaseThreeControls view={view} actions={actions} lock={lock} ledgerState={ledgerState} />
                     </>
                 ) : null}
 
@@ -598,15 +613,14 @@ export function StoryView({
                                 // says `Narrative` for every book, and a pane heading that said `Chapters` under a rail
                                 // lit on `Narrative` is the two-name-for-one-thing defect the rail vocabulary exists to
                                 // stop. The records underneath are the §4.6 chapters either way.
-                                title="Narrative — Phrase 3"
+                                // U4 (2026-11-29) — and the findings under those records follow the SAME row: the
+                                // classic-lane mount is still the Narrative pane, so it scopes to the Narrative
+                                // instance the rail focused, exactly as the prose lane's entry panes do.
+                                phraseId={focusedPhraseInstanceId(view, 'narrative')}
+                                title={phrasePaneTitle(view, 'narrative')}
                                 onlyChapterRef={active.ref}
                             />
-                            <PhaseThreeControls
-                                view={view}
-                                actions={actions}
-                                lock={lock}
-                                ledgerState={ledgerState}
-                            />
+                            <PhaseThreeControls view={view} actions={actions} lock={lock} ledgerState={ledgerState} />
                         </>
                     ) : (
                         <>
@@ -634,12 +648,7 @@ export function StoryView({
                                 completion prompt and the accept belong here — an Author standing on the chapter prose
                                 is standing on the last phase of the loop, and a desk that hid the control until they
                                 found the classic pane would read as a book that never finishes. */}
-                            <PhaseThreeControls
-                                view={view}
-                                actions={actions}
-                                lock={lock}
-                                ledgerState={ledgerState}
-                            />
+                            <PhaseThreeControls view={view} actions={actions} lock={lock} ledgerState={ledgerState} />
                         </>
                     )
                 ) : null}
@@ -727,12 +736,7 @@ export function StoryView({
                     This single route serves presets and customs alike; the Seed leaf and the folders are
                     excluded by `phraseFindingsPane`, not by a panel list that would drift behind the rail. */}
                 {phraseFindingsPane ? (
-                    <PhraseFindings
-                        view={view}
-                        phraseKey={active.panel}
-                        phrases={phrases}
-                        actions={actions}
-                    />
+                    <PhraseFindings view={view} phraseKey={active.panel} phrases={phrases} actions={actions} />
                 ) : null}
                 {active.panel === 'digest' ? <DigestPane view={view} /> : null}
                 {active.panel === 'settings' ? <SettingsPane view={view} actions={actions} /> : null}

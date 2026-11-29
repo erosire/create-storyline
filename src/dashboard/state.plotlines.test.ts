@@ -26,13 +26,7 @@ import {
     type StreamKind,
     type StoryPatch
 } from './api';
-import {
-    fakeHarness,
-    groupedPhraseView,
-    phraseDetailView,
-    storyRow,
-    storyView
-} from './testing/shell-fakes';
+import { fakeHarness, groupedPhraseView, phraseDetailView, storyRow, storyView } from './testing/shell-fakes';
 
 /**
  * Two books with Phrase ② in the state the test asks for. `mode` is the projected dial — it travels on the
@@ -156,9 +150,7 @@ function harness(
 
 /** The Phrase ② read's calls, as plain story ids. */
 function detailCalls(client: ApiClient): string[] {
-    return (client.getPhraseDetail as unknown as { mock: { calls: string[][] } }).mock.calls.map(
-        (call) => call[0]
-    );
+    return (client.getPhraseDetail as unknown as { mock: { calls: string[][] } }).mock.calls.map((call) => call[0]);
 }
 
 /**
@@ -350,7 +342,10 @@ describe('the store — the Phrase ② verbs commit the receipt, not a guess (T-
         const { store } = harness({
             mode: 'groups',
             revisePhraseEntry: async () => {
-                throw new ApiError(409, 'the Writer is rewriting this entry: the revise route refuses until the pass lands');
+                throw new ApiError(
+                    409,
+                    'the Writer is rewriting this entry: the revise route refuses until the pass lands'
+                );
             }
         });
 
@@ -405,9 +400,9 @@ describe('the store — the Seed proofread answers the card, not the snapshot (R
         const storyReads = (world.client.getStory as unknown as { mock: { calls: unknown[][] } }).mock.calls.length;
         const detailReads = detailCalls(world.client);
 
-        expect(await world.store.requestSeedCleanup('s1', 'plotlines', 'A mapmaker she find her own coastline.')).toEqual(
-            proposal
-        );
+        expect(
+            await world.store.requestSeedCleanup('s1', 'plotlines', 'A mapmaker she find her own coastline.')
+        ).toEqual(proposal);
 
         // THE ARGUMENTS, verbatim: the draft rides in the query, so this list IS the claim that the pass read the
         // text the card was holding.
@@ -416,7 +411,9 @@ describe('the store — the Seed proofread answers the card, not the snapshot (R
         // NO REFETCH, IN EITHER SLOT. The read changed no row, so re-reading the Story and the Phrase ② surface
         // would be work bought for nothing — and the hazard is concrete: the handoff card would re-render, and its
         // proposal area would be re-mounted under a draft the Author is still typing.
-        expect((world.client.getStory as unknown as { mock: { calls: unknown[][] } }).mock.calls).toHaveLength(storyReads);
+        expect((world.client.getStory as unknown as { mock: { calls: unknown[][] } }).mock.calls).toHaveLength(
+            storyReads
+        );
         expect(detailCalls(world.client)).toEqual(detailReads);
 
         // THE PROPOSAL IS NOT A RECORD: it goes to the caller and nowhere else. Nothing in the snapshot grew a slot
@@ -428,7 +425,11 @@ describe('the store — the Seed proofread answers the card, not the snapshot (R
     it('a guard refusal is a VALUE, not the shell’s failure line (AC3)', async () => {
         const world = harness({
             requestPhraseSeedCleanup: vi.fn(
-                async (): Promise<SeedCleanupProposal> => ({ ok: false, source_hash: '9b8387ee', refusal: 'numbers_lost' })
+                async (): Promise<SeedCleanupProposal> => ({
+                    ok: false,
+                    source_hash: '9b8387ee',
+                    refusal: 'numbers_lost'
+                })
             )
         });
 

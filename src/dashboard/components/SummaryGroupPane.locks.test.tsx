@@ -65,7 +65,7 @@ function viewWithPremise(overrides: Partial<PhraseGroupRow>, editorGroupLocking 
 
     return fixtureView({
         editorGroupLocking,
-        phrase: { ...phrase, groups },
+        phrase: { ...phrase, groups }
     });
 }
 
@@ -84,13 +84,7 @@ describe('SummaryGroupPane — locking a group in (R1)', () => {
         // The clean five rows (`shell-fakes.groupedPhraseView`): every group written once and none Writer-held,
         // which is the state where the lock verb is live. The mid-review fixture's Premise is at Revision 3 and
         // its Theme is held by the Writer, so it cannot stand in for "a group the route would take".
-        render(
-            <SummaryGroupPane
-                view={groupedView()}
-                actions={fixtureActions().actions}
-                groupId="grp-premise"
-            />
-        );
+        render(<SummaryGroupPane view={groupedView()} actions={fixtureActions().actions} groupId="grp-premise" />);
 
         expect(screen.getByRole('button', { name: 'Lock this group in' }).hasAttribute('disabled')).toBe(false);
         expect(screen.queryByRole('button', { name: 'Unlock this group' })).toBeNull();
@@ -298,9 +292,7 @@ describe('SummaryGroupPane — the lock route said no (R1, L-13)', () => {
 
 describe('SummaryGroupPane — why a lock control is shut (R1, R4, U-16)', () => {
     it('refuses to lock a group that has nothing written, in the wire’s own terms', () => {
-        render(
-            <SummaryGroupPane view={midReviewView()} actions={fixtureActions().actions} groupId="grp-ending" />
-        );
+        render(<SummaryGroupPane view={midReviewView()} actions={fixtureActions().actions} groupId="grp-ending" />);
 
         const lock = screen.getByRole('button', { name: 'Lock this group in' });
 
@@ -311,9 +303,7 @@ describe('SummaryGroupPane — why a lock control is shut (R1, R4, U-16)', () =>
     });
 
     it('refuses to lock a group the Writer is replacing, which is the same read the route refuses with (R4)', () => {
-        render(
-            <SummaryGroupPane view={midReviewView()} actions={fixtureActions().actions} groupId="grp-theme" />
-        );
+        render(<SummaryGroupPane view={midReviewView()} actions={fixtureActions().actions} groupId="grp-theme" />);
 
         const lock = screen.getByRole('button', { name: 'Lock this group in' });
 

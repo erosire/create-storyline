@@ -34,7 +34,7 @@ import { StoriesPanel } from './components/StoriesPanel';
 import { StoryOutline } from './components/StoryOutline';
 import { StoryView } from './components/StoryView';
 import { TopBar } from './components/TopBar';
-import { DEFAULT_STORY_SELECTION, phraseLandingSelection } from './components/story-nav';
+import { DEFAULT_STORY_SELECTION, phraseLandingSelection, phraseSpecFor } from './components/story-nav';
 import type { StoryPhraseKey, StorySelection } from './components/story-nav';
 import { DashboardContext, defaultDashboardStore, useDashboard, useDashboardStore, type DashboardStore } from './state';
 import { shellActions, storyFrame, storyViewData } from './shell-binding';
@@ -95,6 +95,12 @@ function Shell() {
         // the add/remove verbs below refresh THIS slot. Destructured whole because `null` ("unread") is a
         // meaning the rail renders, not something to default away.
         phraseCatalog,
+        // S2 (2026-11-29) - the rail's TREE rows, their failure, and the instance each Story's frame is FOCUSED on.
+        // Destructured whole for the standing reason: absent ("unread") is a meaning the rail renders - the kind rows
+        // it falls back to - and defaulting it away would paint an empty tree over a book with four Summaries.
+        phraseInstances,
+        phraseInstanceErrors,
+        activePhraseIds,
     } = useDashboard();
 
     // The stream is the Dashboard's pulse: one subscription for the whole shell, torn down on
@@ -176,7 +182,14 @@ function Shell() {
               activeStoryId ? narrativeErrors[activeStoryId] : undefined,
               // T4 — the accept's receipt, per Story, so the line under the Accept control is the receipt THIS
               // book's last lock answered with. Absent for a book that never pressed it.
-              activeStoryId ? phaseLockReceipts[activeStoryId] : undefined
+              activeStoryId ? phaseLockReceipts[activeStoryId] : undefined,
+              // S2 (2026-11-29) - the rail's TREE, its failure and the instance the frame is FOCUSED on, per Story for
+              // the same reason the reads are: the rail lists ROWS, and a Story holds several instances of one kind.
+              // `undefined` (no Story open, or a read that has not landed) is what keeps the rail on the kind rows it
+              // already renders rather than an empty list.
+              activeStoryId ? phraseInstances[activeStoryId] : undefined,
+              activeStoryId ? phraseInstanceErrors[activeStoryId] : undefined,
+              activeStoryId ? activePhraseIds[activeStoryId] : undefined
           ) as unknown as StoryViewData)
         : undefined;
     const now = new Date().toISOString();
@@ -195,6 +208,22 @@ function Shell() {
     const selectPanel = (next: StorySelection): void => {
         void store.selectAgent(null);
         setSelection(next);
+
+        // S2 (2026-11-29) - a rail row that ADDRESSES an instance moves the frame's focus with it, so the pane, its
+        // reads and every write body it sends name the SAME row the Author clicked. Two halves to the rule:
+        //   - a phrase row carrying `phrase` sets it, and a kind-level phrase row (an unstarted kind) CLEARS it,
+        //     because "no focus" is the server's default row for that kind;
+        //   - a folder or knowledge press says NOTHING about which Summary is live, so it leaves the focus alone.
+        //     Clearing there would drop a book back to its default instance under an Author who never left the phrase.
+        if (activeStoryId === null) return;
+
+        const focused = (store.getSnapshot().activePhraseIds[activeStoryId] ?? '').trim();
+        const nextFocus = (next.phrase ?? '').trim();
+
+        if (nextFocus === focused) return;
+        if (nextFocus.length === 0 && phraseSpecFor(next.panel, phraseCatalog) === undefined) return;
+
+        void store.setActivePhrase(activeStoryId, nextFocus.length > 0 ? nextFocus : null);
     };
 
     /**
@@ -266,6 +295,13 @@ function Shell() {
                                 phrases={phraseCatalog}
                                 onCreatePhrase={(input) => void store.createPhrase(input)}
                                 onRemovePhrase={(key) => void store.removePhrase(key)}
+                                // S2 (2026-11-29) - "+ phrase" on the rail STARTS AN INSTANCE, which is a different act
+                                // from adding a phrase KIND (`onCreatePhrase`): the kind is workspace data and the
+                                // instance is this book's row. `state.ts:startPhrase` re-reads the instance list through
+                                // `mutate`'s fan-out, so the new row is on the rail in the frame the press landed in.
+                                onStartPhrase={(key, input) =>
+                                    void store.startPhrase(activeStoryId ?? '', key, input)
+                                }
                             />
                         ) : null}
                     </div>

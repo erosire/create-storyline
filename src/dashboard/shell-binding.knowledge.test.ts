@@ -45,9 +45,9 @@ async function bound() {
 
 /** The POST bodies the binding put on the wire, in order. */
 function posted(client: Awaited<ReturnType<typeof bound>>['client']): KnowledgeRequestInput[] {
-    return (
-        client.createKnowledgeRequest as unknown as { mock: { calls: [KnowledgeRequestInput][] } }
-    ).mock.calls.map(([input]) => input);
+    return (client.createKnowledgeRequest as unknown as { mock: { calls: [KnowledgeRequestInput][] } }).mock.calls.map(
+        ([input]) => input
+    );
 }
 
 describe('shell-binding — a knowledge request carries no Story (T2, R6)', () => {
@@ -71,9 +71,9 @@ describe('shell-binding — a knowledge request carries no Story (T2, R6)', () =
 
         expect(posted(client)).toEqual([{ kind: 'locations', subject: 'the sealed stack' }]);
         // The directive is the story-scoped route: it carries the book, and the request never does.
-        expect(
-            (client.sendDirective as unknown as { mock: { calls: unknown[][] } }).mock.calls
-        ).toEqual([['story_1', 'open the stack', []]]);
+        expect((client.sendDirective as unknown as { mock: { calls: unknown[][] } }).mock.calls).toEqual([
+            ['story_1', 'open the stack', []]
+        ]);
         expect(Object.keys(posted(client)[0])).toEqual(['kind', 'subject']);
     });
 

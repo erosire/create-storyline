@@ -192,13 +192,7 @@ describe('story-contract — identity is the id string, order is only for displa
         };
         const view = fixtureView({ phrase: shuffled });
 
-        expect(phraseGroups(view).map((row) => row.key)).toEqual([
-            'premise',
-            'promise',
-            'theme',
-            'tone',
-            'ending'
-        ]);
+        expect(phraseGroups(view).map((row) => row.key)).toEqual(['premise', 'promise', 'theme', 'tone', 'ending']);
         expect(phraseGroupById(view, 'grp-tone')?.title).toBe('Tone');
         // A reorder moves the DISPLAY without moving the ADDRESS.
         expect(phraseGroups(view)[1].id).toBe('grp-promise');
@@ -239,11 +233,7 @@ describe('story-contract — a finding’s groups are the server’s scope, not 
     it('counts open findings per group, and splits them at the Summary’s own cost bar', () => {
         const view = midReview();
 
-        expect(groupOpenFindings(view, 'grp-promise').map((row) => row.id)).toEqual([
-            'f-cross',
-            'f-wide',
-            'f-minor'
-        ]);
+        expect(groupOpenFindings(view, 'grp-promise').map((row) => row.id)).toEqual(['f-cross', 'f-wide', 'f-minor']);
         expect(groupBlockingFindings(view, 'grp-promise').map((row) => row.id)).toEqual(['f-cross', 'f-wide']);
         // `auto_approve: ['critical','major']` on this Story, so the minor note is a note.
         expect(groupBlockingFindings(view, 'grp-premise').map((row) => row.id)).toEqual(['f-wide']);
@@ -397,7 +387,13 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
                 complete: false,
                 groups: base.phrase!.reviewed.groups.map((row) =>
                     row.key === 'ending'
-                        ? { ...row, selected_revision: null, selected_id: null, clean_run_ref: null, gap: 'unwritten' as const }
+                        ? {
+                              ...row,
+                              selected_revision: null,
+                              selected_id: null,
+                              clean_run_ref: null,
+                              gap: 'unwritten' as const
+                          }
                         : row
                 )
             }
@@ -521,12 +517,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(groupTasksLeftByAccept(mixed).map((row) => row.id)).toEqual(['t-blocked', 't-blocked-2']);
         expect(summaryAcceptLeftovers(mixed)).toEqual({ findings: 1, tasks: 2, blocked: 2 });
         // The QUEUE number the Overview prints is still the wider one — proof the statement stopped borrowing it.
-        expect(groupOpenTasks(mixed).map((row) => row.id)).toEqual([
-            't-open',
-            't-claimed',
-            't-blocked',
-            't-blocked-2'
-        ]);
+        expect(groupOpenTasks(mixed).map((row) => row.id)).toEqual(['t-open', 't-claimed', 't-blocked', 't-blocked-2']);
 
         const gate = lockCheck(signOffFrame(mixed));
 
@@ -536,7 +527,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(gate.statement).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
                 ', voids 1 open finding on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
-                ' leaves 2 blocked tasks for you, and starts Phrase 2 from the compiled Summary (D-72).'
+                ' leaves 2 blocked tasks for you, and starts Plotlines from the compiled Summary (D-72).'
         );
         // THE OVERSTATEMENT IT CAN NO LONGER MAKE: the read carries 6 queue rows and the queue is 4 open rows
         // wide, and neither number may appear in the "closes" clause — only the 2 the sweep moves.
@@ -552,7 +543,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(blockedOnly.reasons).toEqual([]);
         expect(blockedOnly.statement).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', leaves 1 blocked task for you, and starts Phrase 2 from the compiled Summary (D-72).'
+                ', leaves 1 blocked task for you, and starts Plotlines from the compiled Summary (D-72).'
         );
     });
 
@@ -572,7 +563,14 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
             findings: [
                 // The legacy "the Overview as a whole" claim: `findingGroupScope` resolves it to all five
                 // entries, which is why the read sends `targeted` filled in even though the row named none.
-                finding({ id: 'f-unconf', state: 'unconfirmed', cost: 'major', group_refs: [], unscoped: true, targeted: GROUP_IDS }),
+                finding({
+                    id: 'f-unconf',
+                    state: 'unconfirmed',
+                    cost: 'major',
+                    group_refs: [],
+                    unscoped: true,
+                    targeted: GROUP_IDS
+                }),
                 finding({ id: 'f-conf', state: 'confirmed', cost: 'critical', targeted: ['grp-premise'] }),
                 // A cost the dial tolerates: in the void, out of the review band's blocking half.
                 finding({ id: 'f-appr', state: 'approved', cost: 'minor', targeted: ['grp-theme'] }),
@@ -588,7 +586,12 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         // the review band, and the only reason this file needs it is that the two lists answer different questions.
         expect(ACCEPT_VOIDED_FINDING_STATES).toEqual(['unconfirmed', 'confirmed', 'approved', 'disputed']);
         // EACH ROW, accounted for: the four live claims the sweep discards, and no terminal row.
-        expect(groupFindingsVoidedByAccept(five).map((row) => row.id)).toEqual(['f-unconf', 'f-conf', 'f-appr', 'f-disp']);
+        expect(groupFindingsVoidedByAccept(five).map((row) => row.id)).toEqual([
+            'f-unconf',
+            'f-conf',
+            'f-appr',
+            'f-disp'
+        ]);
         expect(summaryAcceptLeftovers(five)).toEqual({ findings: 4, tasks: 0, blocked: 0 });
 
         // THE REVIEW BAND IS A DIFFERENT QUESTION, and the two numbers sit on the same card
@@ -605,7 +608,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(gate.reasons).toEqual([]);
         expect(gate.statement).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', voids 4 open findings on the Summary phrase, and starts Phrase 2 from the compiled Summary (D-72).'
+                ', voids 4 open findings on the Summary phrase, and starts Plotlines from the compiled Summary (D-72).'
         );
         // THE TOO-LOW NUMBER THE OLD CODE PRINTED, and the every-row-in-the-read number it could never print:
         // the clause names what the click discards, which is neither of those.
@@ -615,7 +618,9 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         // THE REAL FRAME'S SHAPE: a book whose ONLY leftover is a `disputed` claim. The sweep discards it
         // (`lock-accept.test.ts`'s `finding_3`), so the line must carry a clause at all — the old copy printed
         // the bare lock sentence and the receipt answered 1.
-        const onlyDisputed = grouped({ findings: [finding({ id: 'f-disp', state: 'disputed', targeted: ['grp-tone'] })] });
+        const onlyDisputed = grouped({
+            findings: [finding({ id: 'f-disp', state: 'disputed', targeted: ['grp-tone'] })]
+        });
 
         expect(summaryAcceptLeftovers(onlyDisputed)).toEqual({ findings: 1, tasks: 0, blocked: 0 });
         expect(lockCheck(signOffFrame(onlyDisputed)).statement).toContain('voids 1 open finding on the Summary phrase');
@@ -630,7 +635,9 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         // write). Counting it would promise a void this click does not perform.
         const mixedIds = ['grp-ending', 'grp-chapter_1'];
         const mixed = grouped({
-            findings: [finding({ id: 'f-mixed', state: 'confirmed', cost: 'major', group_refs: mixedIds, targeted: mixedIds })]
+            findings: [
+                finding({ id: 'f-mixed', state: 'confirmed', cost: 'major', group_refs: mixedIds, targeted: mixedIds })
+            ]
         });
 
         // The read DOES carry the row — so the exclusion below is a scope decision, not a missing row.
@@ -641,7 +648,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         // And the clause goes with it: the sentence states only the acts that really happen.
         expect(lockCheck(signOffFrame(mixed)).statement).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', and starts Phrase 2 from the compiled Summary (D-72).'
+                ', and starts Plotlines from the compiled Summary (D-72).'
         );
     });
 
@@ -667,7 +674,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(gate.reasons).toEqual([]);
         expect(gate.statement).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', closes 1 open task in the queue as wontfix, and starts Phrase 2 from the compiled Summary (D-72).'
+                ', closes 1 open task in the queue as wontfix, and starts Plotlines from the compiled Summary (D-72).'
         );
     });
 
@@ -762,7 +769,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(gate.statement).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
                 ', voids 3 open findings on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
-                ' and starts Phrase 2 from the compiled Summary (D-72).'
+                ' and starts Plotlines from the compiled Summary (D-72).'
         );
 
         const clean = lockCheck(signOffFrame(grouped()));
@@ -773,7 +780,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         // really happen, and never an empty "voids 0 findings".
         expect(clean.statement).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', and starts Phrase 2 from the compiled Summary (D-72).'
+                ', and starts Plotlines from the compiled Summary (D-72).'
         );
     });
 
@@ -801,7 +808,14 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
                     ...busy.phrase!,
                     findings: [
                         finding({ id: 'f-crit', targeted: ['grp-promise'] }),
-                        finding({ id: 'f-wide', cost: 'major', state: 'approved', unscoped: true, group_refs: [], targeted: [] })
+                        finding({
+                            id: 'f-wide',
+                            cost: 'major',
+                            state: 'approved',
+                            unscoped: true,
+                            group_refs: [],
+                            targeted: []
+                        })
                     ],
                     tasks: [task({ id: 't-1', state: 'claimed' }), task({ id: 't-2', state: 'open' })]
                 }
@@ -955,7 +969,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         // is the clause about the accept's COUNTS: those read the phrase rows, and a sampling book has none, so its
         // sentence is the short D-72 one rather than the grouped book's "voids N findings and closes M tasks".
         expect(lockCheck(sampling).statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Phrase 2 from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Plotlines from the compiled Summary (D-72).'
         );
     });
 });
@@ -993,13 +1007,17 @@ describe('story-contract — the group’s score trail (T3)', () => {
         // `0.84` and `84` are the same claim in two notations, and `1` is the fraction's top, not one percent.
         // A value off the end of the scale is clamped rather than printed: `118%` on a 320px rail is a bug
         // pretending to be a score, and a negative is the same claim upside down.
-        expect(
-            [0.84, 84, 1, 0, 0, 84.6, 118, -5].map((value) => phraseScorePercent(value))
-        ).toEqual([84, 84, 100, 0, 0, 85, 100, 0]);
+        expect([0.84, 84, 1, 0, 0, 84.6, 118, -5].map((value) => phraseScorePercent(value))).toEqual([
+            84, 84, 100, 0, 0, 85, 100, 0
+        ]);
     });
 
     it('drops a pass whose value is not a number instead of printing `NaN%`', () => {
-        const group = scoredGroup([pass(Number.NaN, '2026-11-09T12:00:00.000Z', 'vh-3'), pass(70, '2026-11-08T12:00:00.000Z', 'vh-2'), pass(Number.POSITIVE_INFINITY, '2026-11-07T12:00:00.000Z', 'vh-1')]);
+        const group = scoredGroup([
+            pass(Number.NaN, '2026-11-09T12:00:00.000Z', 'vh-3'),
+            pass(70, '2026-11-08T12:00:00.000Z', 'vh-2'),
+            pass(Number.POSITIVE_INFINITY, '2026-11-07T12:00:00.000Z', 'vh-1')
+        ]);
 
         // Only the finite row survives, so the newest real pass is 70 and there is nothing before it.
         expect(groupScores(group)).toEqual([pass(70, '2026-11-08T12:00:00.000Z', 'vh-2')]);
@@ -1075,10 +1093,12 @@ describe('story-contract — the group’s score trail (T3)', () => {
 
         expect(phraseOverallScore(grouped({ groups: spread }))).toBe(40);
         // …and the mean is taken over the unrounded percents and rounded ONCE: 80.5 goes up, to 81.
-        const tie = groupedPhraseView('s1').groups.slice(0, 2).map((row, index) => ({
-            ...row,
-            scores: [pass(index === 0 ? 80 : 81, '2026-11-09T12:00:00.000Z')]
-        }));
+        const tie = groupedPhraseView('s1')
+            .groups.slice(0, 2)
+            .map((row, index) => ({
+                ...row,
+                scores: [pass(index === 0 ? 80 : 81, '2026-11-09T12:00:00.000Z')]
+            }));
 
         expect(phraseOverallScore(grouped({ groups: tie }))).toBe(81);
     });
@@ -1170,9 +1190,7 @@ describe('story-contract — the Reviewed Summary’s decisions (D-67, D-68)', (
     it('says why each group is missing, one sentence per wire token, and none for a selected group', () => {
         // Four different waits, four different sentences. `issues_open` outranks `no_clean_revision` because
         // the finding is what the Author can actually act on.
-        expect(
-            reviewedGaps(reviewed('pending')).map((row) => [row.reviewed.key, row.reason])
-        ).toEqual([
+        expect(reviewedGaps(reviewed('pending')).map((row) => [row.reviewed.key, row.reason])).toEqual([
             ['promise', 'has open issues'],
             ['theme', 'nothing written yet'],
             ['tone', 'awaiting a clean pass']
@@ -1183,9 +1201,9 @@ describe('story-contract — the Reviewed Summary’s decisions (D-67, D-68)', (
         expect(reviewedGapReason(waiting.phrase?.reviewed?.groups[0] as never)).toBe('');
         // An unknown gap token is reported as itself rather than guessed away: the pane may not invent a
         // reason the wire did not send.
-        expect(
-            reviewedGapReason({ gap: 'retired', issues_open: false, selected_revision: null } as never)
-        ).toBe('awaiting a clean pass (retired)');
+        expect(reviewedGapReason({ gap: 'retired', issues_open: false, selected_revision: null } as never)).toBe(
+            'awaiting a clean pass (retired)'
+        );
     });
 
     it('names the unresolved issues holding a clean pass back, by group TITLE rather than by key', () => {
@@ -1223,9 +1241,7 @@ describe('story-contract — the Reviewed Summary’s decisions (D-67, D-68)', (
     it('joins each reviewed row to the score that judged the CLEAN vector, not the live rows’ pass', () => {
         // The two lists carry DIFFERENT numbers on purpose (79/71/66/83/62 for `vh-clean-1`, 84/76/70/88/66
         // for the live `vh-9` pass), so a wrong join is visible rather than plausible.
-        expect(
-            reviewedGroupRows(reviewed('ready')).map((row) => [row.title, row.score, row.superseded])
-        ).toEqual([
+        expect(reviewedGroupRows(reviewed('ready')).map((row) => [row.title, row.score, row.superseded])).toEqual([
             ['Premise', 79, false],
             ['Promise', 71, false],
             ['Theme', 66, false],
@@ -1242,9 +1258,9 @@ describe('story-contract — the Reviewed Summary’s decisions (D-67, D-68)', (
             undefined
         ]);
         // And the drop the confirmation step names is exactly the superseded set.
-        expect(reviewedSupersededGroups(reviewed('ready')).map((row) => [row.title, row.reviewed.latest_revision])).toEqual([
-            ['Ending', 3]
-        ]);
+        expect(
+            reviewedSupersededGroups(reviewed('ready')).map((row) => [row.title, row.reviewed.latest_revision])
+        ).toEqual([['Ending', 3]]);
         expect(reviewedSupersededGroups(reviewed('pending'))).toEqual([]);
     });
 

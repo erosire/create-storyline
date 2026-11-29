@@ -68,7 +68,10 @@ describe('CostDistributionPanel — the number behind a triage with no appeal (d
 
     it('renders a cost the server never reported as zero, never as a missing row', () => {
         render(
-            <CostDistributionPanel distribution={{ confirmed_per_cost: { critical: 1 } as never, downgrades: 2 }} costs={COSTS} />
+            <CostDistributionPanel
+                distribution={{ confirmed_per_cost: { critical: 1 } as never, downgrades: 2 }}
+                costs={COSTS}
+            />
         );
 
         // The four costs are the fixed list (§4.1 `auto_approve` doubles as the dial), so a partial

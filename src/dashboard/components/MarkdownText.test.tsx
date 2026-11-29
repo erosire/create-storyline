@@ -31,17 +31,17 @@ const OVERVIEW = [
 
 /** Every block MarkdownText emitted, in DOM order, as `TAG:text` — one exact string per block. */
 function blocks(root: ParentNode): string[] {
-    return Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,h6,p,ul,ol,table,pre,blockquote,hr')).map(
-        (block) => {
-            if (block.tagName === 'UL' || block.tagName === 'OL') {
-                // A list's own textContent joins items without separators, which hides a dropped item; the
-                // items are listed instead, so `- a` / `- b` is one entry each.
-                return `UL:${Array.from(block.querySelectorAll('li')).map((item) => item.textContent).join('|')}`;
-            }
-
-            return `${block.tagName}:${block.textContent ?? ''}`;
+    return Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,h6,p,ul,ol,table,pre,blockquote,hr')).map((block) => {
+        if (block.tagName === 'UL' || block.tagName === 'OL') {
+            // A list's own textContent joins items without separators, which hides a dropped item; the
+            // items are listed instead, so `- a` / `- b` is one entry each.
+            return `UL:${Array.from(block.querySelectorAll('li'))
+                .map((item) => item.textContent)
+                .join('|')}`;
         }
-    );
+
+        return `${block.tagName}:${block.textContent ?? ''}`;
+    });
 }
 
 describe('MarkdownText — the Markdown source becomes prose, not the other way round', () => {
@@ -72,7 +72,9 @@ describe('MarkdownText — the Markdown source becomes prose, not the other way 
     it('renders the GFM constructs an agent writes: list, table, task list, fenced code', () => {
         const { container } = render(
             <MarkdownText>
-                {'## Criteria\n\n- a\n- b\n\n| Group | Score |\n| --- | --- |\n| Premise | 79 |\n\n- [x] passed\n\n```ts\nconst ok = true;\n```\n'}
+                {
+                    '## Criteria\n\n- a\n- b\n\n| Group | Score |\n| --- | --- |\n| Premise | 79 |\n\n- [x] passed\n\n```ts\nconst ok = true;\n```\n'
+                }
             </MarkdownText>
         );
         const wrapper = container.querySelector('.sv-markdown') as HTMLElement;
@@ -84,10 +86,7 @@ describe('MarkdownText — the Markdown source becomes prose, not the other way 
             Array.from(wrapper.querySelectorAll('ul')!).map((list) =>
                 Array.from(list.querySelectorAll('li')).map((item) => item.textContent)
             )
-        ).toEqual([
-            ['a', 'b'],
-            [' passed']
-        ]);
+        ).toEqual([['a', 'b'], [' passed']]);
         expect(wrapper.querySelector('thead th')?.textContent).toBe('Group');
         expect(Array.from(wrapper.querySelectorAll('tbody td')!).map((cell) => cell.textContent)).toEqual([
             'Premise',
@@ -135,8 +134,26 @@ describe('MarkdownText — the Markdown source becomes prose, not the other way 
  */
 function renderedLines(root: ParentNode): string[] {
     const BLOCK = new Set([
-        'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE',
-        'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'HR', 'DIV'
+        'H1',
+        'H2',
+        'H3',
+        'H4',
+        'H5',
+        'H6',
+        'P',
+        'UL',
+        'OL',
+        'LI',
+        'BLOCKQUOTE',
+        'PRE',
+        'TABLE',
+        'THEAD',
+        'TBODY',
+        'TR',
+        'TH',
+        'TD',
+        'HR',
+        'DIV'
     ]);
     const lines: string[] = [];
     let current = '';
@@ -234,7 +251,11 @@ describe('MarkdownText — every line break the writer installed survives render
         // `story-contract.ts:revisionBodyText`'s object branch then emits `key: value` joined with ONE `\n`.
         // That node used to be a literal `<pre>` — newline-preserving by UA default — so the breaks are the
         // guarantee this renderer has to carry now, not one the element used to carry.
-        const body = { premise: 'The index answered first.', promise: 'The city remembers salt.', ending: 'The gate stays shut.' };
+        const body = {
+            premise: 'The index answered first.',
+            promise: 'The city remembers salt.',
+            ending: 'The gate stays shut.'
+        };
 
         expect(revisionBodyText(body)).toBe(
             'premise: The index answered first.\npromise: The city remembers salt.\nending: The gate stays shut.'
@@ -294,9 +315,11 @@ describe('MarkdownText — every line break the writer installed survives render
         // R5 — each entry's beats render as that entry's own list, in order, and the blank line between the entries
         // keeps the two lists apart. The guarantee this test carries is the one the user reported: no `##` source and
         // no swallowed line.
-        expect(Array.from(wrapper.querySelectorAll('ul')).map((list) =>
-            Array.from(list.querySelectorAll('li')).map((item) => item.textContent)
-        )).toEqual([
+        expect(
+            Array.from(wrapper.querySelectorAll('ul')).map((list) =>
+                Array.from(list.querySelectorAll('li')).map((item) => item.textContent)
+            )
+        ).toEqual([
             ['the crossing is attempted', 'Wren loses the map'],
             ['the gate is forced', 'the key is spent']
         ]);

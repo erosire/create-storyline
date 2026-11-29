@@ -18,13 +18,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-    ApiError,
-    type ApiClient,
-    type PhraseBriefKind,
-    type PhraseCatalogEntry,
-    type PhraseSeedSource
-} from './api';
+import { ApiError, type ApiClient, type PhraseBriefKind, type PhraseCatalogEntry, type PhraseSeedSource } from './api';
 import { fakeHarness, storyRow } from './testing/shell-fakes';
 import { PHRASE_CATALOG_ROWS } from './testing/product-values';
 
@@ -80,7 +74,7 @@ describe('the store — the phrase catalog (R1)', () => {
         expect(catalogCalls(client)).toBe(1);
     });
 
-    it('reads the catalog when the desk boots, so the form never fills in under the Author\'s hand', async () => {
+    it("reads the catalog when the desk boots, so the form never fills in under the Author's hand", async () => {
         const { client, store } = harness();
 
         // `start()` is first paint: the home desk IS the create form for an Author with no Story open,
@@ -91,11 +85,7 @@ describe('the store — the phrase catalog (R1)', () => {
         expect(catalogCalls(client)).toBe(1);
         // T6 (2026-11-28) — the mirror's third row is part of the same read; the promise this test pins is that the
         // boot read answers with EVERY kind the server offers, in the server's order.
-        expect(store.getSnapshot().phraseCatalog?.map((row) => row.key)).toEqual([
-            'summary',
-            'plotlines',
-            'narrative'
-        ]);
+        expect(store.getSnapshot().phraseCatalog?.map((row) => row.key)).toEqual(['summary', 'plotlines', 'narrative']);
         // The boot read is global, so it happens with no Story open at all.
         expect(store.getSnapshot().activeStoryId).toBeNull();
     });
@@ -128,15 +118,11 @@ describe('the store — the phrase catalog (R1)', () => {
         // kind that was not enabled when the desk booted.
         // T6 — three kinds, and the assertion is the same one: the cache is a mirror, so a kind the server turns on
         // mid-session reaches the form on the next read without the desk remembering the old list.
-        expect(store.getSnapshot().phraseCatalog?.map((row) => row.key)).toEqual([
-            'summary',
-            'plotlines',
-            'narrative'
-        ]);
+        expect(store.getSnapshot().phraseCatalog?.map((row) => row.key)).toEqual(['summary', 'plotlines', 'narrative']);
         expect(catalogCalls(client)).toBe(2);
     });
 
-    it('keeps the slot unknown and caches the route\'s own sentence when the read fails', async () => {
+    it("keeps the slot unknown and caches the route's own sentence when the read fails", async () => {
         const { store } = harness({
             getPhraseCatalog: async () => {
                 throw new ApiError(503, 'the phrase catalog is unavailable');
@@ -201,7 +187,7 @@ describe('the store — the phrase catalog (R1)', () => {
         expect(store.getSnapshot().phraseCatalogError).toBeNull();
     });
 
-    it('hands a create the phrase key the form chose, and re-reads that phrase\'s own rows', async () => {
+    it("hands a create the phrase key the form chose, and re-reads that phrase's own rows", async () => {
         const { client, store } = harness();
 
         await store.reload();
@@ -221,9 +207,10 @@ describe('the store — the phrase catalog (R1)', () => {
         // The key the FORM picked is the key the read is addressed with — not a default the store
         // invented, and not the Summary the rail would otherwise open.
         expect(
-            (client.getPhraseDetail as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(
-                (call) => [call[0], call[1]]
-            )
+            (client.getPhraseDetail as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((call) => [
+                call[0],
+                call[1]
+            ])
         ).toEqual([['story_new', 'plotlines']]);
     });
 });
@@ -270,7 +257,7 @@ const NARRATIVE_WIRE_ROW: PhraseCatalogEntry = {
     enters_phase: 'chapters'
 };
 
-describe('the phrase catalog — the narrative mirror row is the server\'s row, field for field (T9)', () => {
+describe("the phrase catalog — the narrative mirror row is the server's row, field for field (T9)", () => {
     it('matches the wire row exactly: title, description, order, both start flags, and the two fields T6 guessed', () => {
         const mirror = PHRASE_CATALOG_ROWS.find((row) => row.key === 'narrative');
 
@@ -280,7 +267,7 @@ describe('the phrase catalog — the narrative mirror row is the server\'s row, 
         expect(mirror).toEqual(NARRATIVE_WIRE_ROW);
     });
 
-    it('spells the two fields with the wire\'s words, and not with the placeholders T6 had to guess', () => {
+    it("spells the two fields with the wire's words, and not with the placeholders T6 had to guess", () => {
         const mirror = PHRASE_CATALOG_ROWS.find((row) => row.key === 'narrative')!;
 
         // `plotline_brief` was the guess ("prose expands chapter contracts, so it must be the chapter-shaped brief").

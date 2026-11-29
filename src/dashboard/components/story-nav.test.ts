@@ -93,10 +93,7 @@ describe('summaryRevisions — Phase ① is a flat Revision 1…N list', () => {
             ...view,
             revisions: [third, first, fourth, second],
             findings: [FINDING('f-one', 'revision_a'), FINDING('f-two', 'revision_b')],
-            verdicts: [
-                VERDICT('v-one', 'revision_a', 'f-one'),
-                VERDICT('v-two', 'revision_b', 'f-two')
-            ]
+            verdicts: [VERDICT('v-one', 'revision_a', 'f-one'), VERDICT('v-two', 'revision_b', 'f-two')]
         });
 
         expect(revisions.map((entry) => [entry.index, entry.revision.id])).toEqual([
@@ -244,7 +241,7 @@ describe('summaryRevisions — the pane and the Accept gate decide the same thin
             // phase ① off, sweeps the leftovers, and starts Phrase ② from the compiled text (D-72). The counts are
             // absent here because this fixture has no phrase read to count — the grouped book's version names them.
             statement:
-                'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Phrase 2 from the compiled Summary (D-72).'
+                'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Plotlines from the compiled Summary (D-72).'
         });
 
         // The rail's tick reads the same predicate, so it never claims readiness over the blocker.
@@ -258,7 +255,9 @@ describe('summaryRevisions — the pane and the Accept gate decide the same thin
             verdicts: []
         });
 
-        expect(summaryRevisions(view).map((entry) => [entry.index, entry.findings.map((finding) => finding.id)])).toEqual([
+        expect(
+            summaryRevisions(view).map((entry) => [entry.index, entry.findings.map((finding) => finding.id)])
+        ).toEqual([
             [1, ['f-old']],
             [2, []]
         ]);
@@ -270,7 +269,7 @@ describe('summaryRevisions — the pane and the Accept gate decide the same thin
             // phase ① off, sweeps the leftovers, and starts Phrase ② from the compiled text (D-72). The counts are
             // absent here because this fixture has no phrase read to count — the grouped book's version names them.
             statement:
-                'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Phrase 2 from the compiled Summary (D-72).'
+                'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Plotlines from the compiled Summary (D-72).'
         });
         expect(summaryReadyForReview(view)).toBe(true);
     });

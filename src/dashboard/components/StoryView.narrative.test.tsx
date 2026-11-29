@@ -10,7 +10,7 @@
 //
 // THE PINS:
 //   · `{panel:'narrative'}` opens the chapter PROSE on the chapter-entry lane and the §4.6 chapter RECORDS on the
-//     classic lane, and the records' heading names the rail row (`Narrative — Phrase 3`);
+//     classic lane, and the records' heading names the rail row (`Narrative`);
 //   · the lane question is the wire's (`isPlotlinesGroups`), never `phrase_started.narrative` — a book that has not
 //     been handed over to the phrase still gets its prose surface, because that is what the rail lists;
 //   · the classic `chapters` panel is untouched and stays reachable on BOTH lanes;
@@ -38,10 +38,7 @@ const NARRATIVE = narrativeDetailView('s1');
  * fields that decide Phrase ③'s surface are set per case: the lane (`plotlines_mode`), the phrase row
  * (`phrase_started.narrative`) and the prose read.
  */
-function frame(
-    story: Partial<Story> = {},
-    extra: Partial<StoryViewData> = {}
-): StoryViewData {
+function frame(story: Partial<Story> = {}, extra: Partial<StoryViewData> = {}): StoryViewData {
     const base = fixtureView();
 
     return {
@@ -80,7 +77,9 @@ function readyFrame(extra: Partial<StoryViewData> = {}) {
 function mount(view: StoryViewData, selection: { panel: string; ref?: string } = { panel: 'narrative' }) {
     const harness = fixtureActions();
 
-    const rendered = render(<StoryView view={view} actions={harness.actions} now={NOW} selection={selection as never} />);
+    const rendered = render(
+        <StoryView view={view} actions={harness.actions} now={NOW} selection={selection as never} />
+    );
 
     return { ...rendered, ...harness };
 }
@@ -98,15 +97,18 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
         expect(paneTitles(container)).toContain('Narrative');
         // The three prose entries, in the seed's order, under the surface's own ids.
         expect(
-            Array.from(container.querySelectorAll('[data-testid^="narrative-entry-chapter_"]')).map(
-                (row) => row.getAttribute('data-testid')
+            Array.from(container.querySelectorAll('[data-testid^="narrative-entry-chapter_"]')).map((row) =>
+                row.getAttribute('data-testid')
             )
         ).toEqual(['narrative-entry-chapter_1', 'narrative-entry-chapter_2', 'narrative-entry-chapter_3']);
         // THE RECORDS ARE NOT HERE: the §4.6 chapter rows are the classic lane's artifact, and a book on the prose
         // loop has both kinds of row on the wire — showing both would be two surfaces for one phase.
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(0);
         expect(container.querySelector('.sv-chapters')).toBeNull();
-        expect(paneTitles(container)).not.toContain('Narrative — Phrase 3');
+        // S2 (2026-11-29) — the heading is the rail row's WORD ("Narrative"), and the classic records pane
+        // would print that same word, so the absence can no longer be proved by name. It is proved by the
+        // pane's own node two lines above, and the count is the belt: exactly ONE pane names this phrase.
+        expect(paneTitles(container).filter((title) => title === 'Narrative')).toHaveLength(1);
         // Started, so the card that opens the phrase is gone — the prose under the Author IS the report.
         expect(screen.queryByTestId('narrative-open-card')).toBeNull();
     });
@@ -139,7 +141,7 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
         expect(container.querySelector('.sv-chapters')).toBeTruthy();
         // THE HEADING NAMES THE ROW, NOT THE ARTIFACT CLASS: the rail says `Narrative` for every book, and a pane
         // heading of `Chapters` under a row lit on `Narrative` is one thing with two names.
-        expect(paneTitles(container)).toContain('Narrative — Phrase 3');
+        expect(paneTitles(container)).toContain('Narrative');
         // And none of the prose surface: this book has no Narrative phrase to open (T3's pin #4).
         expect(screen.queryByTestId('narrative-overview')).toBeNull();
         expect(screen.queryByTestId('narrative-open-card')).toBeNull();
@@ -150,7 +152,7 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
         const { container } = mount(classicFrame(), { panel: 'narrative', ref: chapters[1].id });
 
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(1);
-        expect(paneTitles(container)).toContain('Narrative — Phrase 3');
+        expect(paneTitles(container)).toContain('Narrative');
     });
 
     it('asks the wire which lane the book is on, never the phrase flag', () => {
@@ -188,9 +190,9 @@ describe('StoryView — the classic `chapters` panel is untouched on both lanes'
         expect(container.querySelector('.sv-chapters')).toBeTruthy();
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(4);
         // The heading here is the `chapters` panel's own: the rail row above it says `Chapters`, and the pane agrees
-        // — the two names belong to two rows, and neither borrows the other's (`Narrative — Phrase 3` is the ③ row's
+        // — the two names belong to two rows, and neither borrows the other's (`Narrative` is the ③ row's
         // heading, and only the ③ route may print it).
-        expect(paneTitles(container)).toContain('Chapters — Phrase 3');
+        expect(paneTitles(container)).toContain('Chapters');
         expect(container.querySelector('[data-testid="narrative-overview"]')).toBeNull();
     });
 
@@ -198,7 +200,7 @@ describe('StoryView — the classic `chapters` panel is untouched on both lanes'
         const { container } = mount(classicFrame(), { panel: 'chapters' });
 
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(4);
-        expect(paneTitles(container)).toContain('Chapters — Phrase 3');
+        expect(paneTitles(container)).toContain('Chapters');
         // The classic book's ③ row and its `chapters` row open the SAME records (T3's pin #7), and the difference
         // between the two routes is the heading, which names the row the Author clicked.
         expect(container.querySelector('[data-testid="narrative-overview"]')).toBeNull();
@@ -262,15 +264,19 @@ describe('StoryView — phase ③’s close-out belongs to the phase, and to bot
         // THE PANE THAT OWNED THE PRESS still reports it, after the pointer moved.
         const plotlines = mount(
             frame(
-                { phase: 'chapters', plotlines_locked: true, plotlines_mode: 'groups', status: 'ready', pending_kind: 'none' },
+                {
+                    phase: 'chapters',
+                    plotlines_locked: true,
+                    plotlines_mode: 'groups',
+                    status: 'ready',
+                    pending_kind: 'none'
+                },
                 { phrase_started: { plotlines: true, narrative: false }, phaseLockReceipt: plotlinesReceipt() }
             ),
             { panel: 'plotlines' }
         );
 
-        expect(
-            plotlines.container.querySelector('[data-testid="phase-lock-receipt"]')?.textContent
-        ).toBe(
+        expect(plotlines.container.querySelector('[data-testid="phase-lock-receipt"]')?.textContent).toBe(
             'The accept landed: the plotlines are signed off, and Narrative did not open — the Narrative phrase row already exists. ' +
                 'It deleted 2 Ideas tray rows. “Open Narrative from the Summary and contracts” on the Narrative pane is the verb that finishes the handoff (L-25a / D-72).'
         );
@@ -284,7 +290,7 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         // THE SEED PANE IS THE WHOLE CONTENT AREA: the phrase's overview and the phase controls describe its output,
         // and the Author is reading its input (U-25).
         expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
-        expect(paneTitles(container)).toContain('Phrase 3 — Narrative · Seed');
+        expect(paneTitles(container)).toContain('Narrative · Seed');
         expect(screen.queryByTestId('narrative-overview')).toBeNull();
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('started');
         // THE SOURCE IS THE SIGN-OFF'S OWN PACKAGE (T10): the Seed carries the accepted Summary the lock froze AND
@@ -292,7 +298,7 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         // and naming the contracts alone under-states the text the Critic verifies each chapter against. `seed_chars`
         // here is the fixture's own true length (377), so the number cannot be a pane-invented constant.
         expect(screen.getByTestId('phrase-seed-chars').textContent).toBe(
-            'Phrase 3 — Narrative started on its own Seed: these 377 characters, copied once at Start — the Seed its Plotlines sign-off composed: the accepted Summary, then every chapter’s contract in order, one entry per contract.'
+            'Narrative started on its own Seed: these 377 characters, copied once at Start — the Seed its Plotlines sign-off composed: the accepted Summary, then every chapter’s contract in order, one entry per contract.'
         );
         expect(screen.getByTestId('phrase-seed-provenance').getAttribute('data-match')).toBe('compiled');
         expect(screen.getByTestId('phrase-seed-provenance').textContent).toContain(
@@ -349,13 +355,12 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         // THE MIS-SLOT, IN COPY FORM: both reads are in the frame, and the pane must take the text from the one the
         // rail row addresses. The frame's override is 172 characters while Phrase ②'s compiled Overview Seed is 68
         // and the fixture's Narrative Seed is 377, so a number in the pane can only have come from the phrase read.
-        const { container } = mount(
-            proseFrame({ narrativeDetail: narrativeDetailView('s1', { seed_chars: 172 }) }),
-            { panel: 'narrative', ref: phraseSeedRef() }
-        );
+        const { container } = mount(proseFrame({ narrativeDetail: narrativeDetailView('s1', { seed_chars: 172 }) }), {
+            panel: 'narrative',
+            ref: phraseSeedRef()
+        });
 
         expect(screen.getByTestId('phrase-seed-chars').textContent).toContain('172 characters');
         expect(container.textContent).not.toContain('A smuggler pays the tide to cross the salt road');
     });
 });
-

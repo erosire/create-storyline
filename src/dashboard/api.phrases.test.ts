@@ -227,13 +227,9 @@ describe('api — POST /stories/:id/phrases/reviewed/choose (D-68)', () => {
     });
 
     it('raises the sampling book’s 409 verbatim, so the Author hears about the import route', async () => {
-        stubAnswer(
-            409,
-            {
-                error:
-                    "this Story's Summary is still written as one text (no group catalog); POST /stories/story_1/phrases/import turns the flat Summary into groups first (R6, D-68)."
-            }
-        );
+        stubAnswer(409, {
+            error: "this Story's Summary is still written as one text (no group catalog); POST /stories/story_1/phrases/import turns the flat Summary into groups first (R6, D-68)."
+        });
 
         const failure = await api.choosePhraseReviewed('story_1').catch((error: unknown) => error);
 
@@ -247,14 +243,11 @@ describe('api — POST /stories/:id/phrases/reviewed/choose (D-68)', () => {
     it('raises the incomplete-selection 409 verbatim, gaps and all', async () => {
         // The sentence lists one clause per missing group, with the gap token the domain reports. The client
         // is what carries it to the Summary tab, so nothing here may shorten it.
-        stubAnswer(
-            409,
-            {
-                error:
-                    'this Story has no Reviewed Summary to choose: ending (unwritten), promise (an unresolved issue names it) ' +
-                    '— a group joins the reviewed Overview only once a cross-group Critic pass closes with no unresolved defect on it (D-67, D-68).'
-            }
-        );
+        stubAnswer(409, {
+            error:
+                'this Story has no Reviewed Summary to choose: ending (unwritten), promise (an unresolved issue names it) ' +
+                '— a group joins the reviewed Overview only once a cross-group Critic pass closes with no unresolved defect on it (D-67, D-68).'
+        });
 
         const failure = await api.choosePhraseReviewed('story_1').catch((error: unknown) => error);
 
@@ -265,14 +258,11 @@ describe('api — POST /stories/:id/phrases/reviewed/choose (D-68)', () => {
     });
 
     it('raises the live-Writer 409 verbatim, with the run ids the Author has to wait for (R4)', async () => {
-        stubAnswer(
-            409,
-            {
-                error:
-                    'the Writer is rewriting part of this Summary right now (run_write_groups_1, run_write_groups_2), so choosing the reviewed Overview ' +
-                    'would install under a pass that has not finished — the same choice lands once those runs close (R4, D-68).'
-            }
-        );
+        stubAnswer(409, {
+            error:
+                'the Writer is rewriting part of this Summary right now (run_write_groups_1, run_write_groups_2), so choosing the reviewed Overview ' +
+                'would install under a pass that has not finished — the same choice lands once those runs close (R4, D-68).'
+        });
 
         const failure = await api.choosePhraseReviewed('story_1', { note: 'take it' }).catch((error: unknown) => error);
 

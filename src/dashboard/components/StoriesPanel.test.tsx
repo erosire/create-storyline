@@ -73,9 +73,7 @@ describe('StoriesPanel — the STORIES region (U-1 / U-1b / U-1c)', () => {
     it('loads the panel in chunks and appends the next one (U-1)', async () => {
         const first = Array.from({ length: 50 }, (_, index) => storyRow(`story_${index}`));
         const second = [storyRow('story_50')];
-        const listStories = vi.fn(async (options?: { offset?: number }) =>
-            options?.offset === 50 ? second : first
-        );
+        const listStories = vi.fn(async (options?: { offset?: number }) => (options?.offset === 50 ? second : first));
 
         await renderShell(<StoriesPanel />, [], [], { listStories });
 

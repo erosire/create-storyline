@@ -56,14 +56,18 @@ function mount(props: {
     return { ...view, selections };
 }
 
-describe('StoryOutline — the Author\'s phrase is a rail row (AC2)', () => {
+describe("StoryOutline — the Author's phrase is a rail row (AC2)", () => {
     it('lists the custom after the three presets, titled as the catalog titled it', () => {
         const { container } = mount({ phrases: [PHRASE_CUSTOM_ROW] });
 
+        // S2 (2026-11-29) — NO ROW WEARS A PHRASE NUMBER. The chip printed `Phrase 1`/`Phrase 2`/`Phrase 3` beside
+        // the name; the rail is a tree of instances now, so the name IS the row's identity and a number beside it
+        // would be a second, contradicting claim about the same row. The custom row never had one, and now nothing
+        // does — which is why the four rows differ only by their titles.
         expect(phraseRows(container)).toEqual([
-            { name: 'Summary', hasIndex: true },
-            { name: 'Plotlines', hasIndex: true },
-            { name: 'Narrative', hasIndex: true },
+            { name: 'Summary', hasIndex: false },
+            { name: 'Plotlines', hasIndex: false },
+            { name: 'Narrative', hasIndex: false },
             { name: 'World Bible', hasIndex: false }
         ]);
 
@@ -89,8 +93,8 @@ describe('StoryOutline — the Author\'s phrase is a rail row (AC2)', () => {
 
     it('selects the phrase by its catalog key, which is the key every route addresses', () => {
         const { container, selections } = mount({ phrases: [PHRASE_CUSTOM_ROW] });
-        const row = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find(
-            (element) => element.textContent?.includes('World Bible')
+        const row = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find((element) =>
+            element.textContent?.includes('World Bible')
         )!;
 
         fireEvent.click(row);
@@ -117,7 +121,9 @@ describe('StoryOutline — the verbs on the phrase rows (AC2)', () => {
         const { container } = mount({ phrases: [PHRASE_CUSTOM_ROW], onRemovePhrase });
 
         expect(
-            Array.from(container.querySelectorAll<HTMLElement>('.outline-remove')).map((row) => row.getAttribute('aria-label'))
+            Array.from(container.querySelectorAll<HTMLElement>('.outline-remove')).map((row) =>
+                row.getAttribute('aria-label')
+            )
         ).toEqual(['Remove World Bible phrase']);
 
         fireEvent.click(screen.getByTestId('outline-remove-world-bible'));

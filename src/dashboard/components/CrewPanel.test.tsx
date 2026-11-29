@@ -9,13 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { CrewPanel } from './CrewPanel';
 import { click } from '../testing/shell-fakes';
-import {
-    NOW,
-    fixtureActions,
-    fixtureNarrativeRuns,
-    fixtureRuns,
-    fixtureTemplates
-} from '../testing/story-fixtures';
+import { NOW, fixtureActions, fixtureNarrativeRuns, fixtureRuns, fixtureTemplates } from '../testing/story-fixtures';
 // C2a/R4 — the phrase mark is a field the CREW LISTING's projection adds, so the rows a mark test builds are the
 // projected rows (`api.ts:ProjectedRun`), not the bare §4.13 record.
 import type { ProjectedRun } from '../api';
@@ -141,7 +135,7 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
         const [row] = liveRows();
         const mark = row.querySelector('.sv-run-phrase') as HTMLElement;
 
-        expect(mark.textContent).toBe('Phrase 2 — Plotlines');
+        expect(mark.textContent).toBe('Plotlines');
         expect(mark.className).toBe('sv-run-phrase sv-run-phrase-plotlines');
         // The tooltip says HOW the mark was derived, so the Author can tell a derived phrase from a guessed one.
         expect(mark.getAttribute('title')).toBe(
@@ -157,7 +151,7 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
         const closed = document.querySelector('.sv-crew-closed') as HTMLElement;
         const mark = closed.querySelector('.sv-run-phrase') as HTMLElement;
 
-        expect(mark.textContent).toBe('Phrase 1 — Summary');
+        expect(mark.textContent).toBe('Summary');
         expect(mark.className).toBe('sv-run-phrase sv-run-phrase-summary');
     });
 
@@ -172,7 +166,7 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
         const [live] = liveRows();
         const liveMark = live.querySelector('.sv-run-phrase') as HTMLElement;
 
-        expect(liveMark.textContent).toBe('Phrase 3 — Narrative');
+        expect(liveMark.textContent).toBe('Narrative');
         expect(liveMark.className).toBe('sv-run-phrase sv-run-phrase-narrative');
         // A NAMED thread: the derived-mark tooltip, not either "cannot name it" sentence.
         expect(liveMark.getAttribute('title')).toBe(
@@ -184,21 +178,22 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
             '.sv-run-phrase'
         ) as HTMLElement;
 
-        expect(closedMark.textContent).toBe('Phrase 3 — Narrative');
+        expect(closedMark.textContent).toBe('Narrative');
         expect(closedMark.className).toBe('sv-run-phrase sv-run-phrase-narrative');
         // And the honest fallback stays where it belongs: nothing on this frame says "phrase not named".
         expect(document.body.textContent).not.toContain('phrase not named');
     });
 
-    it('says "phrase not named" for an unresolvable key, and never falls back to Phrase 1', () => {        renderCrew(labelled(['unknown', undefined]));
+    it('says "phrase not named" for an unresolvable key, and never falls back to Phrase 1', () => {
+        renderCrew(labelled(['unknown', undefined]));
 
         const [row] = liveRows();
         const mark = row.querySelector('.sv-run-phrase') as HTMLElement;
 
         expect(mark.textContent).toBe('phrase not named');
         expect(mark.className).toBe('sv-run-phrase sv-run-phrase-unknown');
-        // THE DEFAULT THAT USED TO LIE: an unresolved key rendered "Phrase 1 — Summary".
-        expect(document.body.textContent).not.toContain('Phrase 1 — Summary');
+        // THE DEFAULT THAT USED TO LIE: an unresolved key rendered "Summary".
+        expect(document.body.textContent).not.toContain('Summary');
         // The unknown's tooltip names the witness that WOULD have answered (the shared vector-hash family), and it
         // names it TRUTHFULLY: three phrases mint that family now (T13/F8 — Phrase ①'s deep review, Phrase ②'s
         // review seats and Phrase ③'s prose review seats, `server/loop/work.ts:2088-2093`), so the copy may no longer
@@ -244,7 +239,7 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
         // No number: a custom phrase is not a rung of the pipeline, and `phraseLabel` keeps it that way.
         expect(mark.textContent).toBe('World Bible');
         expect(mark.className).toBe('sv-run-phrase sv-run-phrase-world-bible');
-        expect(document.body.textContent).not.toContain('Phrase 1 — Summary');
+        expect(document.body.textContent).not.toContain('Summary');
     });
 
     it('prints the bare key for a custom thread while the catalog has not landed', () => {
@@ -284,7 +279,7 @@ describe('CrewPanel — the phrase mark on the fixture’s prose threads (T13/F4
         const mark = row.querySelector('.sv-run-phrase') as HTMLElement;
 
         // The rail's words and the rail's class, straight off `phrase_key:'narrative'`.
-        expect(mark.textContent).toBe('Phrase 3 — Narrative');
+        expect(mark.textContent).toBe('Narrative');
         expect(mark.className).toBe('sv-run-phrase sv-run-phrase-narrative');
         expect(mark.getAttribute('title')).toBe(
             'which phrase this thread belongs to, read off the group rows it holds or the phrase its claim key is keyed on (R4, V-3)'
@@ -305,7 +300,7 @@ describe('CrewPanel — the phrase mark on the fixture’s prose threads (T13/F4
         const closed = document.querySelector('.sv-crew-closed') as HTMLElement;
         const closedMark = closed.querySelector('.sv-run-phrase') as HTMLElement;
 
-        expect(closedMark.textContent).toBe('Phrase 3 — Narrative');
+        expect(closedMark.textContent).toBe('Narrative');
         expect(closedMark.className).toBe('sv-run-phrase sv-run-phrase-narrative');
         // The closed row measures to `ended_at`, and the fixture's two threads are 4m apart on the clock.
         expect((closed.querySelector('.sv-run-elapsed') as HTMLElement).textContent).toBe('4m 00s');

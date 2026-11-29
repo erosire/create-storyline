@@ -42,6 +42,9 @@ import {
     type PhraseGroupReviseInput,
     type PhraseGroupReviseResult,
     type PhraseGroupLockResult,
+    // D-76 (2026-11-29) — the choose's body now names WHICH combination and WHICH instance, so the store's action is
+    // typed against the wire body rather than against a note string it invented.
+    type PhraseReviewedChooseInput,
     groupLockKey,
     PHRASE_PLOTLINES_KEY,
     // T6 (2026-11-28) — the third phrase's key, so the store addresses the Narrative read through the SAME spelling
@@ -51,6 +54,11 @@ import {
     type PhraseEntryReviseInput,
     // R1 — the create form's phrase arm renders this list, so the store's snapshot has to name it.
     type PhraseCatalogEntry,
+    // S2 (2026-11-29) — the rail's TREE rows (`GET /stories/:id/phrases`) and the seed-source picker's candidates
+    // are this row shape. The store holds them per Story because the rail, the picker and every write body have to
+    // read ONE projection: two caches of the same instance list is how a rail row and a start body end up naming
+    // different rows of the same book.
+    type PhraseInstanceRow,
     // T4 — the custom-phrase add verb takes the wire body verbatim.
     type PhraseCreateInput,
     type PhraseStartInput,
@@ -186,6 +194,32 @@ export interface DashboardSnapshot {
      * reported nothing" is the truth about the frame, and the desk prints nothing on the strength of it.
      */
     phaseLockReceipts: Record<string, PhaseLockReceipt>;
+    /**
+     * S2 (2026-11-29) — `story_id -> the Story's PHRASE INSTANCES` (`GET /stories/:id/phrases`): one row per
+     * instance the book holds, each with the projected `label` the rail prints and the `parent_phrase_id` edge
+     * that says where in the tree it hangs.
+     *
+     * WHY A SLOT OF ITS OWN AND NOT A FIELD ON the Story payload: the rail lists ROWS, and a Story now holds
+     * several instances of one kind ("the Author and User could have dozens of summary going"), which the single
+     * `story.phrase_started` map cannot express. Absent means "the read has not landed" and the rail falls back to
+     * the kind rows it already renders (the standing "unknown is not empty" rule), so a failed instance read never
+     * empties the rail.
+     */
+    phraseInstances: Record<string, PhraseInstanceRow[]>;
+    /**
+     * S2 — `story_id -> the last refusal of the instance read`, the server's own sentence (L-13), kept apart from
+     * `phraseErrors`: the two routes fail about different things, and the rail's fallback line may not print the
+     * group read's 503 over a tree it never received.
+     */
+    phraseInstanceErrors: Record<string, string>;
+    /**
+     * S2 — `story_id -> the INSTANCE the desk is focused on`. This is the value every phrase read's `?phrase=`
+     * carries (`api.ts:getPhrase` / `getPhraseDetail`), so the rail row, the Summary groups and the Seed pane are
+     * three readings of ONE selection rather than three guesses. The Story frame is not one of those readings:
+     * `GET /stories/:id` ignores the query, so the frame stays the single unscoped read (see `refreshStory`).
+     * Absent means the server's default instance, i.e. the frame before instances existed.
+     */
+    activePhraseIds: Record<string, string>;
     /** `story_id -> the durable knowledge directory`, one article per section. */
     knowledge: Record<string, StoryKnowledgeTree>;
     /**
@@ -302,6 +336,11 @@ const EMPTY_SNAPSHOT: DashboardSnapshot = {
     narrativeErrors: {},
     // T4 — no lock has been answered on this frame yet, which is what "print nothing about an accept" means.
     phaseLockReceipts: {},
+    // S2 (2026-11-29) — the instance list starts UNREAD (`withoutKey`-absent, not `[]`), which is the state the rail
+    // renders as its kind-level fallback; the focus starts unset, which is the server's default instance.
+    phraseInstances: {},
+    phraseInstanceErrors: {},
+    activePhraseIds: {},
     knowledge: {},
     // T2 — the workspace surface starts UNREAD: `entries: null` is "the desk does not know yet", and the
     // panes say that rather than "no characters yet" (which is a landed, empty answer). The request list
@@ -546,6 +585,14 @@ export function createDashboardStore(client: ApiClient = api) {
 
     const refreshStory = (storyId: string): Promise<void> =>
         refresh(`story:${storyId}`, async () => {
+            // DESK-U5 (2026-11-29) — THE FRAME IS READ UNFOCUSED, AND NOTHING WAS LOST WHEN THE INERT QUERY WENT. The
+            // route does not read a query: `routes.ts:2213-2221` touches only `c.req.param('id')`, the ONLY routes
+            // that read `?phrase=` are the two phrase GETs (`routes.ts:2273`, `:2368`), and the contract declares no
+            // parameter on this path (`storyline-server.swagger.yaml:419-422`). Nor is there a phrase slice to focus:
+            // the frame answers the single legacy mirror row (`projections.ts:769` → `records.ts:119-121`, the desk's
+            // `api.ts:StoryView.summary`), while the groups the Summary pane reads arrive from `refreshPhrase` as its
+            // own read. So instance focus applies to the PHRASE reads only (`refreshPhrase`, `refreshPhraseDetail`,
+            // `refreshNarrativeDetail`), and this call stays the plain one-argument read it was before instances.
             const view = await client.getStory(storyId);
             const storyViews = { ...snapshot.storyViews, [storyId]: view };
             // The active Story's runs are the crew panel's content (U-7); the view already
@@ -558,10 +605,98 @@ export function createDashboardStore(client: ApiClient = api) {
         });
 
     /** Drops one key from a cached record without mutating the previous snapshot object. */
-    const withoutKey = <T,>(cache: Record<string, T>, key: string): Record<string, T> => {
+    const withoutKey = <T>(cache: Record<string, T>, key: string): Record<string, T> => {
         const next = { ...cache };
         delete next[key];
         return next;
+    };
+
+    /**
+     * S2 (2026-11-29) — the FOCUS a read of ONE PHRASE KIND carries: `{phraseId}` when the rail's focused row IS a row
+     * of that kind, and `undefined` (no query segment at all) when it is not. One helper, because the Summary's group
+     * read and the per-kind detail reads must ask about the SAME instance — several call sites spelling the rule
+     * separately is how a rail row and its pane drift onto different rows of the same book. The Story frame is NOT a
+     * caller: `GET /stories/:id` ignores the query (see `refreshStory`).
+     *
+     * WHY THE KIND HAS TO BE PART OF THE QUESTION. The desk holds every kind's rows at once (the Summary's five
+     * groups beside the chapter entries), while the focus is ONE row. Sending `?phrase=<a Plotlines row>` on the
+     * Summary's group read asks one kind's route about another kind's row, and the server REFUSES it rather than
+     * quietly re-resolving it — both phrase GETs ask `phraseFocusRefusal` (`routes.ts:2274`, `:2369`):
+     *   - a row of ANOTHER KIND is a 409 that names the row it refused and the rail that would take it
+     *     (`projections.ts:2620`, answered by `routes.ts:1490-1493`);
+     *   - an id the book does not hold, or one ANOTHER Story holds, is the shared 404 (`projections.ts:2616`,
+     *     answered by `routes.ts:1488-1489` → `missing()` at `:1472-1473`).
+     * (The same pair is what the published contract documents, `storyline-server.swagger.yaml:646-649`.) With no
+     * focus of this kind the read asks for the kind's default row, which is exactly the request the desk made before
+     * instances existed — so a book with one Summary is unaffected.
+     */
+    const phraseReadOptions = (storyId: string, phraseKey: string): { phraseId?: string } | undefined => {
+        const phraseId = (snapshot.activePhraseIds[storyId] ?? '').trim();
+
+        if (phraseId.length === 0) return undefined;
+
+        const row = (snapshot.phraseInstances[storyId] ?? []).find((candidate) => candidate.id === phraseId);
+
+        return row !== undefined && row.key === phraseKey ? { phraseId } : undefined;
+    };
+
+    /**
+     * S2 (2026-11-29) — the PHRASE INSTANCE list, on the same coalesced path as every other read.
+     *
+     * WHY THE FAILURE KEEPS ITS OWN SLOT (the `refreshPhraseCatalog` rule): the rail falls back to the KIND rows it
+     * already renders when the list is absent, so the desk must be able to tell "this book has no instances" (a
+     * landed, empty answer) from "the read refused" (an error line over a fallback rail). Committing `[]` from a 503
+     * would print the first sentence over the second, which is how a rail comes to look empty on a book that has
+     * four Summaries.
+     */
+    const refreshPhraseInstances = (storyId: string): Promise<void> =>
+        refresh(`phrase-instances:${storyId}`, async () => {
+            try {
+                const rows = await client.getStoryPhraseInstances(storyId);
+
+                return {
+                    phraseInstances: { ...snapshot.phraseInstances, [storyId]: rows },
+                    phraseInstanceErrors: withoutKey(snapshot.phraseInstanceErrors, storyId)
+                };
+            } catch (error) {
+                return {
+                    // Absent, not empty: the rail's fallback list is the honest frame, and its error line is the reason.
+                    phraseInstances: withoutKey(snapshot.phraseInstances, storyId),
+                    phraseInstanceErrors: { ...snapshot.phraseInstanceErrors, [storyId]: failureText(error) },
+                    error: failureText(error)
+                };
+            }
+        });
+
+    /**
+     * D-5 (2026-11-29) — WHICH INSTANCE the Accept press signs, or `undefined` for a body-less press.
+     *
+     * `POST /stories/:id/lock` reads `body.phrase_id` (`routes.ts:4212`'s `PhraseLockBody`) and signs THAT row —
+     * `engine.acceptPhase(story.id, phase, instance?.id)` — and with several instances of one kind on a book the
+     * row the accept signs IS the decision the Author made ("sign off Summary 2"). Absent focus is the pre-S2 press
+     * byte-for-byte, which is what every existing pin asserts.
+     *
+     * THE FOCUS IS FILTERED BY PHASE, NOT JUST READ. When a body names a row, the route takes that row's OWN kind
+     * as its claim on a phase (`phraseEntersPhase(instance.key)`), so sending a Plotlines id while the book's work
+     * is the Summary would sign phase ② and leave phase ① standing — the accept would land on a different artifact
+     * than the one under the Author's cursor. The desk therefore sends the focus only when the catalog says that
+     * kind's `enters_phase` IS the phase the control offers, and both halves are wire reads: `enters_phase` from
+     * `GET /phrases`, the phase from the Story row (`story-contract.lockCheck` reads the same field, which is why
+     * the confirm line and this body cannot name different phases).
+     */
+    const lockPhaseTarget = (storyId: string): string | undefined => {
+        const view = snapshot.storyViews[storyId];
+        const focus = (snapshot.activePhraseIds[storyId] ?? '').trim();
+
+        if (view === undefined || focus.length === 0) return undefined;
+
+        const row = (snapshot.phraseInstances[storyId] ?? []).find((candidate) => candidate.id === focus);
+
+        if (row === undefined) return undefined;
+
+        const enters = (snapshot.phraseCatalog ?? []).find((entry) => entry.key === row.key)?.enters_phase;
+
+        return enters !== undefined && enters === view.story.phase ? row.id : undefined;
     };
 
     /**
@@ -578,7 +713,13 @@ export function createDashboardStore(client: ApiClient = api) {
     const refreshPhrase = (storyId: string): Promise<void> =>
         refresh(`phrase:${storyId}`, async () => {
             try {
-                const phrase = await client.getPhrase(storyId);
+                // S2 (2026-11-29) — the read is FOCUSED on the instance the rail picked. Absent focus adds no
+                // query segment, so a book with one Summary (every fixture that predates instances) asks exactly
+                // the request it always did. This is the Summary's group read, so it carries the focus of a SUMMARY
+                // row only - a focused Plotlines instance is another kind's row and belongs on another route.
+                const focus = phraseReadOptions(storyId, 'summary');
+
+                const phrase = await client.getPhrase(storyId, ...(focus === undefined ? [] : [focus]));
 
                 return {
                     phrases: { ...snapshot.phrases, [storyId]: phrase },
@@ -618,7 +759,18 @@ export function createDashboardStore(client: ApiClient = api) {
     const refreshPhraseDetail = (storyId: string, phraseKey = PHRASE_PLOTLINES_KEY): Promise<void> =>
         refresh(`phrase-detail:${storyId}:${phraseKey}`, async () => {
             try {
-                const phrase = await client.getPhraseDetail(storyId, phraseKey);
+                // D-4 (2026-11-29) — the read carries the rail's focus, through the SAME one-rule helper the Summary
+                // group read uses (`phraseReadOptions`). Before this the parameter the ROUTE has always taken had no
+                // client: with two Plotlines instances on a book the pane listed the kind's DEFAULT entries while the
+                // rail was lit on another row, so the rail and the pane named two
+                // different artifacts of the same book — the drift this desk calls a drift.
+                const focus = phraseReadOptions(storyId, phraseKey);
+
+                const phrase = await client.getPhraseDetail(
+                    storyId,
+                    phraseKey,
+                    ...(focus === undefined ? [] : [focus])
+                );
 
                 return {
                     phraseDetails: { ...snapshot.phraseDetails, [storyId]: phrase },
@@ -657,7 +809,14 @@ export function createDashboardStore(client: ApiClient = api) {
     const refreshNarrativeDetail = (storyId: string): Promise<void> =>
         refresh(`phrase-detail:${storyId}:${PHRASE_NARRATIVE_KEY}`, async () => {
             try {
-                const phrase = await client.getPhraseDetail(storyId, PHRASE_NARRATIVE_KEY);
+                // D-4 (2026-11-29) — the same focus rule as Phrase ②'s read, asked of the NARRATIVE kind.
+                const focus = phraseReadOptions(storyId, PHRASE_NARRATIVE_KEY);
+
+                const phrase = await client.getPhraseDetail(
+                    storyId,
+                    PHRASE_NARRATIVE_KEY,
+                    ...(focus === undefined ? [] : [focus])
+                );
 
                 return {
                     narrativeDetails: { ...snapshot.narrativeDetails, [storyId]: phrase },
@@ -718,7 +877,16 @@ export function createDashboardStore(client: ApiClient = api) {
                 // finding's scope, a Writer install moves a group's number, a dispatched pass sets
                 // `writer_busy` — all of it rows the phrase read projects, so the Author sees the group
                 // rail answer in the same frame they clicked in.
-                refetch.push(refreshStory(touchedStoryId), refreshKnowledge(touchedStoryId), refreshPhrase(touchedStoryId));
+                refetch.push(
+                    refreshStory(touchedStoryId),
+                    refreshKnowledge(touchedStoryId),
+                    refreshPhrase(touchedStoryId)
+                );
+
+                // S2 (2026-11-29) — the rail's TREE is part of "what the server may have changed": a start adds a row,
+                // an accept moves a tick, and the Author watching the rail needs the new instance in the frame they
+                // clicked in. Unconditional (like `refreshPhrase`), because the rail lists it on every Story.
+                refetch.push(refreshPhraseInstances(touchedStoryId));
 
                 // T-W4 — Phrase ② is part of "what the server may have changed" WHILE ITS SURFACE IS OPEN. The
                 // entries move under the same writes the groups do (a Writer install, a finding's scope, a lock), and
@@ -940,9 +1108,7 @@ export function createDashboardStore(client: ApiClient = api) {
                     // T6 — one helper files the read for every surface, including the new one. The branch this
                     // replaced could only answer Summary or Phrase ②, so a Narrative lock would have committed the
                     // prose rows into the SUMMARY slot — five sections plus a chapter, which is R5's defect again.
-                    ...(view === undefined || surface === 'unassigned'
-                        ? {}
-                        : phraseViewPatch(storyId, view, surface)),
+                    ...(view === undefined || surface === 'unassigned' ? {} : phraseViewPatch(storyId, view, surface)),
                     // Cleared on the way through, so a stale refusal from an earlier click on THIS group cannot
                     // outlive the write that answered it.
                     groupLockErrors: withoutKey(snapshot.groupLockErrors, key)
@@ -1061,6 +1227,9 @@ export function createDashboardStore(client: ApiClient = api) {
                         // scope change or a dispatched group pass all land on this Story's phrase rows, so
                         // the stream re-reads them on the same event rather than on a timer.
                         void refreshPhrase(storyId);
+                        // S2 (2026-11-29) — and the rail's tree rides the same event: a phrase created by the loop
+                        // (or by the Author's Start) is a NEW ROW the rail has to paint without a reload.
+                        void refreshPhraseInstances(storyId);
                         // T-W4 — and the same for the chapter entries, while that surface is the Story's
                         // (`phraseDetailWanted`), so an install on a chapter entry moves the pane the Author is on.
                         if (phraseDetailWanted(storyId)) void refreshPhraseDetail(storyId);
@@ -1097,6 +1266,10 @@ export function createDashboardStore(client: ApiClient = api) {
                     // until it has answered. Its failure is cached per Story (see `refreshPhrase`), which
                     // is why this stays one flight rather than a thrown error.
                     refreshPhrase(storyId),
+                    // S2 (2026-11-29) — the rail's tree arrives WITH the Story: the row list is what the rail prints,
+                    // and a rail that painted the kind fallback while the instance read was still on its way would
+                    // show one Summary on a book that has three, then re-number it under the Author's click.
+                    refreshPhraseInstances(storyId),
                     refreshRuns(),
                     refreshStories()
                 ]);
@@ -1120,6 +1293,43 @@ export function createDashboardStore(client: ApiClient = api) {
         closeStory(): void {
             commit({ activeStoryId: null, selectedAgent: null, queueStoryFilter: null });
             void refreshRuns();
+        },
+        /**
+         * S2 (2026-11-29) — the rail points the desk at ONE phrase INSTANCE, and the PHRASE reads re-read focused on
+         * it (the Story frame comes along unfocused — `GET /stories/:id` ignores the query, see `refreshStory`).
+         *
+         * WHY A STORE ACTION AND NOT RAIL STATE: `?phrase=` is not a look. The Summary read answers THAT instance's
+         * groups, the focused kind's detail read answers its entries, and every write body the focused pane
+         * sends addresses that id. Held in a component, three surfaces would each need their own idea of which row is
+         * live, and a refetch would silently drop the focus (P1 — the store is the desk's memory).
+         *
+         * `null` clears it, which is the server's DEFAULT instance — i.e. the frame every book had before instances
+         * existed, with no query segment at all. A focus naming a row the read does not carry is cleared the same way
+         * rather than sent: `?phrase=` for a deleted instance is a 404 on every phrase read of the book
+         * (`projections.ts:2616`), which is worse than reading the default.
+         */
+        setActivePhrase(storyId: string, phraseId: string | null): Promise<void> {
+            const trimmed = (phraseId ?? '').trim();
+            const rows = snapshot.phraseInstances[storyId] ?? [];
+            // An id the rail's own read never answered is not a focus. This is also the case where an instance was
+            // deleted under the Author: the next refetch drops the row, and the focus goes with it.
+            const valid = trimmed.length > 0 && rows.some((row) => row.id === trimmed);
+
+            commit((current) => ({
+                activePhraseIds: valid
+                    ? { ...current.activePhraseIds, [storyId]: trimmed }
+                    : withoutKey(current.activePhraseIds, storyId)
+            }));
+
+            const focused = valid ? rows.find((row) => row.id === trimmed) : undefined;
+            const flight: Array<Promise<void>> = [refreshStory(storyId), refreshPhrase(storyId)];
+
+            // The focused instance's OWN surface comes along too: selecting a Plotlines row that is not the default
+            // one has to move the entries the Plotlines pane lists, or the rail and the pane name different rows.
+            if (focused?.key === PHRASE_PLOTLINES_KEY) flight.push(refreshPhraseDetail(storyId, PHRASE_PLOTLINES_KEY));
+            if (focused?.key === PHRASE_NARRATIVE_KEY) flight.push(refreshNarrativeDetail(storyId));
+
+            return Promise.all(flight).then(() => undefined);
         },
         /**
          * U-8 — the tile's one verb: the content area becomes that employee's thread surface. A
@@ -1315,15 +1525,19 @@ export function createDashboardStore(client: ApiClient = api) {
                     // next book that takes the id.
                     narrativeDetails: withoutKey(snapshot.narrativeDetails, storyId),
                     narrativeErrors: withoutKey(snapshot.narrativeErrors, storyId),
+                    // S2 (2026-11-29) — the instance tree, its failure and the rail's focus all go with the book: a
+                    // re-used Story id must not open on a focus the deleted book owned, and a rail that listed rows
+                    // from a deleted Story would send `?phrase=` for an id the server no longer has.
+                    phraseInstances: withoutKey(snapshot.phraseInstances, storyId),
+                    phraseInstanceErrors: withoutKey(snapshot.phraseInstanceErrors, storyId),
+                    activePhraseIds: withoutKey(snapshot.activePhraseIds, storyId),
                     // D-68: a Story id can be re-opened, and a choose refusal from the deleted book would
                     // otherwise sit on the Summary tab of whatever took its id.
                     reviewedErrors: withoutKey(snapshot.reviewedErrors, storyId),
                     // R1: the same rule per GROUP — the keys are `<storyId>:<groupId>`, so every entry the
                     // deleted book owned goes with it rather than greeting the next Story that takes the id.
                     groupLockErrors: Object.fromEntries(
-                        Object.entries(snapshot.groupLockErrors).filter(
-                            ([key]) => !key.startsWith(`${storyId}:`)
-                        )
+                        Object.entries(snapshot.groupLockErrors).filter(([key]) => !key.startsWith(`${storyId}:`))
                     ),
                     // T4: and per RECEIPT — an accept's account of a Story that no longer exists has nothing left
                     // to account for, and a re-created book that takes the same id must not inherit the old one.
@@ -1511,10 +1725,7 @@ export function createDashboardStore(client: ApiClient = api) {
          * server sentence goes up through the shell's `error` (L-13). THE SWITCH DECIDES WHETHER THIS IS DIALED AT
          * ALL — with the Editor-cleanup switch off, the form never calls it and no model turn is spent.
          */
-        requestSeedCleanupDraft: async (
-            phraseKey: string,
-            seed: string
-        ): Promise<SeedCleanupProposal | null> => {
+        requestSeedCleanupDraft: async (phraseKey: string, seed: string): Promise<SeedCleanupProposal | null> => {
             try {
                 const proposal = await client.requestSeedCleanupDraft(phraseKey, seed);
 
@@ -1562,10 +1773,27 @@ export function createDashboardStore(client: ApiClient = api) {
          * `mutate` still commits its own `error` and returns `null` like every other verb (the pane reads
          * the cache, the top bar reads the shell line, and neither has to know the other exists).
          */
-        chooseReviewedSummary: (storyId: string, note?: string) =>
+        chooseReviewedSummary: (storyId: string, input?: string | PhraseReviewedChooseInput) =>
             mutate(async () => {
+                // D-76 (2026-11-29) — the second argument is either the NOTE (the pre-D-76 press every existing pin
+                // asserts) or the whole body, so the combination pick can travel without a second verb. The shell's
+                // host binding still passes a note string and needs no change.
+                const body: PhraseReviewedChooseInput =
+                    typeof input === 'string' ? { note: input } : { ...(input ?? {}) };
+
+                // THE ROW THE PRESS INSTALLS ONTO. `phrase.phrase_id` is the instance the READ on the frame was
+                // scoped to — the same row the pane is showing — and it is the only row whose combination list this
+                // is. Naming no row is the route's pre-instance press, and on a book with two Summaries that installs
+                // the combination the Author read off "Summary 2" onto "Summary 1". An explicit `phrase_id` in the
+                // body always wins, so a caller that knows better is not overwritten.
+                if (body.phrase_id === undefined) {
+                    const focused = (snapshot.phrases[storyId]?.phrase_id ?? '').trim();
+
+                    if (focused !== '') body.phrase_id = focused;
+                }
+
                 try {
-                    const result = await client.choosePhraseReviewed(storyId, note === undefined ? {} : { note });
+                    const result = await client.choosePhraseReviewed(storyId, body);
 
                     commit({
                         phrases: { ...snapshot.phrases, [storyId]: result.view },
@@ -1612,7 +1840,31 @@ export function createDashboardStore(client: ApiClient = api) {
          * because the accept that produced it is still the last one this Story had.
          */
         lockPhase: async (storyId: string) => {
-            const result = await mutate(() => client.lockPhase(storyId), storyId);
+            // D-5 (2026-11-29) — THE BODY NAMES THE INSTANCE THE RAIL IS STANDING ON. `POST /stories/:id/lock`
+            // reads `body.phrase_id` (`routes.ts:4212`, `PhraseLockBody`) and signs THAT row — `acceptPhase(story.id,
+            // phase, instance?.id)` — and with several instances of one kind on a book the row the accept signs IS
+            // the decision the Author made. A body-less press is still the pre-S2 press and still the right answer
+            // when the rail has no focus, so the focus rides only when it resolves.
+            //
+            // WHY THE FOCUS HAS TO BE FILTERED BY PHASE, NOT JUST READ. The route takes the instance's OWN kind as
+            // its claim on a phase (`phraseEntersPhase(instance.key)`), so sending a Plotlines row's id while the
+            // book's work is the Summary would sign phase ② and leave phase ① open — the accept would move to a
+            // different artifact than the one under the Author's cursor. The pair the desk may send is therefore
+            // `(focused row, that row's catalog `enters_phase` === the phase this accept signs)`, both halves read
+            // off wire data: the row from the rail's own list, `enters_phase` from the catalog read, and the phase
+            // from `lockCheck` — which is the desk's one reading of "which phase is the book's work", the same
+            // reading the confirm line under the button already prints.
+            const target = lockPhaseTarget(storyId);
+            // Two explicit calls, not a spread of an optional tuple: `lockPhase`'s second parameter is optional,
+            // and an absent focus must send NO body at all (a `{ phraseId: undefined }` body is what tells the
+            // route "no instance" — the same answer, but the client's own body builder is what decides it, and
+            // the branch keeps that visible at the call site).
+            const result = await mutate(
+                () =>
+                    target === undefined ? client.lockPhase(storyId) : client.lockPhase(storyId, { phraseId: target }),
+                storyId
+            );
+
             if (result === null) return result;
 
             const receipt = lockReceiptOf(result);

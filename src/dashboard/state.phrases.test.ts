@@ -59,9 +59,7 @@ function harness(
     let rows: PhraseCatalogEntry[] = [...PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW];
 
     const client = fakeHarness([storyRow('s1'), storyRow('s2')], [], {
-        getPhraseCatalog: vi.fn(
-            options.getPhraseCatalog ?? (async () => rows.map((row) => ({ ...row })))
-        ),
+        getPhraseCatalog: vi.fn(options.getPhraseCatalog ?? (async () => rows.map((row) => ({ ...row })))),
         createPhrase: vi.fn(
             options.createPhrase ??
                 (async (input: PhraseCreateInput) => {
@@ -134,11 +132,7 @@ describe('the store — adding a phrase is a workspace write (T4, AC2)', () => {
         expect(created).toMatchObject({ key: 'themes', title: 'Themes', custom: true });
         // Boot's read, then ONE re-run — and the re-run is what moves the slot.
         expect(callsOf(client, 'getPhraseCatalog')).toEqual([[], []]);
-        expect(store.getSnapshot().phraseCatalog).toEqual([
-            ...PHRASE_CATALOG_ROWS,
-            PHRASE_CUSTOM_ROW,
-            THEMES_ROW
-        ]);
+        expect(store.getSnapshot().phraseCatalog).toEqual([...PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW, THEMES_ROW]);
     });
 
     // THE SCOPE PROOF, same shape as `requestKnowledge`'s: a phrase belongs to every book, so none of them may

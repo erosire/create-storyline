@@ -19,14 +19,26 @@
 // so the swap lets the shared components read the right rows without a phrase branch in the contract module.
 // `isPlotlinesGroups` still answers from `story.plotlines_mode` when the read has not landed, which is what keeps a
 // grouped book from rendering the classic records just because a route is slow.
+// D-76 / S3 — the row shape the family-tree block matches Seed rows against, and the Phrase ② key, are WIRE
+// facts: `PhraseVectorRow` mirrors `projections.ts:PhraseVectorRow` and `PHRASE_PLOTLINES_KEY` is the catalog key,
+// both mirrored in `api.ts`. The contract module re-exports neither, so they come from the wire module directly
+// (the same import `PhraseSeedPane.tsx:46` uses for the key).
+import { PHRASE_PLOTLINES_KEY, type PhraseVectorRow } from '../api';
 import { PhraseEntryDetail, PhraseEntryRows, PhraseReadState, PLOTLINE_SURFACE } from './PhraseEntries';
 import {
     isPlotlinesGroups,
     phraseDetailReadError,
     phraseDetailReadLanded,
+    // D-76 / S3 — the family-tree block's four reads: the instance rows in rail order, the projected label the rail
+    // already prints, whether a row is started, and the combination its Seed was composed from.
+    phraseInstanceLabel,
+    phraseInstancesInOrder,
+    phraseInstanceStarted,
+    phraseSeedCombination,
     plotlinesBrief,
     plotlinesEntries,
     unwrittenPlotlinesEntries,
+    type PhraseInstanceRow,
     type StoryActions,
     type StoryViewData
 } from './story-contract';
@@ -43,6 +55,16 @@ export interface PlotlinesPhrasePaneProps {
     /** The rail's selection, so the entry row the Author is standing on is the lit one. */
     selection?: StorySelection;
     onSelect?: (selection: StorySelection) => void;
+    /**
+     * D-76 / S3 — THE PARENT INSTANCE'S CLEAN-COMBINATION LIST, passed by `StoryView` from the UNSWAPPED frame.
+     *
+     * WHY IT IS A PROP AND NOT A READ INSIDE THIS PANE. The swapped view puts the Plotlines read in `view.phrase`,
+     * and that read's own `vectors` are the Plotlines instance's Overviews — not the Summary's. The lineage edge this
+     * pane prints names a hash in the SUMMARY's list, so the list has to come from the frame the swap did not touch.
+     * Inventing a second read here would be a fetch the shell does not own; guessing the label from the hash alone
+     * would drop the very text that makes the tree legible.
+     */
+    seedVectors?: PhraseVectorRow[];
 }
 
 /**
@@ -60,7 +82,11 @@ function BriefCard({ view }: { view: StoryViewData }) {
 
     return (
         <div className="sv-reviewed-actions sv-plotlines-brief" data-testid="plotlines-brief">
-            <span className="sv-pane-badge" data-tone={accepted ? 'ready' : 'pending'} data-testid="plotlines-brief-state">
+            <span
+                className="sv-pane-badge"
+                data-tone={accepted ? 'ready' : 'pending'}
+                data-testid="plotlines-brief-state"
+            >
                 {brief === null
                     ? 'no structure brief yet'
                     : accepted
@@ -83,6 +109,75 @@ function BriefCard({ view }: { view: StoryViewData }) {
                       : 'The brief is drafted, not accepted, so the entries below carry its count without a clean verdict behind it.'}
             </p>
         </div>
+    );
+}
+
+/**
+ * THE FAMILY TREE, IN ONE BLOCK: one line per started instance of THIS kind, naming the parent it was seeded from
+ * and WHICH of that parent's certified Overviews its Seed was composed from.
+ *
+ * D-76 / S3, and it is the half of the Author's request this desk never showed: "It is like a family tree… Phrase 1,
+ * Phrase 2, Phrase 3 labelling here is not quite right." The rail already nests the rows; what made the tree legible
+ * was the edge, and the edge is `(parent_phrase_id, seed_from_vector_hash)` — the pair the Start verb records in the
+ * same commit as the Seed (`routes.ts`'s lineage write). Until the parent published its `vectors` list the hash had
+ * nothing to resolve against, so the desk could name the parent and not the text. Now both halves print in the
+ * parent's own vocabulary: `Plotlines 2 — seeded from Summary 1 · Premise v5 · Promise v2 · …`.
+ *
+ * WHAT IS NOT INVENTED HERE. No line at all for an instance with no recorded hash (a paste, or a row predating the
+ * lineage) — the field is absent, and the desk does not guess a parent. And the row list is the rail's own
+ * (`view.phraseInstances`), so the tree this block draws and the tree the rail draws are one read.
+ */
+function SeedLineage({ view, seedVectors }: { view: StoryViewData; seedVectors?: PhraseVectorRow[] }) {
+    const rows = phraseInstancesInOrder(view.phraseInstances).filter(
+        (row) => row.key === PHRASE_PLOTLINES_KEY && phraseInstanceStarted(row)
+    );
+
+    if (rows.length === 0) return null;
+
+    const parentLabel = (row: PhraseInstanceRow): string => {
+        const parent = (view.phraseInstances ?? []).find((candidate) => candidate.id === row.parent_phrase_id);
+
+        // An edge that names a row the rail does not list (a scrapped instance) still names the Hash it copied, so
+        // the line stays true; only the parent's NAME is unavailable, and the wording says which half is missing.
+        return parent === undefined ? 'a phrase no longer on the rail' : phraseInstanceLabel(parent);
+    };
+
+    return (
+        <ul
+            className="sv-seed-lineage"
+            aria-label="Which Summary each Plotlines was seeded from"
+            data-testid="plotlines-seed-lineage"
+        >
+            {rows.map((row) => {
+                const combination = phraseSeedCombination(row, seedVectors);
+
+                return (
+                    <li
+                        className="sv-seed-lineage-row"
+                        key={row.id}
+                        data-testid={`seed-lineage-${row.id}`}
+                        data-exact={combination === undefined ? 'none' : combination.exact ? 'true' : 'hash-only'}
+                    >
+                        {/* The instance's projected label, verbatim — the same string the rail prints, so the tree
+                            and this list never spell one row two ways (D-72). */}
+                        <span className="sv-seed-lineage-name">{phraseInstanceLabel(row)}</span>
+                        {row.parent_phrase_id === null ||
+                        row.parent_phrase_id === undefined ||
+                        combination === undefined ? (
+                            <span className="sv-seed-lineage-quiet" data-testid={`seed-lineage-quiet-${row.id}`}>
+                                {row.parent_phrase_id === undefined || row.parent_phrase_id === null
+                                    ? '— seeded from outside the tree: a Seed you wrote, not a phrase\u2019s text'
+                                    : '— seeded from a phrase whose combination was never recorded'}
+                            </span>
+                        ) : (
+                            <span className="sv-seed-lineage-seed" data-testid={`seed-lineage-seed-${row.id}`}>
+                                {`— seeded from ${parentLabel(row)} · ${combination.label}`}
+                            </span>
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
     );
 }
 
@@ -123,7 +218,7 @@ export function PlotlinesOverviewPane({ view, selection, onSelect }: PlotlinesPh
                     readErrorId="plotlines-read-error"
                     failure={failure}
                     overrideNotice={
-                        'This Story started Phrase 2 on the chapter-entry pipeline, so the entries exist — the read that lists their state failed. Nothing here is a verdict about the contracts; reload the Story to read the entries again.'
+                        'This Story started Plotlines on the chapter-entry pipeline, so the entries exist — the read that lists their state failed. Nothing here is a verdict about the contracts; reload the Story to read the entries again.'
                     }
                 />
             );
@@ -157,10 +252,9 @@ export function PlotlinesOverviewPane({ view, selection, onSelect }: PlotlinesPh
             </div>
 
             <p className="sv-pane-subtitle">
-                The chapter entries are the Phrase 2 surface: one entry per chapter the phrase brief declares, each
+                The chapter entries are the Plotlines surface: one entry per chapter the phrase brief declares, each
                 carrying the beats that chapter has to deliver IN ORDER, and the guardrails it has to hold to. Each
-                entry is its own pane in the rail: its revisions, its findings and the contract you revise live
-                there.
+                entry is its own pane in the rail: its revisions, its findings and the contract you revise live there.
             </p>
 
             <BriefCard view={view} />

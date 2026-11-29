@@ -140,10 +140,12 @@ export interface StoryRow {
  * `plotlines` or `chapters` lock voids no finding, closes no task and starts no phrase, so a `0` there would
  * report a decision the Author never took — absent means "that leg writes no such rows" (L-25b's accounting,
  * recorded from inside the lock commit by `loop/invalidation.ts:lockWrites`). Likewise `phrase_started: false`
- * on the summary leg is a successful NO-OP with its reason beside it — the catalog does not carry Phrase ② (R1),
- * the dial says the classic lane (R11), there was no Phrase-① text to copy, or the start threw — never a failed
- * lock, and `server/api/routes.ts:startPlotlinesFromAcceptedSummary` REPORTS every one of those rather than
- * rewinding the accept.
+ * on the summary leg is a successful NO-OP with its reason beside it, never a failed lock: SINCE S2/R1 THE
+ * ACCEPT STARTS NOTHING ON ANY LEG, so the one reason the route prints names the Start verb as the move that
+ * opens the next phrase. The arms this field used to answer for — the catalog not carrying Phrase ② (R1), the
+ * dial saying classic lane (R11), no Phrase-① text to copy, a start that threw — left the route with its
+ * auto-start helpers, which are DELETED rather than parked
+ * (`server/api/routes.ts`'s `startPlotlinesFromAcceptedSummary` / `startNarrativeFromAcceptedPlotlines`).
  *
  * T1 / R-T1a (2026-11-28) — `phrase_started` answers the Author's question, not the request's. It is TRUE whenever
  * a Plotlines Phrase row exists at the end of the accept: one this press created, OR one it found already started
@@ -190,6 +192,35 @@ export interface PhaseLockReceipt {
      *  left alone — so this field is a CAUSE, never a verdict: the desk reads it only while the phrase is shut
      *  (`story-contract.ts:phaseTwoIsOpen`), and a reason beside a started phrase prints nothing. */
     phrase_start_reason?: string;
+    /**
+     * S2/R1 (D-6, 2026-11-29) — THE INSTANCE THIS PRESS SIGNED, or `null` when the book had no row of that kind to
+     * sign. The route answers `null` rather than omitting the key (a closed contract names its fields in both
+     * directions), and the desk prints nothing from it today — it is here so a receipt can be tied to the rail row
+     * the Author pressed when a book has several instances of one kind.
+     */
+    phrase_id?: string | null;
+    /**
+     * S2/R1 (D-6, 2026-11-29) — WHAT THE TWO REMOVED ACCEPT GATES WOULD HAVE SAID, as lines rather than refusals.
+     *
+     * THE GATE STOPPED REFUSING. L-7a's undecided Ideas tray and U-16's unmet phase Goal used to 409 an Author's
+     * accept; the Goal is the CREW's requirement and an Author's signature outranks it, so the route now signs the
+     * instance and returns the two sentences it used to throw. `routes.ts:signoffAdvisories` builds them BEFORE the
+     * accept's writes (the accept empties the tray and voids the findings, so the same reads taken afterwards
+     * would answer "clear" about a state the Author pressed through), and `lock_receipt.signoff_advisories` is
+     * where they land (swagger `:1193`, `:1233`, `:3598`).
+     *
+     * WHY THE DESK MIRRORS IT RATHER THAN RE-DERIVING IT: this file's own preamble forbids a second client-side
+     * implementation of a server rule — "a second implementation would drift". Until this key existed the Accept
+     * panel printed a LOCAL recomputation (`story-contract.lockCheck`'s reasons) under a heading that read as the
+     * route's, which is exactly the drift the rule names: the local list counts the group blockers the route does
+     * not, and it goes silent on the tray and the Goal the route does count. The panel prints THESE lines when the
+     * receipt carries them, and `lockCheck` keeps its one remaining consumer — the rail's crew-readiness tick.
+     *
+     * OPTIONAL, because a receipt from a build before the field answers none, and `[]` is a real answer meaning
+     * "the route found nothing to warn about". Absent and `[]` are therefore NOT the same state, and the panel
+     * distinguishes them: absent falls back to the local advice, empty prints no warning block at all.
+     */
+    signoff_advisories?: string[];
 }
 
 /**
@@ -219,6 +250,29 @@ export function lockReceiptOf(result: unknown): PhaseLockReceipt | undefined {
     if (receipt === undefined || receipt === null || typeof receipt.phase !== 'string') return undefined;
 
     return receipt;
+}
+
+/**
+ * D-6 (2026-11-29) — THE ROUTE'S OWN SIGN-OFF ADVISORIES, read out of a receipt TOLERANTLY, in one place for the
+ * same reason `lockReceiptOf` exists: two readers spelling the same tolerance differently is where an absent list
+ * becomes an empty one.
+ *
+ * THREE ANSWERS AND THEY ARE NOT ALL THE SAME STATE:
+ *   - `undefined` — no receipt, a null receipt, or a receipt from a build before the field. The desk has NO server
+ *     statement, so the Accept panel keeps the local advice it has always printed;
+ *   - `[]` — the route answered, and answered "nothing to warn about". The panel prints no warning block, even
+ *     where a local `lockCheck` would still have found reasons. That is the whole point of D-6;
+ *   - a non-empty list — those strings, verbatim, and nothing added to them.
+ *
+ * A non-string member is dropped rather than stringified: a receipt that answered `[42]` is a malformed body, and
+ * printing `42` under a heading that says "the route's own advisories" would put words in the route's mouth.
+ */
+export function signoffAdvisoriesOf(receipt: PhaseLockReceipt | null | undefined): string[] | undefined {
+    const lines = receipt?.signoff_advisories;
+
+    if (!Array.isArray(lines)) return undefined;
+
+    return lines.filter((line): line is string => typeof line === 'string');
 }
 
 /**
@@ -677,6 +731,26 @@ export interface PhraseFindingRow {
      */
     kind?: FindingKindWire;
     state: Finding['state'];
+    /**
+     * U1 (2026-11-29) — the mirror of `Finding.approved_by` (`shared/types.ts:901`): who approved the row, the
+     * Author or `auto` (D-35's sweep, the marker `loop/engine.ts` writes when it accepts on the Author's
+     * behalf). The entry pane needs it to honour the doctrine — a crew-accepted finding is FINAL and shows no
+     * Author control — and a phrase read that has not landed that field yet is answered from the Story-level
+     * rows (`story-contract.phraseFindingApprovedBy`), which is why the key is optional here rather than defaulted.
+     */
+    approved_by?: string | null;
+    /**
+     * D-6 (2026-11-29) — WHICH INSTANCE the claim belongs to (`Finding.phrase_id`), the mirror of
+     * `projections.ts:PhraseFindingRow.phrase_id`. `phrase_key`-style words say WHICH KIND; this says WHICH ONE —
+     * Summary 1's open issue and Summary 2's open issue share a kind and are different work, and on a branched
+     * book a per-instance pane has no other way to keep them apart.
+     *
+     * ABSENT IS NOT "THE DEFAULT ROW": the server omits the key for a row written before the field existed and for
+     * an unscoped crew claim (`projections.ts`'s own note). A pane that read absence as "this instance's" would
+     * attach somebody else's defect to the row under the cursor, so absence means the caller falls back to the
+     * kind-level reading — which is what every pre-S2 pin already asserts.
+     */
+    phrase_id?: string;
     seen_count: number;
     /** The ids on the record; empty is the legacy "the whole Overview" reading. */
     group_refs: string[];
@@ -820,11 +894,61 @@ export interface PhraseReviewedSummary {
     writer_busy: boolean;
 }
 
+/**
+ * D-76 / S3 — ONE CLEAN COMBINATION this instance has produced, as `GET …/phrases` answers it
+ * (field-for-field `server/api/projections.ts:PhraseVectorRow`).
+ *
+ * WHY THE DESK MIRRORS THIS ROW AT ALL (the Author's request, verbatim): "the Summary overview or Plotline
+ * overview should show all the 'Clean' combination have been done, allowing User/Author to choose whichever he
+ * liked." One combination used to be the whole surface — `reviewed` named the CURRENT selection and a choose could
+ * take nothing else — so a book that had certified three Overviews could only ever take the newest. This list is
+ * the enumeration that made the choice real, and it is a WIRE read: `label`, `scored`, `issues_open` and
+ * `selectable` are the server's answers, and the desk adds no verdict of its own to a row.
+ *
+ * THE ORDER IS THE SERVER'S, NOT THE DESK'S: newest first, capped at 50 (`phrase/reviewed.ts:cleanCombinationsOf`).
+ * A pane that re-sorted by `created_at` would be a second authority over the list the Author picks from.
+ *
+ * `unselectable_reason` IS ABSENT RATHER THAN NULL WHEN THE ROW IS CHOOSABLE — the same absent-means-absent rule
+ * every additive field here carries — and when it is present it NAMES THE GROUP(S) in the copy's voice. That is the
+ * difference the Author has to be able to tell apart: a discarded row is genuinely gone, while every other wait on
+ * this desk is the CREW's requirement and never a reason to grey out an Author verb (D-72 / D-67's doctrine).
+ */
+export interface PhraseVectorRow {
+    /** The join key: `groupVectorHash(vector)` — what the scores, the review seats and a child's Seed name. */
+    vector_hash: string;
+    /** `Premise v5 · Promise v2 · …` — the human pick-list label, composed server-side. Render it verbatim. */
+    label: string;
+    /** When the combination came to exist — the newest of the rows it names. */
+    created_at: string;
+    /** The Reader scored THIS combination, not merely one like it. */
+    scored: boolean;
+    /** LIVE: an unresolved issue scopes to a group this combination names. */
+    issues_open: boolean;
+    /** The one the Author chose — at most ONE row in the list says `true`. */
+    chosen: boolean;
+    /** False when a choose over this hash would 409 today; `unselectable_reason` is beside it. */
+    selectable: boolean;
+    /** Names the group(s) that took this combination out of the running. Absent means choosable. */
+    unselectable_reason?: string;
+}
+
 /** The whole group surface for one Story — the one read the Summary rail and its panes render (R6). */
 export interface PhraseView {
     story_id: string;
     mode: 'groups' | 'sampling';
     phrase_id: string | null;
+    /**
+     * S2/R4 — the ORDINAL of the instance this read is scoped to (`phrase_id`), or `null` when the book has no row
+     * of this kind. The id is what a verb takes; the number is what the Author reads.
+     */
+    instance?: number | null;
+    /**
+     * S2/R4 — every live instance of this kind, rail order, first row first. The SAME rows
+     * `getStoryPhraseInstances` answers (one wire, two readers — the rail reads it off this object, exactly as the
+     * server's `PhraseView.instances` says), so a desk that read only the bare-array envelope would render a rail
+     * of one row on a book that has four Summaries going. That was D-1.
+     */
+    instances?: PhraseInstanceRow[];
     /** The Overview's revision number (the phrase row), or 0 when the book has no phrase row. */
     revision: number;
     /** The composed Overview, from the group rows as they are (R2: the composition is a read). */
@@ -840,14 +964,37 @@ export interface PhraseView {
      * a payload from before the feature so an older server cannot crash the desk.
      */
     reviewed: PhraseReviewedSummary;
+    /**
+     * D-76/S3 — EVERY clean combination this instance has produced, newest first, capped. ALWAYS present, empty
+     * when nothing has been certified. It is the LAST key in the projection, exactly as `instance`/`instances`
+     * were, so an added key cannot move a field the desk already reads.
+     *
+     * WHY IT IS OPTIONAL IN THE MIRROR THOUGH THE WIRE ALWAYS SENDS IT: every additive field here is optional so a
+     * payload from a build that predates it still parses — that is the only reason, and the panes read it through
+     * `story-contract.phraseVectors`, which answers `[]` for the old payload rather than branching on absence in
+     * the render.
+     */
+    vectors?: PhraseVectorRow[];
 }
 
 /**
- * `POST /stories/:id/phrases/reviewed/choose` body (D-68) — the Author takes the Reviewed Summary.
+ * `POST /stories/:id/phrases/reviewed/choose` body (D-68, widened by D-76) — the Author takes a reviewed Overview.
+ *
  * `note` is optional: the route records it in the attribution line, and an empty one is sent as absent.
+ *
+ * D-76 — WHICH combination the press takes. Absent `vector_hash` is today's behavior (the current complete clean
+ * selection), which is what every pre-D-76 pin asserts. A NAMED hash installs THAT combination out of
+ * `view.phrase.vectors`, so the Author who has three certified Overviews can take any of them — the sentence the
+ * feature exists for. `phrase_id` names the INSTANCE the choice installs onto; absent is the kind's default row,
+ * exactly as before instances existed, and the desk always names the row the rail is focused on so "Summary 2"
+ * cannot be chosen onto "Summary 1".
  */
 export interface PhraseReviewedChooseInput {
     note?: string;
+    /** The clean combination to install (`PhraseVectorRow.vector_hash`). */
+    vector_hash?: string;
+    /** The instance to install it onto (`PhraseInstanceRow.id`). */
+    phrase_id?: string;
 }
 
 /**
@@ -1037,10 +1184,103 @@ export interface PhraseDetailView extends Omit<PhraseView, 'mode' | 'review'> {
  * rather than half-applied: a request that sends both is asking for one of them, and the route refuses to guess
  * which one the Author meant. So this client never sends both keys, exactly as `revisePhraseGroup` never sends
  * an empty `note`.
+ *
+ * S2 (2026-11-29) — THE BODY NOW NAMES AN INSTANCE, NOT A KIND.
+ *   - `source:'phrase'` + `from_phrase_id` says "copy THAT instance's compiled result as this one's Seed", which is
+ *     the act the Author has always performed by pressing the handoff button on whichever pane they stood on and
+ *     could never state. The seed-source picker (`PhraseSeedPane` / `PlotlinesHandoff`) is what fills it.
+ *   - The start ALWAYS creates a new instance and never 409s because a row of that kind exists — "already started"
+ *     stopped being a refusal the moment a kind could have dozens of instances — and `summary` is now startable
+ *     on demand so "Summary 2" with a fresh Seed is a press rather than a new book.
+ *
+ * D-8 (2026-11-29) — THE `vector_hash` FIELD IS GONE, AND IT WAS NEVER WIRED. An earlier revision of this mirror
+ * typed a `vector_hash` beside `from_phrase_id` and this client sent one when the caller knew it. The route's body
+ * (`routes.ts:PhraseStartBody`) declares only `source` / `text` / `from_phrase_id`, and the hash the row records is
+ * the one the PARENT READ composes (`routes.ts`'s `compiledPhraseOf` → `lineage.seed_from_vector_hash`) — a hash the
+ * browser had would have been a second answer to "which combination", and the route would have ignored it. A field
+ * the client advertises and the server never reads is the arm that looks supported and is not, so it is removed
+ * rather than marked: the clean-combination choice lives on the Reviewed-Summary choose
+ * (`PhraseReviewedChooseInput.vector_hash`), where the route does read it.
  */
 export interface PhraseStartInput {
-    source?: 'compiled' | 'custom';
+    source?: 'compiled' | 'custom' | 'phrase';
+    /** The instance whose compiled result becomes this phrase's Seed (`PhraseInstanceRow.id`). */
+    from_phrase_id?: string;
     text?: string;
+}
+
+/**
+ * S2 (2026-11-29) — ONE PHRASE INSTANCE ROW, as `GET /stories/:id/phrases` answers it.
+ *
+ * WHY THE DESK NEEDS A NEW ROW SHAPE AT ALL: `key` used to be the whole address, because a Story had at most one
+ * row per kind. It is no longer an identity — "the Author and User could have dozens of summary going" — so the
+ * rail, the seed-source picker and every write body address the row's `id`, and the ordinal is what the Author
+ * reads. `label` is the projection's own display name ("Summary 1", "Plotlines 3") and the desk renders it
+ * VERBATIM: the server deliberately never spells "Phrase 2", and a desk that re-derived the label from `key` +
+ * `instance` would be a second authority over the one string the Author reads.
+ *
+ * `parent_phrase_id` + `seed_from_vector_hash` are the family-tree edge: the instance whose compiled result became
+ * this one's Seed. Absent means seeded from outside the tree (the Story Idea, the Author's paste, or a pre-instance
+ * row), and the rail renders that instance at the TOP level — the old fixed nesting ("Plotlines always under
+ * Summary") is the claim the user retired: "In term of logic, There is no linkage".
+ */
+export interface PhraseInstanceRow {
+    /** THE address. Every read's `?phrase=` and every write's `phrase_id` carries this. */
+    id: string;
+    /** The catalog KIND this instance is a copy of (`summary`, `plotlines`, an author lane). */
+    key: string;
+    /** The kind's title, as the row carried it at creation. */
+    title: string;
+    /**
+     * Catalog composition order — the top-level sort the rail uses before creation order.
+     *
+     * D-3 / U4 (2026-11-29) — THE WIRE DOES SEND IT, AND THE MIRROR STILL DOES NOT REQUIRE IT.
+     * `projections.ts:phraseInstanceRows` answers `order` at line 1872 (`order: row.order`, the definition's rank
+     * copied onto the row at creation), and `storyline-server.swagger.yaml:4713` names it in the schema's
+     * `required` list. This mirror keeps the key OPTIONAL for one reason only, and it is the package's standing
+     * R6 rule rather than a stale read of the projection: a desk bundle runs against whatever server is deployed,
+     * and an absent field must read as "the older book", never as a defaulted new one.
+     *
+     * WHAT MAY NOT HAPPEN IS THE SORT READING IT AS A NUMBER. `left.order - right.order` over an absent field is
+     * `NaN`, and a `NaN` comparator is an UNSPECIFIED order — the rail would shuffle two Summaries between two
+     * renders of one payload. `story-contract.phraseInstancesInOrder` therefore treats an absent order as "no
+     * opinion" and falls through to the ordinal and the id, which keeps the comparator TOTAL for a payload from
+     * either side of S4. Tightening the key to required is a separate call, and its cost is named in the U4
+     * report (two row literals in `api.vectors.test.ts`, and `phraseSeedCandidates`'s order-by-kind borrow).
+     */
+    order?: number;
+    /** The per-Story, per-kind ordinal (1-based). Never an identity: `(key, instance)` is not an address. */
+    instance: number;
+    /** THE rail's display name, projected server-side ("Summary 1"). Render it; never rebuild it. */
+    label: string;
+    /**
+     * Whether this instance has been started (its Seed is copied). Optional for the same reason `order` is, and
+     * the server's answer is the same shape: `projections.ts:1873` sends `started: true` on EVERY row the list can
+     * carry — a `phrases` row IS the start — and `storyline-server.swagger.yaml:4714` makes it required. The row
+     * the desk may still meet from an older build carries `entries` instead, and a pane that trusted `started`
+     * would read "not started" off a phrase with text in it, so `story-contract.phraseInstanceStarted` treats it
+     * as one proof among four rather than the gate.
+     */
+    started?: boolean;
+    /** Whether THIS instance is signed off — the accept's per-instance half. */
+    signed_off: boolean;
+    signed_off_at?: string | null;
+    signed_off_by?: 'author' | 'auto' | null;
+    /** This instance's own Seed provenance (`'custom'` paste | `'compiled'` copy). */
+    seed_source?: 'custom' | 'compiled' | null;
+    /** THE instance this one was seeded FROM; absent/null means seeded from outside the tree. */
+    parent_phrase_id?: string | null;
+    /** Which compiled combination of the parent this Seed was composed from. */
+    seed_from_vector_hash?: string | null;
+    /**
+     * D-3 — what the server's row DOES carry today: the entry count, the phrase row's revision, its timestamp, and
+     * whether THIS row is the one the surrounding read is scoped to. Mirrored so the desk can answer "does this
+     * instance have text" from the wire rather than from an `order`-shaped guess.
+     */
+    entries?: number;
+    revision?: number;
+    updated_at?: string;
+    focused?: boolean;
 }
 
 /**
@@ -1063,7 +1303,7 @@ export interface PhraseStartResult {
     phrase_id: string;
     key: string;
     /** Which arm actually supplied the Seed — the route echoes the resolved source, not the request. */
-    source: 'compiled' | 'custom';
+    source: 'compiled' | 'custom' | 'phrase';
     seed_chars: number;
     seed_head: string;
     /** The domain's own start record (the journal line), so the rail's tick has a source row. */
@@ -1287,6 +1527,25 @@ export interface PhraseCatalogEntry {
     enabled: boolean;
     /** Whether the Author's Start press creates the row from a Seed they hand over — the PRESSABLE options. */
     starts_on_demand: boolean;
+    /**
+     * S4 — whether `POST …/phrases/{key}/start` takes a Seed for this kind at all: THE START BUTTON'S GATE, read
+     * from the server rather than re-derived here.
+     *
+     * IT IS NOT `starts_on_demand`, and neither flag alone is the answer. The server answers the OR
+     * (`shared/phrase.ts:phraseIsStartable`, the same predicate the route calls before it writes anything, and
+     * the value this row carries — `server/api/projections.ts:phraseCatalogView`). `starts_on_demand` opens a
+     * kind the Story never creates (`plotlines`, `narrative`, every custom); `author_startable` additionally
+     * opens a kind the Story DOES create and the Author may nonetheless mint another INSTANCE of — `summary`,
+     * which is exactly the family-tree case S2/R3 is about: `Summary 2` is a second press, not the 409 a
+     * `starts_on_demand`-only reading used to report. A rail that infers startability from `starts_on_demand`
+     * therefore keeps offering a press the verb accepts for every kind EXCEPT the Summary, and refuses the one
+     * press the Author asked for.
+     *
+     * OPTIONAL MIRROR, NOT AN OPTIONAL FACT. The server always answers it; the key is optional here so a catalog
+     * read from before the field exists still types (R6's absent-means-older rule), and a consumer that needs a
+     * decision falls back to `starts_on_demand` while saying nothing about the Summary.
+     */
+    author_startable?: boolean;
     /**
      * Whether the row arrives WITH the Story (the derived other half of `starts_on_create`, W4). Phrase ① is
      * `true` here, and that is how a create form renders the default from catalog data instead of naming a key.
@@ -1912,7 +2171,37 @@ export interface ApiClient {
      * directory, and the Story's harness (its sessions and threads). Answers the id it removed.
      */
     deleteStory(storyId: string): Promise<{ deleted: string }>;
+    /**
+     * DESK-U5 (2026-11-29, the desk's close-out task — not the group-model U5 the finding pins cite) —
+     * `GET /stories/:id`: the Story frame, UNFOCUSED. This verb takes no focus, because the
+     * route never reads one: `routes.ts:2213-2221` reads ONLY `c.req.param('id')`, the two routes that read
+     * `?phrase=` are the phrase GETs (`routes.ts:2273` and `:2368`), and the published contract declares no query
+     * parameter on this path at all (`storyline-server.swagger.yaml:419-422` — `components/parameters/StoryId` only).
+     *
+     * WHY THERE IS NOTHING TO FOCUS. The frame's Summary slice is the ONE legacy mirror row — `projections.ts:769`
+     * (`storySummary`) returned at `:773`, which is `records.ts:119-121`'s first `store.summaries` row for the Story —
+     * and the frame has no phrase slice beside it (no `phrase`, no `groups`, in the server's projection OR in this
+     * file's `StoryView`). A `?phrase=` here was therefore inert: sent, read by nobody, dropped. Instance focus rides
+     * the phrase reads only (`getPhrase`, `getPhraseDetail`); the group rows the panes read as `view.phrase` come from
+     * THAT read, merged into the contract frame (`components/story-contract.ts:140-143`).
+     */
     getStory(storyId: string): Promise<StoryView>;
+    /**
+     * S2 (2026-11-29) — THE STORY'S PHRASE INSTANCES: `GET /stories/:id/phrases`.
+     *
+     * The rail's row list. One row per phrase INSTANCE the Story holds — many rows can share one `key`, and `id`
+     * is the only address — each carrying the projected `label` the rail prints, its ordinal, and the lineage edge
+     * (`parent_phrase_id` + `seed_from_vector_hash`) that decides where in the tree it renders.
+     *
+     * THE ENVELOPE IS THE PHRASE VIEW, NOT AN ARRAY (D-1, 2026-11-29). This path is the Summary rail read the desk
+     * already calls (`routes.ts:2521` answers `phraseView(...)`, swagger `:612`), so the body is a `PhraseView`
+     * object and the rows are its `instances` key. `instanceRowsOf` reads that key first and falls back to the bare
+     * array and the `{phrases:[…]}` wrapper only for an older build. The two legs the desk publishes against this
+     * one route — this list, and `getPhrase`'s group rows — are the SAME response read for two purposes; they are
+     * kept as two client methods because the rail's tree and the group pane consume different rows, not because
+     * the server answers two routes.
+     */
+    getStoryPhraseInstances(storyId: string): Promise<PhraseInstanceRow[]>;
     /**
      * R6 — the SUMMARY PHRASE read: the five groups with their current text, numbers and retained
      * history, the composed Overview, every finding with its group scope and R3's resolution, the open
@@ -1921,8 +2210,12 @@ export interface ApiClient {
      * A pure read, so it is safe on a legacy book: a Story with no `summary_mode` answers
      * `mode:'sampling'` with empty groups rather than 404, and the rail shows that book its compact
      * upgrade state instead of the group rail (R6's "readable, not migrated").
+     *
+     * S2 (2026-11-29) — `?phrase=<rowId>` FOCUSES the read on ONE instance. A Story now holds several Summary
+     * instances, and the groups the pane shows belong to whichever row the rail has focused; an absent `phraseId`
+     * is today's request byte-identical (no query segment), which is what keeps every existing pin on this verb.
      */
-    getPhrase(storyId: string): Promise<PhraseView>;
+    getPhrase(storyId: string, options?: { phraseId?: string }): Promise<PhraseView>;
     /**
      * R2 — the Author rewrites ONE group by hand. Same install the loop uses, so the group gets a new
      * numbered revision, the text it replaces is archived and retained, its siblings keep their own
@@ -1932,7 +2225,11 @@ export interface ApiClient {
      * control is already disabled), and 409 on a `summary_mode:'sampling'` book, which has no group rows
      * to revise. It answers the refreshed `view`, which is what the store commits.
      */
-    revisePhraseGroup(storyId: string, groupId: string, input: PhraseGroupReviseInput): Promise<PhraseGroupReviseResult>;
+    revisePhraseGroup(
+        storyId: string,
+        groupId: string,
+        input: PhraseGroupReviseInput
+    ): Promise<PhraseGroupReviseResult>;
     /**
      * R1 — the Author locks ONE group in (`POST /stories/:id/phrases/groups/:groupId/lock`).
      *
@@ -1970,10 +2267,7 @@ export interface ApiClient {
      *     is enough to refuse (R4). `reviewed.writer_busy` is the same read, which is why the control is
      *     disabled rather than clicked into a refusal.
      */
-    choosePhraseReviewed(
-        storyId: string,
-        input?: PhraseReviewedChooseInput
-    ): Promise<PhraseReviewedChooseResult>;
+    choosePhraseReviewed(storyId: string, input?: PhraseReviewedChooseInput): Promise<PhraseReviewedChooseResult>;
     /**
      * T-W4 — ONE PHRASE's own read: `GET /stories/:id/phrases/:key`.
      *
@@ -1983,8 +2277,15 @@ export interface ApiClient {
      * nobody started answers the empty shape with `mode:'classic'` and `brief:null`, because R6's rule for the
      * Summary (readable, never migrated, never gated on having rows) is generalised to every phrase. That is
      * exactly the read the rail's "start this phrase" row needs.
+     *
+     * D-4 (2026-11-29) — `?phrase=<rowId>` FOCUSES the read on ONE INSTANCE. The route has taken the parameter all
+     * along (`routes.ts:2620` passes `c.req.query('phrase')` to `phraseDetailView`, and swagger `:695` declares
+     * it); what was missing was the CLIENT half, so the Plotlines and Narrative panes could never follow the rail —
+     * with two Plotlines instances on a book the pane always showed the kind's default row while the rail was lit
+     * on another. An absent `phraseId` adds no query segment at all, so the request every existing pin asserts is
+     * byte-identical.
      */
-    getPhraseDetail(storyId: string, key: string): Promise<PhraseDetailView>;
+    getPhraseDetail(storyId: string, key: string, options?: { phraseId?: string }): Promise<PhraseDetailView>;
     /**
      * T-W4 — the Author STARTS an on-demand phrase: `POST /stories/:id/phrases/:key/start` (R5 / D-76).
      *
@@ -2171,7 +2472,7 @@ export interface ApiClient {
     resume(storyId: string): Promise<StoryRow>;
     clearPending(storyId: string): Promise<StoryRow>;
     /** U-16 — locks the CURRENT phase; 409 naming the Ideas tray when it is non-empty (L-7a). */
-    lockPhase(storyId: string): Promise<PhaseLockResult>;
+    lockPhase(storyId: string, options?: { phraseId?: string }): Promise<PhaseLockResult>;
     /** L-32 — 409-style text names what would be deleted; the client confirms first. */
     backtrack(storyId: string, phase: BacktrackPhase): Promise<StoryRow>;
     approveFinding(storyId: string, findingId: string, why: string): Promise<StoryRow>;
@@ -2278,6 +2579,22 @@ function pageParams(options?: PageOptions): Record<string, string> {
 }
 
 /** A query string from a parameter record, or `''` when it is empty. */
+/**
+ * S2 / D-4 — the `?phrase=` VALUE, in the one form every phrase read accepts.
+ *
+ * An EMPTY id is NOT a focus: the store's own rule (`state.ts:phraseReadOptions`) trims the rail's focus and
+ * sends nothing when no row is lit, and `?phrase=` for an id that no longer resolves is a 404 on every read.
+ * `queryString` only drops `undefined`, so a caller that handed over `''` would put a bare `?phrase=` on the
+ * request — a segment that says "focused" while naming nothing. One helper decides it the same way on the group
+ * read and the detail read, the two legs that read it (`routes.ts:2273` and `:2368`), so they cannot drift on what
+ * "no focus" means. (The Story frame is NOT a caller — see `ApiClient.getStory`.)
+ */
+function phraseFocus(phraseId: string | undefined): string | undefined {
+    const focus = (phraseId ?? '').trim();
+
+    return focus.length === 0 ? undefined : focus;
+}
+
 function queryString(params: Record<string, string | undefined>): string {
     const entries = Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined);
 
@@ -2423,14 +2740,62 @@ function subscribeEvents(onEvent: (kind: StreamKind, storyId?: string) => void):
 // The client
 // ---------------------------------------------------------------------------
 
+/**
+ * S2 — the instance list off EITHER envelope the route may answer with, in the order the wire actually answers:
+ *
+ *   1. `body.instances` — THE REAL ANSWER. `GET /stories/:id/phrases` is the phrase rail
+ *      (`routes.ts:2521` answers `phraseView(store, story, c.req.query('phrase'))`, and swagger `:612-632` says
+ *      this path IS that read). A `PhraseView` is an OBJECT, and its instance list is under `instances`
+ *      (`projections.ts:PhraseView.instances`). Reading any other key here returns nothing, and nothing is not an
+ *      empty rail — it is the whole multi-instance feature switched off: `state.ts:phraseReadOptions` validates the
+ *      rail's focus against this list, so an empty list means `?phrase=` is never sent on ANY read and every pane
+ *      stays on the kind's default row however many Summaries the Author starts. That was D-1.
+ *   2. a bare array, and 3. a `{ phrases: […] }` wrapper — both kept, because a desk pointed at an older build
+ *      must keep working, and a null/absent answer is an EMPTY list rather than a crash ("unknown is not empty").
+ *
+ * The order is load-bearing: `instances` is checked FIRST because a `PhraseView` also carries `groups`, and a
+ * reader that looked at `phrases` first would keep answering `[]` on the payload the server really sends.
+ */
+function instanceRowsOf(
+    body: PhraseInstanceRow[] | { instances?: PhraseInstanceRow[] | null; phrases?: PhraseInstanceRow[] | null } | null
+): PhraseInstanceRow[] {
+    if (Array.isArray(body)) return body.filter((row) => row !== null && row !== undefined);
+
+    const live = body?.instances;
+
+    if (Array.isArray(live)) return live.filter((row) => row !== null && row !== undefined);
+
+    const rows = body?.phrases;
+
+    return Array.isArray(rows) ? rows.filter((row) => row !== null && row !== undefined) : [];
+}
+
 /** The pinned surface, as data — injected wholesale by `state.ts` and by the tests. */
 export const api: ApiClient = {
     listStories: (options) => request<StoryRow[]>(`/stories${pageQuery(options)}`),
     createStory: (input) => post<StoryRow>('/stories', input),
     deleteStory: (storyId) => del<{ deleted: string }>(storyPath(storyId)),
+    // DESK-U5 (2026-11-29) — the story frame, with NO focus segment. `GET /stories/:id` never reads a query
+    // (`routes.ts:2213-2221`), and its swagger declares none (`storyline-server.swagger.yaml:419-422`), so the
+    // `?phrase=` this leg used to append was inert. The plain path is the request the route actually answers.
     getStory: (storyId) => request<StoryView>(storyPath(storyId)),
+    // S2 — the instance list, normalized through ONE rule. The route is the phrase RAIL and answers a
+    // `PhraseView` OBJECT whose list sits under `instances` (see `instanceRowsOf`); the bare-array and
+    // `{phrases:[…]}` forms are the older builds this client still has to survive. `null` rows are dropped rather
+    // than rendered — a row with no id has no address, and the rail cannot select it.
+    getStoryPhraseInstances: (storyId) =>
+        request<PhraseInstanceRow[] | { instances?: PhraseInstanceRow[] | null; phrases?: PhraseInstanceRow[] | null }>(
+            storyPath(storyId, '/phrases')
+        ).then(instanceRowsOf),
     // R6 — the group read. One route per Story, because the rail is one read of the whole Summary Phrase.
-    getPhrase: (storyId) => request<PhraseView>(storyPath(storyId, '/phrases')),
+    // S2 — `?phrase=` picks the INSTANCE the groups belong to. NOTE, REPORTED NOT INVENTED: this is still the path
+    // `getStoryPhraseInstances` reads (`routes.ts:2459` answers the GROUP here today); when S2 makes that route
+    // answer instances, this leg has to move (`GET /stories/:id/phrases/summary` is the leg
+    // `getPhraseDetail(storyId,'summary')` already speaks), and the desk switches this one line.
+    getPhrase: (storyId, options) =>
+        request<PhraseView>(
+            `${storyPath(storyId, '/phrases')}${queryString({ phrase: phraseFocus(options?.phraseId) })}`
+        ),
     // R1 — the STARTABLE PHRASE CATALOG. A bare array in catalog order, no Story in the path, and no wrapping key:
     // the route answers `phraseCatalogView()` directly (`routes.ts`), so a client that unwrapped `{phrases: []}`
     // would be inventing an envelope the server never sends.
@@ -2456,22 +2821,48 @@ export const api: ApiClient = {
         post<PhraseGroupLockResult>(storyPath(storyId, `/phrases/groups/${encodeURIComponent(groupId)}/lock`)),
     unlockPhraseGroup: (storyId, groupId) =>
         post<PhraseGroupLockResult>(storyPath(storyId, `/phrases/groups/${encodeURIComponent(groupId)}/unlock`)),
-    // D-68 — the Author's choose. No group id in the path: the choose addresses the WHOLE reviewed
-    // Overview (five installs, one commit), and the note is optional, so an absent one sends no key rather
-    // than an empty string the attribution line would print.
+    // D-68 / D-76 — the Author's choose. No group id in the path: the choose addresses the WHOLE reviewed
+    // Overview (five installs, one commit). Every body key is optional and an absent one sends NO key rather than
+    // an empty string the attribution line would print: `note` absent is the route's own default sentence,
+    // `vector_hash` absent is today's press (the current complete selection), and `phrase_id` absent is the kind's
+    // DEFAULT INSTANCE. The desk always names the focused instance, because on a book with two Summaries a press
+    // that names no row installs "Summary 2's" combination onto "Summary 1".
     choosePhraseReviewed: (storyId, input) =>
         post<PhraseReviewedChooseResult>(
             storyPath(storyId, '/phrases/reviewed/choose'),
-            input?.note === undefined || input.note === '' ? {} : { note: input.note }
+            input === undefined
+                ? {}
+                : {
+                      ...(input.note === undefined || input.note === '' ? {} : { note: input.note }),
+                      ...(input.vector_hash === undefined || input.vector_hash === ''
+                          ? {}
+                          : { vector_hash: input.vector_hash }),
+                      ...(input.phrase_id === undefined || input.phrase_id === '' ? {} : { phrase_id: input.phrase_id })
+                  }
         ),
     // T-W4 — the PHRASE ② read. The key is a catalog word, not a UUID, but it still goes through
     // `encodeURIComponent`: a route parameter is a route parameter, and a client that interpolated raw text into
     // a path segment would be one mistyped selection away from addressing the wrong resource.
-    getPhraseDetail: (storyId, key) =>
-        request<PhraseDetailView>(storyPath(storyId, `/phrases/${encodeURIComponent(key)}`)),
+    //
+    // D-4 (2026-11-29) — THE FOCUS TRAVELS AS `?phrase=`, the same spelling `getPhrase` uses (both phrase GETs read
+    // it — `routes.ts:2273` and `:2368`), and `queryString` adds NO segment when it is absent. Without this the
+    // Plotlines and Narrative panes answer the kind's DEFAULT row no matter which instance the rail is lit on, so
+    // the rail and the pane name two different artifacts on the same book — the defect class this package has
+    // always called a drift.
+    getPhraseDetail: (storyId, key, options) =>
+        request<PhraseDetailView>(
+            `${storyPath(storyId, `/phrases/${encodeURIComponent(key)}`)}${queryString({
+                phrase: phraseFocus(options?.phraseId)
+            })}`
+        ),
     // T-W4 — the on-demand start. The body carries exactly the keys the Author chose: `'custom'` sends its text,
     // `'compiled'` sends NO text (the route ignores a stray one, and this client does not make it ignore one), and
     // an absent input sends `{}` — which the route resolves to `'compiled'`, the same default it documents.
+    //
+    // S2 (2026-11-29) — THE `'phrase'` ARM IS THE PICKER'S ARM: it names the upstream INSTANCE (and optionally the
+    // compiled combination of it) whose result becomes this instance's Seed. Like the other two arms it sends one
+    // arm per request: `from_phrase_id` rides ONLY with `'phrase'`, because a `compiled`/`custom` body that also
+    // named an instance would be the route guessing which of the two the Author meant.
     startPhrase: (storyId, key, input) =>
         post<PhraseStartResult>(
             storyPath(storyId, `/phrases/${encodeURIComponent(key)}/start`),
@@ -2479,7 +2870,9 @@ export const api: ApiClient = {
                 ? {}
                 : input.source === 'custom'
                   ? { source: 'custom', text: input.text ?? '' }
-                  : { source: 'compiled' }
+                  : input.source === 'phrase'
+                    ? { source: 'phrase', from_phrase_id: input.from_phrase_id ?? '' }
+                    : { source: 'compiled' }
         ),
     // R7 — THE SEED CLEANUP, and the reason the draft rides in a BODY rather than the request line: a pasted brief
     // is routinely larger than a request target can carry (`maxHeaderSize`), which is exactly when the proofread
@@ -2487,10 +2880,7 @@ export const api: ApiClient = {
     // row is written. `refusal` comes back 200 (see `SeedCleanupProposal`), so the desk reads the arm off `ok` and
     // never off a status code; the 400/404/409 arms arrive as `ApiError`, whose `message` is the server's sentence.
     requestPhraseSeedCleanup: (storyId, key, seed) =>
-        post<SeedCleanupProposal>(
-            storyPath(storyId, `/phrases/${encodeURIComponent(key)}/seed/cleanup`),
-            { seed }
-        ),
+        post<SeedCleanupProposal>(storyPath(storyId, `/phrases/${encodeURIComponent(key)}/seed/cleanup`), { seed }),
     // R2 — the SAME proofread with no Story to address yet: the create form's brief is proofread before the create
     // exists, so the route is addressed by the PHRASE KIND the create will name as `start_phrase`. One body key, the
     // same proposal, the same no-write rule.
@@ -2545,9 +2935,18 @@ export const api: ApiClient = {
     stop: (storyId) => post<StoryRow>(storyPath(storyId, '/stop')),
     resume: (storyId) => post<StoryRow>(storyPath(storyId, '/resume')),
     clearPending: (storyId) => post<StoryRow>(storyPath(storyId, '/clear-pending')),
-    // T12 — the row PLUS `lock_receipt` (additive, see `PhaseLockReceipt`). The desk ignores the receipt and
-    // keeps computing its own accept counts; the type only keeps this file honest about the wire.
-    lockPhase: (storyId) => post<PhaseLockResult>(storyPath(storyId, '/lock')),
+    // T12 — the row PLUS `lock_receipt` (additive, see `PhaseLockReceipt`). The desk reads the receipt for the
+    // accept's own account and its advisories (`story-contract.phaseLockReceiptNotice` / `signoffAdvisoriesOf`).
+    //
+    // D-5 (2026-11-29) — `?phrase=`-style focus, but in the BODY: `routes.ts:4212` reads `body.phrase_id` and signs
+    // THAT instance (`engine.acceptPhase(story.id, phase, instance?.id)`). An absent focus sends NO body at all,
+    // which is the pre-S2 press every existing pin on this verb asserts — `post` omits the request body when the
+    // argument is `undefined`, and the route treats a missing body as "the kind's default row", not as an empty one.
+    lockPhase: (storyId, options) =>
+        post<PhaseLockResult>(
+            storyPath(storyId, '/lock'),
+            options?.phraseId === undefined || options.phraseId === '' ? undefined : { phrase_id: options.phraseId }
+        ),
     backtrack: (storyId, phase) => post<StoryRow>(storyPath(storyId, '/backtrack'), { phase }),
     approveFinding: (storyId, findingId, why) =>
         post<StoryRow>(storyPath(storyId, `/findings/${encodeURIComponent(findingId)}/approve`), { why }),
@@ -2603,7 +3002,9 @@ export const api: ApiClient = {
             })}`
         ),
     killRun: (runId, storyId) =>
-        post<Run>(`/runs/${encodeURIComponent(runId)}/kill${storyId ? `?story_id=${encodeURIComponent(storyId)}` : ''}`),
+        post<Run>(
+            `/runs/${encodeURIComponent(runId)}/kill${storyId ? `?story_id=${encodeURIComponent(storyId)}` : ''}`
+        ),
     getQueue: (options) => request<QueueItem[]>(`/queue${pageQuery(options)}`),
     requestAssistant: (storyId, body) => post<Run>(storyPath(storyId, '/assistant'), body),
     subscribeEvents

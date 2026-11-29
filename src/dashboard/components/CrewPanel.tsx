@@ -71,7 +71,7 @@ function phraseMark(
             text: 'phrase not named',
             title:
                 key === 'unknown'
-                    ? 'this pass claims a group-set hash all three phrases mint, and it holds no group rows, so no phrase can be named from it — the desk says so rather than defaulting to Phrase 1 (R4)'
+                    ? 'this pass claims a group-set hash all three phrases mint, and it holds no group rows, so no phrase can be named from it — the desk says so rather than defaulting to the Summary (R4)'
                     : 'this row came from a route that attributes no phrase; only the crew listing does, and the desk will not invent one (R4)',
             tone: 'unknown'
         };

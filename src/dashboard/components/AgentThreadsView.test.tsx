@@ -49,9 +49,9 @@ function showArchivedHistory(): void {
 
 /** The thread titles the list renders right now, top to bottom — the cheapest read of the filter. */
 function threadTitles(): string[] {
-    return Array.from(
-        screen.getByTestId('agent-threads').querySelectorAll<HTMLElement>('.sv-thread__title')
-    ).map((bar) => bar.textContent ?? '');
+    return Array.from(screen.getByTestId('agent-threads').querySelectorAll<HTMLElement>('.sv-thread__title')).map(
+        (bar) => bar.textContent ?? ''
+    );
 }
 
 /** The states of every THREAD ROW in the DOM right now — a filter check CSS could otherwise fake. */

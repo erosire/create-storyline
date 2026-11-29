@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { StorylineApp } from './StorylineApp';
 import { click, fakeHarness, renderWithStore, storyRow } from './testing/shell-fakes';
+import { railPhraseRow } from './testing/rail-queries';
 import type { DashboardStore } from './state';
 import { PAGE_SIZE } from './api';
 
@@ -61,9 +62,7 @@ describe('StorylineApp — the four regions (§10.1)', () => {
         expect(screen.getByTestId('new-story-form')).toBeTruthy();
         expect(screen.getByText('Start a Story')).toBeTruthy();
         expect(screen.queryByTestId('author-queue')).toBeNull();
-        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe(
-            'Create New Story'
-        );
+        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Create New Story');
     });
 
     it('swaps the queue for the story view and keeps the crew in the third column (U-1b / §10.1)', async () => {
@@ -204,7 +203,9 @@ describe('StorylineApp — the four regions (§10.1)', () => {
 
         // The left rail is navigation: opening a phrase changes the centre, so the employee's
         // thread surface must stop being selected in the same click.
-        await click(screen.getByRole('button', { name: /Phrase 1/ }));
+        // S2 (2026-11-29) — the rail's row for the Summary is the instance the server projected
+        // ("Summary 1"), and the row is addressed by its NAME node because its spawn button shares the words.
+        await click(railPhraseRow(screen.getByTestId('story-outline'), 'Summary 1'));
 
         expect(store.getSnapshot().selectedAgent).toBeNull();
         expect(screen.getByTestId('story-view')).toBeTruthy();

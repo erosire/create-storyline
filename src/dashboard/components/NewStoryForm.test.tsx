@@ -117,9 +117,7 @@ describe('NewStoryForm — the phrase comes from the catalog, not from this file
             ['field-phrase-none', 'Nothing yet — the create opens the Story on the phrase it mints from your Seed'],
             ...PHRASE_CATALOG_ROWS.map((row) => [
                 `field-phrase-${row.key}`,
-                row.starts_on_demand
-                    ? row.title
-                    : `${row.title} — arrives with the Story, nothing to press`
+                row.starts_on_demand ? row.title : `${row.title} — arrives with the Story, nothing to press`
             ])
         ]);
         // A kind the create mints is DISABLED: the start verb refuses a press on it, and an option that looked
@@ -181,7 +179,9 @@ describe('NewStoryForm — the phrase comes from the catalog, not from this file
             })
         });
 
-        const options = Array.from((screen.getByTestId('field-phrase') as HTMLSelectElement).querySelectorAll('option'));
+        const options = Array.from(
+            (screen.getByTestId('field-phrase') as HTMLSelectElement).querySelectorAll('option')
+        );
 
         expect(options.map((option) => option.getAttribute('data-testid'))).toEqual(['field-phrase-none']);
         expect(screen.getByTestId('field-phrase-note').textContent).toBe(
@@ -191,7 +191,9 @@ describe('NewStoryForm — the phrase comes from the catalog, not from this file
             'The phrase catalog could not be read, so a phrase you might start on is not offered here.'
         );
         // The server's sentence rides the `title`, verbatim.
-        expect(screen.getByTestId('field-phrase-error').getAttribute('title')).toBe('the phrase catalog is unread right now');
+        expect(screen.getByTestId('field-phrase-error').getAttribute('title')).toBe(
+            'the phrase catalog is unread right now'
+        );
         // And a create with no phrase is still a create: nothing about the failure shuts the ordinary act.
         await writeTitleAndSeed();
         await click(screen.getByTestId('field-create'));
@@ -235,10 +237,22 @@ describe('NewStoryForm — the chapter count has three answers, and one refusal 
         await writeTitleAndSeed();
 
         for (const [typed, sentence] of [
-            ['0', 'A chapter count of 0 asks for a book with no chapters. Leave the box empty to let the Editor decide (D-3b), or name a number from 1 up.'],
-            ['1.5', 'A chapter count is a whole number of chapters — a count the Editor has to honor cannot be a fraction or a word (D-3b).'],
-            ['seven', 'A chapter count is a whole number of chapters — a count the Editor has to honor cannot be a fraction or a word (D-3b).'],
-            ['-3', 'A chapter count of 0 asks for a book with no chapters. Leave the box empty to let the Editor decide (D-3b), or name a number from 1 up.']
+            [
+                '0',
+                'A chapter count of 0 asks for a book with no chapters. Leave the box empty to let the Editor decide (D-3b), or name a number from 1 up.'
+            ],
+            [
+                '1.5',
+                'A chapter count is a whole number of chapters — a count the Editor has to honor cannot be a fraction or a word (D-3b).'
+            ],
+            [
+                'seven',
+                'A chapter count is a whole number of chapters — a count the Editor has to honor cannot be a fraction or a word (D-3b).'
+            ],
+            [
+                '-3',
+                'A chapter count of 0 asks for a book with no chapters. Leave the box empty to let the Editor decide (D-3b), or name a number from 1 up.'
+            ]
         ] as const) {
             await type(screen.getByTestId('field-chapter-count'), typed);
 
@@ -271,7 +285,9 @@ describe('NewStoryForm — the proofread is a switch, and its answer is a propos
         await writeTitleAndSeed();
         await click(screen.getByTestId('field-create'));
 
-        expect((client.requestSeedCleanupDraft as unknown as { mock: { calls: unknown[][] } }).mock.calls).toHaveLength(0);
+        expect((client.requestSeedCleanupDraft as unknown as { mock: { calls: unknown[][] } }).mock.calls).toHaveLength(
+            0
+        );
         expect(screen.getByTestId('field-cleanup-note').textContent).toBe(
             'Off: the brief goes to the create exactly as you wrote it, and no model is asked (R7).'
         );
@@ -344,12 +360,14 @@ describe('NewStoryForm — the proofread is a switch, and its answer is a propos
         const blocker = 'seed-cleanup.md: `name: seed-cleaner` disagrees with `slug: seed-cleanup`';
 
         await renderShell(<NewStoryForm />, [], [], {
-            requestSeedCleanupDraft: vi.fn(async (): Promise<SeedCleanupProposal> => ({
-                ok: false,
-                source_hash: '9b8387ee',
-                refusal: 'empty_answer',
-                blocker
-            }))
+            requestSeedCleanupDraft: vi.fn(
+                async (): Promise<SeedCleanupProposal> => ({
+                    ok: false,
+                    source_hash: '9b8387ee',
+                    refusal: 'empty_answer',
+                    blocker
+                })
+            )
         });
 
         await writeTitleAndSeed();
@@ -470,11 +488,13 @@ describe('NewStoryForm — the proofread is a switch, and its answer is a propos
 
     it('prints a guard refusal as the answer it is, with nothing to take (AC3)', async () => {
         await renderShell(<NewStoryForm />, [], [], {
-            requestSeedCleanupDraft: vi.fn(async (): Promise<SeedCleanupProposal> => ({
-                ok: false,
-                source_hash: '9b8387ee',
-                refusal: 'numbers_lost'
-            }))
+            requestSeedCleanupDraft: vi.fn(
+                async (): Promise<SeedCleanupProposal> => ({
+                    ok: false,
+                    source_hash: '9b8387ee',
+                    refusal: 'numbers_lost'
+                })
+            )
         });
 
         await writeTitleAndSeed();

@@ -22,7 +22,10 @@ function lastFetch(): { url: string; method: string; body?: string } {
 }
 
 function ok(json: unknown) {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => json })));
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => json }))
+    );
 }
 
 function refused(status: number, message: string) {
@@ -135,9 +138,9 @@ describe('api — POST /stories/:id/phrases/plotlines/start (R5 / D-76)', () => 
         refused(409, 'this Story has no compiled Summary to start the phrase from (R5)');
 
         expect(
-            (
-                await api.startPhrase('story_1', 'plotlines', { source: 'compiled' }).catch((error: unknown) => error)
-            ) instanceof ApiError
+            (await api
+                .startPhrase('story_1', 'plotlines', { source: 'compiled' })
+                .catch((error: unknown) => error)) instanceof ApiError
         ).toBe(true);
         expect(lastFetch()).toEqual({
             url: `${API_ROOT}/stories/story_1/phrases/plotlines/start`,
@@ -145,7 +148,10 @@ describe('api — POST /stories/:id/phrases/plotlines/start (R5 / D-76)', () => 
             body: '{"source":"compiled"}'
         });
 
-        refused(400, 'a custom start needs a Seed: the phrase copies what you send, and an empty one has nothing to write from');
+        refused(
+            400,
+            'a custom start needs a Seed: the phrase copies what you send, and an empty one has nothing to write from'
+        );
 
         const empty = await api
             .startPhrase('story_1', 'plotlines', { source: 'custom', text: '' })
@@ -166,12 +172,8 @@ describe('api — POST /stories/:id/phrases/groups/:groupId/revise, the entry le
         story_id: 'story_1',
         phrase_id: 'phrase_plotlines_1',
         revision: 2,
-        installed: [
-            { group_id: 'entry-chapter_2', group_key: 'chapter_2', revision_id: 'rev-ch2-2', number: 2 }
-        ],
-        archived: [
-            { group_id: 'entry-chapter_2', group_key: 'chapter_2', revision_id: 'rev-ch2-1', number: 1 }
-        ],
+        installed: [{ group_id: 'entry-chapter_2', group_key: 'chapter_2', revision_id: 'rev-ch2-2', number: 2 }],
+        archived: [{ group_id: 'entry-chapter_2', group_key: 'chapter_2', revision_id: 'rev-ch2-1', number: 1 }],
         mirror: undefined,
         view: phraseDetailView('story_1')
     };
@@ -227,7 +229,7 @@ describe('api — POST /stories/:id/phrases/groups/:groupId/revise, the entry le
         // carries no beat: the blanks are dropped, which is what makes "at least one beat" a real rule.
         refused(
             400,
-            '`plotpoints` is a chapter entry\'s text: `beats` must be a non-empty list of non-blank strings — the ORDERED contract the entry\'s text and its `plotlines` row are composed from — or the body must carry the deprecated `must_happen` prose the Server recovers beats from (P4, §4.20).'
+            "`plotpoints` is a chapter entry's text: `beats` must be a non-empty list of non-blank strings — the ORDERED contract the entry's text and its `plotlines` row are composed from — or the body must carry the deprecated `must_happen` prose the Server recovers beats from (P4, §4.20)."
         );
 
         const failure = await api
@@ -238,7 +240,7 @@ describe('api — POST /stories/:id/phrases/groups/:groupId/revise, the entry le
 
         expect((failure as ApiError).status).toBe(400);
         expect((failure as ApiError).message).toBe(
-            '`plotpoints` is a chapter entry\'s text: `beats` must be a non-empty list of non-blank strings — the ORDERED contract the entry\'s text and its `plotlines` row are composed from — or the body must carry the deprecated `must_happen` prose the Server recovers beats from (P4, §4.20).'
+            "`plotpoints` is a chapter entry's text: `beats` must be a non-empty list of non-blank strings — the ORDERED contract the entry's text and its `plotlines` row are composed from — or the body must carry the deprecated `must_happen` prose the Server recovers beats from (P4, §4.20)."
         );
     });
 });
@@ -267,14 +269,14 @@ describe('api — PATCH /stories/:id with the Phrase ② dial (T-W4)', () => {
     it('carries the 409 that closes the dial with the start (D-71)', async () => {
         refused(
             409,
-            'Phrase 2 has started on this Story: its Seed, its brief and its chapter entries were written against the mode that produced them, so the dial closed with the start'
+            'Plotlines has started on this Story: its Seed, its brief and its chapter entries were written against the mode that produced them, so the dial closed with the start'
         );
 
         const failure = await api.patchStory('story_1', { plotlines_mode: 'classic' }).catch((error: unknown) => error);
 
         expect((failure as ApiError).status).toBe(409);
         expect((failure as ApiError).message).toBe(
-            'Phrase 2 has started on this Story: its Seed, its brief and its chapter entries were written against the mode that produced them, so the dial closed with the start'
+            'Plotlines has started on this Story: its Seed, its brief and its chapter entries were written against the mode that produced them, so the dial closed with the start'
         );
     });
 });
@@ -289,12 +291,21 @@ describe('api — PATCH /stories/:id with the Phrase ② dial (T-W4)', () => {
 // copies it into the phrase (D-72).
 describe('api — POST /stories/:id/phrases/:key/seed/cleanup (R2 / R7)', () => {
     it('sends the draft in the body, over the phrase’s own route, and hands the proposal back untouched', async () => {
-        const proposal = { ok: true, source_hash: '9b8387ee', text: 'A mapmaker finds her own coastline.', changed: true };
+        const proposal = {
+            ok: true,
+            source_hash: '9b8387ee',
+            text: 'A mapmaker finds her own coastline.',
+            changed: true
+        };
 
         ok(proposal);
 
         expect(
-            await api.requestPhraseSeedCleanup('story_1', PHRASE_PLOTLINES_KEY, 'A mapmaker she find her own coastline.')
+            await api.requestPhraseSeedCleanup(
+                'story_1',
+                PHRASE_PLOTLINES_KEY,
+                'A mapmaker she find her own coastline.'
+            )
         ).toEqual(proposal);
         // ONE body key, and the proposal comes back as the server answered it — `ok` and `changed` are the two
         // flags the card branches on, so a client that mapped them would be deciding the Author's press for them.
@@ -334,7 +345,9 @@ describe('api — POST /stories/:id/phrases/:key/seed/cleanup (R2 / R7)', () => 
         // decides what to show from `ok`.
         ok({ ok: false, source_hash: '9b8387ee', refusal: 'numbers_lost' });
 
-        expect(await api.requestPhraseSeedCleanup('story_1', PHRASE_PLOTLINES_KEY, 'A mapmaker needs 6 charts.')).toEqual({
+        expect(
+            await api.requestPhraseSeedCleanup('story_1', PHRASE_PLOTLINES_KEY, 'A mapmaker needs 6 charts.')
+        ).toEqual({
             ok: false,
             source_hash: '9b8387ee',
             refusal: 'numbers_lost'
@@ -367,7 +380,9 @@ describe('api — POST /phrases/:key/seed/cleanup (R2, the create form’s arm)'
 
         ok(proposal);
 
-        expect(await api.requestSeedCleanupDraft('plotlines', 'A mapmaker she find her own coastline.')).toEqual(proposal);
+        expect(await api.requestSeedCleanupDraft('plotlines', 'A mapmaker she find her own coastline.')).toEqual(
+            proposal
+        );
         expect(lastFetch()).toEqual({
             url: `${API_ROOT}/phrases/plotlines/seed/cleanup`,
             method: 'POST',

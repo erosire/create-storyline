@@ -8,8 +8,13 @@
     },
     "files": [
         "bin",
-        "template"
+        "template",
+        "src"
     ],
+    "exports": {
+        ".": "./src/index.ts",
+        "./dashboard": "./src/dashboard/components/story-contract.ts"
+    },
     "engines": {
         "node": ">=20"
     },

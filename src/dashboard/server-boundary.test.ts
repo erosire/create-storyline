@@ -66,7 +66,8 @@ describe('the dashboard is a server client and nothing else', () => {
     });
 
     it('performs network I/O in exactly one module', () => {
-        const network = /\bfetch\s*\(|new\s+EventSource\s*\(|new\s+WebSocket\s*\(|\bXMLHttpRequest\b|navigator\.sendBeacon/;
+        const network =
+            /\bfetch\s*\(|new\s+EventSource\s*\(|new\s+WebSocket\s*\(|\bXMLHttpRequest\b|navigator\.sendBeacon/;
         const offenders = runtimeFiles()
             .filter((file) => network.test(sourceOf(file)))
             .map(relative)

@@ -19,10 +19,21 @@ import {
     EDITOR_GROUP_LOCKING_NOTE,
     // R4 — the one reading of a Story's chapter-count declaration (number / null / absent legacy).
     chapterCountRequestLine,
+    // U4 (2026-11-29) — THE INSTANCE SCOPE. `phraseFindings` (story-nav) answers one KIND's claims, and since U2
+    // a book has several instances of one kind ("Summary 1", "Summary 2") sharing that key; `focusedPhraseInstanceId`
+    // says which row this frame is standing on and `findingsForPhraseInstance` cuts the list to it (legacy rows
+    // with no `phrase_id` stay — `story-contract`'s one fallback rule, cited there).
+    findingsForPhraseInstance,
+    focusedPhraseInstanceId,
     findingKindLabel,
     findingKindToken,
     isEditorGroupLockingEnabled,
     isOpenFinding,
+    // U1 (2026-11-29) — the Author's finding verdicts: the pair shows on a PENDING row, and a row the crew
+    // accepted on the Author's behalf (`approved_by:'auto'`, D-35) shows the final marker instead.
+    CREW_ACCEPTED_NOTICE,
+    isCrewAcceptedFinding,
+    isPendingFinding,
     // T-W4 — Phrase ②'s dial: its words, its state, and the two sentences that say why it is shut.
     PLOTLINE_MODE_LABEL,
     PLOTLINE_MODE_NOTE,
@@ -56,7 +67,7 @@ export function SeedPane({ view, phrase }: { view: StoryViewData; phrase?: Story
                     Author opening this row from under a phrase has to be told WHICH phrase's text follows. */}
                 <h3 className="sv-pane-title">
                     {phrase === undefined
-                        ? 'Seed — the Author\'s idea'
+                        ? "Seed — the Author's idea"
                         : `${phraseSeedTitle(phrase)} — the Author's idea`}
                 </h3>
                 <span className="sv-pane-badge">
@@ -69,9 +80,7 @@ export function SeedPane({ view, phrase }: { view: StoryViewData; phrase?: Story
                 the Seed (P5). The pane shows its logline only: the brief is an input, not the
                 contract (phase ②/③ measure against the locked Summary and the raw Seed, C-14). */}
             {view.seed_brief ? (
-                <p className="sv-seed-brief">
-                    The Editor&apos;s brief: {view.seed_brief.logline}
-                </p>
+                <p className="sv-seed-brief">The Editor&apos;s brief: {view.seed_brief.logline}</p>
             ) : null}
             {/* R4 (W2) — THE DECLARATION, NOT THE DEFAULT. `chapter_count_request` has three states (a number the
                 Author declared, `null` for "the Editor decides", and ABSENT on a book written before the create
@@ -117,8 +126,8 @@ export function SettingsPane({ view, actions }: SettingsPaneProps) {
                     the Author scrolls it. R2 added the Editor-locking switch, and T-W4 added Phrase ②'s pipeline
                     dial: the auto-approve dial still sets the gate AND the drain threshold. */}
                 <span className="sv-pane-badge">
-                    the approval gate and the drain threshold (D-35, D-35b) · who may lock a phrase group (R2) ·
-                    which pipeline Phrase 2 writes (T-W4)
+                    the approval gate and the drain threshold (D-35, D-35b) · who may lock a phrase group (R2) · which
+                    pipeline Plotlines writes (T-W4)
                 </span>
             </header>
 
@@ -213,7 +222,7 @@ export function SettingsPane({ view, actions }: SettingsPaneProps) {
 
                     WHY IT SITS BESIDE THE EDITOR-LOCKING SWITCH. Both answer "how may the machine act on my
                     behalf?", and both decide WHOSE model of the artifact is authoritative: R2's switch says whether
-                    the Editor may commit one Summary group; this one says whether Phrase 2 commits CONTRACTS (one
+                    the Editor may commit one Summary group; this one says whether Plotlines commits CONTRACTS (one
                     entry per chapter, each with its `must_happen`/`must_change` and its own revisions) or the
                     classic §4.3 tools keep owning the plotline records.
 
@@ -238,11 +247,7 @@ export function SettingsPane({ view, actions }: SettingsPaneProps) {
                         disabled={!actions.setPlotlinesMode || plotlinesStartedNow}
                         aria-label={PLOTLINE_MODE_LABEL}
                         data-testid="plotlines-mode"
-                        title={plotlinesModeTitle(
-                            story,
-                            plotlinesModeRefuse,
-                            !isPlotlinesGroupsEnabled(story)
-                        )}
+                        title={plotlinesModeTitle(story, plotlinesModeRefuse, !isPlotlinesGroupsEnabled(story))}
                         onChange={(event) => {
                             // The handler guards too, not just the `disabled` attribute: every other shut control
                             // in this package refuses in its handler (the handoff's start, the group revise, the
@@ -250,10 +255,7 @@ export function SettingsPane({ view, actions }: SettingsPaneProps) {
                             // the desk whatever the browser does with a click on a disabled box.
                             if (!actions.setPlotlinesMode || plotlinesStartedNow) return;
 
-                            void actions.setPlotlinesMode(
-                                story.id,
-                                event.currentTarget.checked ? 'groups' : 'classic'
-                            );
+                            void actions.setPlotlinesMode(story.id, event.currentTarget.checked ? 'groups' : 'classic');
                         }}
                     />
                     <span className="sv-setting-name">{PLOTLINE_MODE_LABEL}</span>
@@ -322,9 +324,15 @@ export function ContinuityPane({ view }: { view: StoryViewData }) {
  *
  * THE ROW MARKUP IS THE OLD FOLDER'S, CLASS FOR CLASS (T3's kind chip, cost/state tags, closed list): the
  * tests that pin WHAT a row claims keep answering the same question, only scoped to one phrase now. The
- * approve/discard pair is the folder's verb, moved home — an open row on ITS phrase gets its verdict buttons
- * (the Author standing on Summary decides Summary claims); when the shell wires no verb the row stays plain
- * text, as the folder always did without one.
+ * approve/discard pair is the folder's verb, moved home — a PENDING row on ITS phrase gets its verdict buttons
+ * (the Author standing on Summary decides Summary claims, and U1 lets them decide it at any time while the row
+ * is still undecided); when the shell wires no verb the row stays plain text, as the folder always did without
+ * one. A row the crew accepted on the Author's behalf gets neither: it is final (U1, D-35).
+ *
+ * U4 (2026-11-29) — AND SCOPED TO ONE INSTANCE, not merely to one kind. `phrase_key` says WHICH KIND owns a
+ * claim, and since U2 a book runs several instances of one kind at once, each with its own defects; the pane
+ * under `Summary 2` lists Summary 2's rows and the closed summary counts that same list. The rule, the legacy
+ * fallback and the reason it lives in one helper are all at `story-contract.findingsForPhraseInstance`.
  */
 export function PhraseFindings({
     view,
@@ -337,7 +345,15 @@ export function PhraseFindings({
     phrases?: PhraseCatalogEntry[] | null;
     actions?: StoryActions;
 }) {
-    const rows = phraseFindings(view, phraseKey);
+    // U4 (2026-11-29) — TWO CUTS, ONE ORDER. The KIND cut first (`story-nav.phraseFindings`: the row's own
+    // `phrase_key`, with the unscoped row joining every phrase), then the INSTANCE cut
+    // (`story-contract.findingsForPhraseInstance`) against the row this frame is focused on. The order is what
+    // keeps the fallbacks honest: an unattributed row survives both cuts and stays answerable, while a claim
+    // filed against Summary 1 no longer sits under Summary 2 — the mixing the instance model made real, because
+    // `projections.ts:2602` scopes a `?phrase=` read's findings by KEY and a book's instances share one key.
+    // `open`, `closed` and the `N closed findings` summary all read `rows`, so the list and its counts cannot
+    // disagree about which instance they are describing.
+    const rows = findingsForPhraseInstance(phraseFindings(view, phraseKey), focusedPhraseInstanceId(view, phraseKey));
     const open = rows.filter(isOpenFinding);
     const closed = rows.filter((finding) => !isOpenFinding(finding));
     // T4 — the heading names the PHRASE, off the rail's own vocabulary (`phraseTitleFor`: preset title,
@@ -352,6 +368,12 @@ export function PhraseFindings({
     const discard = actions.discardFinding
         ? (findingId: string) => void actions.discardFinding?.(story.id, findingId, 'discarded by the Author')
         : undefined;
+    // U1 (2026-11-29) — WHICH open rows may still be answered HERE. `open` is the whole ladder below `fixed`
+    // (unconfirmed, confirmed, approved); the pair belongs on the PENDING two (`isPendingFinding`), because an
+    // `approved` row already carries a decision and the crew has armed the Writer work that follows it (D-34).
+    // A row the crew approved on the Author's behalf (`approved_by:'auto'`, D-35) is FINAL — `isCrewAcceptedFinding`
+    // is that test, and the row below prints `CREW_ACCEPTED_NOTICE` instead of a control. There is no undo verb
+    // server-side, so finality is shown by absence plus the sentence, never by a greyed button.
 
     return (
         <section className="sv-pane sv-findings" aria-label={`Findings — ${phraseTitle}`} data-testid="phrase-findings">
@@ -375,8 +397,7 @@ export function PhraseFindings({
                                     data-testid={`finding-${finding.id}-kind`}
                                 >
                                     {findingKindLabel(finding.kind)}
-                                </span>
-                                {' '}
+                                </span>{' '}
                                 <span className="find-tags">
                                     <span className={`sv-finding-cost sv-cost-${finding.cost}`}>{finding.cost}</span>
                                     <span className={`find-state find-state--${finding.state}`}>{finding.state}</span>
@@ -391,8 +412,11 @@ export function PhraseFindings({
                             </p>
                             {finding.detail ? <p className="find-detail">{finding.detail}</p> : null}
                             <p className="find-evidence">evidence — {finding.evidence}</p>
-                            {/* AC1 — the verdict, on the phrase that owns the claim. */}
-                            {approve || discard ? (
+                            {/* U1 (2026-11-29) — the verdict, on the phrase that owns the claim, and only while the
+                                row is still the Author's to answer (`isPendingFinding`). An `approved` row has an
+                                answer on it already, and a row the crew approved on the Author's behalf is CLOSED:
+                                the sentence under this branch is the whole control it gets. */}
+                            {isPendingFinding(finding) && (approve || discard) ? (
                                 <div className="find-actions">
                                     {approve ? (
                                         <button
@@ -416,6 +440,16 @@ export function PhraseFindings({
                                     ) : null}
                                 </div>
                             ) : null}
+                            {/* U1 (2026-11-29) — THE FINAL VERDICT, in place of the pair above. D-35's sweep
+                                writes `approved_by:'auto'` when the crew accepts a claim on the Author's behalf,
+                                and that acceptance is the one thing on this screen the Author may not take back —
+                                the Writer is already working from it (D-34). No control, and the sentence says so
+                                in the same words in every surface that lists findings. */}
+                            {isCrewAcceptedFinding(finding) ? (
+                                <p className="find-final" data-testid={`finding-${finding.id}-final`}>
+                                    {CREW_ACCEPTED_NOTICE}
+                                </p>
+                            ) : null}
                         </li>
                     ))}
                 </ul>
@@ -436,11 +470,14 @@ export function PhraseFindings({
                                         data-testid={`finding-${finding.id}-kind`}
                                     >
                                         {findingKindLabel(finding.kind)}
-                                    </span>
-                                    {' '}
+                                    </span>{' '}
                                     <span className="find-tags">
-                                        <span className={`sv-finding-cost sv-cost-${finding.cost}`}>{finding.cost}</span>
-                                        <span className={`find-state find-state--${finding.state}`}>{finding.state}</span>
+                                        <span className={`sv-finding-cost sv-cost-${finding.cost}`}>
+                                            {finding.cost}
+                                        </span>
+                                        <span className={`find-state find-state--${finding.state}`}>
+                                            {finding.state}
+                                        </span>
                                     </span>
                                     <span className="find-title">{finding.title}</span>
                                 </div>

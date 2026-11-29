@@ -32,7 +32,10 @@ function lastFetch(): { url: string; method: string; body?: string } {
 
 /** A stub that answers one JSON body, so the test can read the request the client actually built. */
 function respondWith(body: unknown): void {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => body })));
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', json: async () => body }))
+    );
 }
 
 /** A stub that refuses, with the server's own sentence in the body. */
@@ -63,7 +66,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe('api — GET /phrases is the workspace\'s catalog (AC2)', () => {
+describe("api — GET /phrases is the workspace's catalog (AC2)", () => {
     it('reads the catalog from the bare route and returns the rows untouched, flags included', async () => {
         const rows = [
             {
@@ -127,7 +130,9 @@ describe('api — POST /phrases adds a phrase the Author named (AC2)', () => {
     it('raises the collision sentence verbatim, because it names the key to change', async () => {
         refuseWith(409, 'a phrase named summary already exists');
 
-        const failure = await api.createPhrase({ key: 'summary', title: 'My Summary' }).catch((error: unknown) => error);
+        const failure = await api
+            .createPhrase({ key: 'summary', title: 'My Summary' })
+            .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(ApiError);
         expect((failure as ApiError).status).toBe(409);

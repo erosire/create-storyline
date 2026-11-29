@@ -22,19 +22,17 @@ import { DEFAULT_STORY_SELECTION, phraseLandingSelection } from './story-nav';
 import type { PhaseLockReceipt, StoryViewData } from './story-contract';
 
 /** The smallest frame the rule reads: the projection's two phrase-started flags, or none at all. */
-const frame = (
-    phrase_started?: { summary: boolean; plotlines: boolean }
-): Pick<StoryViewData, 'phrase_started'> | undefined =>
+const frame = (phrase_started?: {
+    summary: boolean;
+    plotlines: boolean;
+}): Pick<StoryViewData, 'phrase_started'> | undefined =>
     phrase_started === undefined ? undefined : ({ phrase_started } as Pick<StoryViewData, 'phrase_started'>);
 
 /**
  * A Story payload that carries NO `phrase_started` field at all — the legacy wire, and the frame of a Story whose
  * read has not landed. The cast is the honest narrowing: the rule reads two flags, and this payload names neither.
  */
-const frameWithoutFlags = (): Pick<StoryViewData, 'phrase_started'> => ({}) as Pick<
-    StoryViewData,
-    'phrase_started'
->;
+const frameWithoutFlags = (): Pick<StoryViewData, 'phrase_started'> => ({}) as Pick<StoryViewData, 'phrase_started'>;
 
 describe('the desk lands on the phrase the Author just opened (R4)', () => {
     it('moves to Phrase 2 when the projection says the plotlines phrase exists', () => {
@@ -104,9 +102,9 @@ describe('the desk lands on the phrase the accept reported, not only the one the
     it('moves to Phrase 2 on the accept that started it, while the projection still says shut', () => {
         // THE CASE THE AUTHOR MEETS EVERY DAY: an Accept that succeeded, on a frame whose Story row has not caught
         // up. The selection is the phrase's overview, exactly as the projection-proof path picks it.
-        expect(
-            phraseLandingSelection(frame({ summary: true, plotlines: false }), 'plotlines', receipt())
-        ).toEqual({ panel: 'plotlines' });
+        expect(phraseLandingSelection(frame({ summary: true, plotlines: false }), 'plotlines', receipt())).toEqual({
+            panel: 'plotlines'
+        });
     });
 
     it('stays put for an accept that reported the phrase did NOT start', () => {
@@ -118,7 +116,11 @@ describe('the desk lands on the phrase the accept reported, not only the one the
         expect(phraseLandingSelection(shut, 'plotlines', receipt({ phrase_started: false }))).toBeUndefined();
         // A `false` with no reason on it is still a `false` — the field, not its explanation, carries the decision.
         expect(
-            phraseLandingSelection(shut, 'plotlines', receipt({ phrase_started: false, phrase_start_reason: undefined }))
+            phraseLandingSelection(
+                shut,
+                'plotlines',
+                receipt({ phrase_started: false, phrase_start_reason: undefined })
+            )
         ).toBeUndefined();
     });
 
@@ -142,7 +144,11 @@ describe('the desk lands on the phrase the accept reported, not only the one the
         });
         // A projection that says open is not CLOSED by a stale `false`: the receipt predates a Start pressed since.
         expect(
-            phraseLandingSelection(frame({ summary: true, plotlines: true }), 'plotlines', receipt({ phrase_started: false }))
+            phraseLandingSelection(
+                frame({ summary: true, plotlines: true }),
+                'plotlines',
+                receipt({ phrase_started: false })
+            )
         ).toEqual({ panel: 'plotlines' });
     });
 

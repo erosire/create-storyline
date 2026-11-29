@@ -91,7 +91,7 @@ describe('StoryView — a group-managed book gets the grouped Overview, not the 
         expect(screen.queryByRole('button', { name: 'Request another revision round' })).toBeNull();
     });
 
-    it('hands the Overview the action object, so the Author\'s choose is a live verb (D-68)', () => {
+    it("hands the Overview the action object, so the Author's choose is a live verb (D-68)", () => {
         // The pane's Choose button is enabled only when `actions.chooseReviewedSummary` exists — so this is
         // the one place that can tell "the shell bound the verb" from "the pane rendered a dead button".
         // `reviewedPhraseView(…, 'ready')`, not the mid-review fixture: the fixture's reviewed block is
@@ -173,8 +173,13 @@ describe('StoryView — a group-managed book gets the grouped Overview, not the 
 // block pins the two things only a render can prove: the control is actually enabled over the leftovers the
 // accept clears, and the sentence under it names them BEFORE the click. The reported state was a greyed button
 // with two bullets about findings and tasks that the accept itself voids and closes.
+//
+// U1 (2026-11-29) TOOK THE REMAINING WAITS OFF THE BUTTON TOO. Every case below now pins `disabled:false`: the
+// crew's requirements (an unwritten group, a Writer mid-pass, an undecided Idea, the Goal) are what the sweep and
+// the rail's tick wait on, and the Author's sign-off is the Author's act. The strings did not change — a click
+// made without reading them is the defect, not the reading.
 // ---------------------------------------------------------------------------
-describe('StoryView — the Accept control opens on a clean Summary and stays shut on the real waits (T13, R2)', () => {
+describe('StoryView — the Accept control is live on every Summary, and states the crew’s waits under it (T13, R2, U1)', () => {
     /** One finding row, in the shape the phrase read sends it. */
     const openFinding = (
         id: string,
@@ -219,7 +224,7 @@ describe('StoryView — the Accept control opens on a clean Summary and stays sh
     /** The two sentences the gate may print under the control, spelled once so a reword names the case. */
     const CLEAN_STATEMENT =
         'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-        ', and starts Phrase 2 from the compiled Summary (D-72).';
+        ', and starts Plotlines from the compiled Summary (D-72).';
 
     it('is live over open findings and open tasks, and says what the click does with them (AC1, AC6)', async () => {
         const view = reviewedWith(
@@ -244,13 +249,13 @@ describe('StoryView — the Accept control opens on a clean Summary and stays sh
         expect((document.querySelector('.sv-lock-statement') as HTMLElement).textContent).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
                 ', voids 2 open findings on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
-                ' and starts Phrase 2 from the compiled Summary (D-72).'
+                ' and starts Plotlines from the compiled Summary (D-72).'
         );
         expect(lock.getAttribute('title')).toBe(
             (document.querySelector('.sv-lock-statement') as HTMLElement).textContent
         );
         // The label is the promise the sentence spells out, and it is still the grouped book's verb.
-        expect(lock.textContent).toBe('Accept final Summary → Phrase 2');
+        expect(lock.textContent).toBe('Accept final Summary → Plotlines');
 
         // And the press is the one verb the desk bound: the lock route, no argument, phase from the record
         // (§6.3a) — behind the ask-once confirm (L-32), which prints the SAME sentence it just showed.
@@ -298,7 +303,7 @@ describe('StoryView — the Accept control opens on a clean Summary and stays sh
         expect((container.querySelector('.sv-lock-statement') as HTMLElement).textContent).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
                 ', voids 1 open finding on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
-                ' leaves 1 blocked task for you, and starts Phrase 2 from the compiled Summary (D-72).'
+                ' leaves 1 blocked task for you, and starts Plotlines from the compiled Summary (D-72).'
         );
         // THE OVERSTATEMENT IS GONE by construction: the queue is 3 open rows wide and the read carries 5, and
         // the "closes" clause may not borrow either number.
@@ -347,7 +352,7 @@ describe('StoryView — the Accept control opens on a clean Summary and stays sh
         expect(lock.disabled).toBe(false);
         expect(statement).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', voids 4 open findings on the Summary phrase, and starts Phrase 2 from the compiled Summary (D-72).'
+                ', voids 4 open findings on the Summary phrase, and starts Plotlines from the compiled Summary (D-72).'
         );
         // THE NUMBER THE OLD COPY PRINTED (the three-state band), and the every-row-in-the-read number it never
         // could: the clause books what the click discards, which is neither.
@@ -357,7 +362,9 @@ describe('StoryView — the Accept control opens on a clean Summary and stays sh
 
     it('is live on the Summary the Author chose, and on the one reviewed past it (D-68)', () => {
         for (const state of ['chosen', 'stale'] as const) {
-            const { container } = render(<StoryView view={reviewedWith(state)} actions={fixtureActions().actions} now={NOW} />);
+            const { container } = render(
+                <StoryView view={reviewedWith(state)} actions={fixtureActions().actions} now={NOW} />
+            );
             const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
 
             expect(lock.disabled, state).toBe(false);
@@ -369,46 +376,51 @@ describe('StoryView — the Accept control opens on a clean Summary and stays sh
         }
     });
 
-    it('is greyed with ONE reason naming the gap when there is no clean Summary to accept (AC3)', () => {
-        // The screenshot's shape, inverted: the control is shut, but the bullet is the selection's own gap —
-        // not the open finding the read also carries, and not the queue.
+    it('is live with ONE reason naming the gap when there is no clean Summary to accept (AC3, U1)', () => {
+        // The screenshot's shape, inverted: the control is LIVE, but the bullet is the selection's own gap —
+        // not the open finding the read also carries, and not the queue. U1 (2026-11-29): "no clean Summary yet"
+        // is what the crew's selection cannot yet produce; it was never a limit on the Author's act, and the
+        // route takes the sign-off over it.
         const view = reviewedWith('pending', [openFinding('f-issue', 'major')], [openTask('t-open')]);
 
         render(<StoryView view={view} actions={fixtureActions().actions} now={NOW} selection={{ panel: 'summary' }} />);
 
-        const lock = screen.getByRole('button', { name: 'Accept final Summary → Phrase 2' }) as HTMLButtonElement;
+        const lock = screen.getByRole('button', { name: 'Accept final Summary → Plotlines' }) as HTMLButtonElement;
 
-        expect(lock.disabled).toBe(true);
+        expect(lock.disabled).toBe(false);
         expect(Array.from(document.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
             'no clean Summary to accept yet — Promise: has open issues; Theme: nothing written yet; Tone: awaiting a clean pass'
         ]);
-        expect(lock.getAttribute('title')).toBe(
-            'Not yet: no clean Summary to accept yet — Promise: has open issues; Theme: nothing written yet; Tone: awaiting a clean pass'
+        expect(document.querySelector('[data-testid="lock-advice-notice"]')?.textContent).toBe(
+            'Before you accept: no clean Summary to accept yet — Promise: has open issues; Theme: nothing written yet; Tone: awaiting a clean pass'
         );
-        // The finding the read carries is still counted, in the line rather than in the blocker list.
+        // The finding the read carries is still counted, in the line rather than in the advice list.
         expect((document.querySelector('.sv-lock-statement') as HTMLElement).textContent).toContain(
             'voids 1 open finding on the Summary phrase, closes 1 open task in the queue as wontfix'
         );
     });
 
-    it('is greyed while a Writer holds a group, however clean the selection is (R4)', () => {
-        // The one blocker R2 may not relax on a clean book: a Writer installing text after the accept would
-        // write over a read-only Summary (P5).
+    it('warns while a Writer holds a group, however clean the selection is, and stays live (R4, U1)', () => {
+        // The requirement R2 could not relax FOR THE CREW: a Writer installing text after the accept writes over
+        // a read-only Summary (P5). U1 (2026-11-29) moves that consequence off the button: the Author who reads
+        // the warning and presses is taking it knowingly, which is what the two-step confirm is for.
         const { container } = render(
             <StoryView view={reviewedWith('writer_busy')} actions={fixtureActions().actions} now={NOW} />
         );
         const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
 
-        expect(lock.disabled).toBe(true);
+        expect(lock.disabled).toBe(false);
         expect(Array.from(container.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
             'the Writer is rewriting Ending right now — the text on screen is about to move (R4)'
         ]);
     });
 
-    it('is greyed while the Ideas tray holds an undecided Idea, over a complete selection (L-7a)', () => {
+    it('warns while the Ideas tray holds an undecided Idea, over a complete selection, and stays live (L-7a, U1)', () => {
         // The server really refuses here (`routes.ts:POST /stories/:id/lock`), and the tray is PHASE-scoped —
         // the fixtures' `chapters`-phase Ideas never hold the Summary's gate, so this frame states the case that
-        // does, and proves R2 did not relax the one wait the route enforces.
+        // does, and proves R2 did not relax the one wait the route enforces. U1 (2026-11-29) moves that wait off
+        // the button and onto the ROUTE: the desk says what is undecided, the Author presses anyway, and a
+        // refusal lands as the server's own sentence under the control (L-13) rather than as a grey rectangle.
         const clean = reviewedWith('ready');
         const [proposal] = fixtureIdeas().filter((idea) => idea.state === 'proposed');
 
@@ -421,7 +433,7 @@ describe('StoryView — the Accept control opens on a clean Summary and stays sh
         );
         const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
 
-        expect(lock.disabled).toBe(true);
+        expect(lock.disabled).toBe(false);
         expect(Array.from(container.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
             '1 Idea still in the tray — each must be selected, discarded, or deferred first (L-7a)'
         ]);
@@ -477,7 +489,10 @@ describe('StoryView — the rail’s group ref opens that group and closes the O
 
     it('falls back on a story switch, in the same frame the new book arrives (U6)', () => {
         const first = groupedView();
-        const { rerender, ...harness } = renderView({ selection: { panel: 'summary', ref: 'summary-group:grp-tone' } }, first);
+        const { rerender, ...harness } = renderView(
+            { selection: { panel: 'summary', ref: 'summary-group:grp-tone' } },
+            first
+        );
 
         expect(screen.getByTestId('group-pane-tone')).toBeTruthy();
 

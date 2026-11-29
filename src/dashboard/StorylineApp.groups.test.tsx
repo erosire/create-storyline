@@ -16,6 +16,7 @@ import { act, screen } from '@testing-library/react';
 
 import { StorylineApp } from './StorylineApp';
 import { click, fakeHarness, renderWithStore, storyRow } from './testing/shell-fakes';
+import { railPhraseRow } from './testing/rail-queries';
 import { groupedPhraseView, phraseView, reviewedPhraseView } from './testing/shell-fakes';
 import type { DashboardStore } from './state';
 import type { PhraseView } from './api';
@@ -25,7 +26,12 @@ vi.mock('./components/StoryView', () => {
     // The stub prints what the shell handed the pane: the phrase mode the store cached, the selection the
     // rail is holding, and a button that navigates the way the pane's own group row does.
     const Stub = (props: {
-        view: { story: { title: string }; phrase?: { mode: string } | null; phraseError?: string | null; reviewedError?: string | null };
+        view: {
+            story: { title: string };
+            phrase?: { mode: string } | null;
+            phraseError?: string | null;
+            reviewedError?: string | null;
+        };
         actions?: { chooseReviewedSummary?: unknown };
         selection?: { panel: string; ref?: string };
         onSelect?: (selection: { panel: string; ref?: string }) => void;
@@ -227,7 +233,10 @@ describe('StorylineApp — the rail’s group row and the pane’s group row are
         await mountGrouped();
 
         // The rail's one phrase, then its five groups — the server's rows, in the server's order.
-        expect(screen.getByRole('button', { name: /Summary/ })).toBeTruthy();
+        // S2 (2026-11-29) — the row is the INSTANCE the projection named ("Summary 1"), and the row's own
+        // "+ from this Seed" button says "start a phrase from Summary 1", so a role query on the words matches two
+        // elements. The row is addressed by its NAME node instead (`testing/rail-queries.ts`).
+        expect(railPhraseRow(screen.getByTestId('story-outline'), 'Summary 1')).toBeTruthy();
         for (const [title, ref] of [
             ['Premise', 'summary-group:grp-premise'],
             ['Promise', 'summary-group:grp-promise'],
@@ -265,7 +274,7 @@ describe('StorylineApp — the rail’s group row and the pane’s group row are
         await click(screen.getByRole('button', { name: new RegExp('^Theme') }));
         expect(screen.getByTestId('story-view').textContent).toContain('ref:summary-group:grp-theme');
 
-        await click(screen.getByRole('button', { name: /Summary/ }));
+        await click(railPhraseRow(screen.getByTestId('story-outline'), 'Summary 1'));
         expect(screen.getByTestId('story-view').textContent).toContain('ref:header');
     });
 

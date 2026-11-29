@@ -75,7 +75,12 @@ function harness(
                 ...lockOf(row.id),
                 ...(text === undefined
                     ? {}
-                    : { content: text, previous_content: row.content, revision: row.revision + 1, updated_by: 'author' as const })
+                    : {
+                          content: text,
+                          previous_content: row.content,
+                          revision: row.revision + 1,
+                          updated_by: 'author' as const
+                      })
             };
         });
 
@@ -125,55 +130,53 @@ function harness(
 
     // THE LOCK VERBS, TRACKING: the route answers with the row's phrase's read, lock fields moved for a lock and
     // absent again for an unlock, and every later read agrees.
-    const lockPhraseGroup = vi.fn(
-        async (storyId: string, groupId: string): Promise<PhraseGroupLockResult> => {
-            lockIds.add(groupId);
+    const lockPhraseGroup = vi.fn(async (storyId: string, groupId: string): Promise<PhraseGroupLockResult> => {
+        lockIds.add(groupId);
 
-            return {
-                story_id: storyId,
-                phrase_id: 'phrase_narrative_1',
-                group_id: groupId,
-                locked: true,
-                locked_revision: 2,
-                locked_by: 'author',
-                locked_at: '2026-11-09T10:00:00.000Z',
-                view: narrativeDetailView(storyId, { groups: narrativeRows(storyId) }) as unknown as PhraseView
-            };
-        }
-    );
-    const unlockPhraseGroup = vi.fn(
-        async (storyId: string, groupId: string): Promise<PhraseGroupLockResult> => {
-            lockIds.delete(groupId);
+        return {
+            story_id: storyId,
+            phrase_id: 'phrase_narrative_1',
+            group_id: groupId,
+            locked: true,
+            locked_revision: 2,
+            locked_by: 'author',
+            locked_at: '2026-11-09T10:00:00.000Z',
+            view: narrativeDetailView(storyId, { groups: narrativeRows(storyId) }) as unknown as PhraseView
+        };
+    });
+    const unlockPhraseGroup = vi.fn(async (storyId: string, groupId: string): Promise<PhraseGroupLockResult> => {
+        lockIds.delete(groupId);
 
-            return {
-                story_id: storyId,
-                phrase_id: 'phrase_narrative_1',
-                group_id: groupId,
-                locked: false,
-                locked_revision: null,
-                locked_by: null,
-                locked_at: null,
-                view: narrativeDetailView(storyId, { groups: narrativeRows(storyId) }) as unknown as PhraseView
-            };
-        }
-    );
+        return {
+            story_id: storyId,
+            phrase_id: 'phrase_narrative_1',
+            group_id: groupId,
+            locked: false,
+            locked_revision: null,
+            locked_by: null,
+            locked_at: null,
+            view: narrativeDetailView(storyId, { groups: narrativeRows(storyId) }) as unknown as PhraseView
+        };
+    });
 
     // THE START, answering the phrase it started: the route's receipt carries THAT phrase's read, and the fake says
     // so rather than handing back Phrase ②'s contracts for every kind.
     const startPhrase =
         options.startPhrase ??
-        vi.fn(async (storyId: string, key: string): Promise<PhraseStartResult> => ({
-            story_id: storyId,
-            phrase_id: `phrase_${key}_1`,
-            key,
-            source: 'compiled',
-            seed_chars: 138,
-            seed_head: 'Heading: The Salt Road\nBeats:\n- The crossing is attempted.',
-            started: { phrase_id: `phrase_${key}_1`, key, started_at: '2026-11-09T10:00:00.000Z' },
-            phase_opened: true,
-            phase_open_reason: '',
-            view: narrativeDetailView(storyId)
-        }));
+        vi.fn(
+            async (storyId: string, key: string): Promise<PhraseStartResult> => ({
+                story_id: storyId,
+                phrase_id: `phrase_${key}_1`,
+                key,
+                source: 'compiled',
+                seed_chars: 138,
+                seed_head: 'Heading: The Salt Road\nBeats:\n- The crossing is attempted.',
+                started: { phrase_id: `phrase_${key}_1`, key, started_at: '2026-11-09T10:00:00.000Z' },
+                phase_opened: true,
+                phase_open_reason: '',
+                view: narrativeDetailView(storyId)
+            })
+        );
 
     const stream = { handler: undefined as ((kind: StreamKind, storyId?: string) => void) | undefined };
 
@@ -343,9 +346,9 @@ describe('state — every group verb files its answer under the phrase the ROW b
         // THE POINT OF THE SLOTTING: the prose read the route answered with is filed as Phrase ③'s, and the row
         // carries the text the Author sent. A store that committed by VERB would have painted three chapters over
         // the Summary's five sections here.
-        expect(snapshot.narrativeDetails.s1?.groups.find((row) => row.id === 'entry-narrative_chapter_2')?.content).toBe(
-            'the ledger opened'
-        );
+        expect(
+            snapshot.narrativeDetails.s1?.groups.find((row) => row.id === 'entry-narrative_chapter_2')?.content
+        ).toBe('the ledger opened');
         expect(snapshot.phrases.s1).toEqual(summaryBefore);
         expect(snapshot.phraseDetails.s1).toEqual(contractsBefore);
         // THE ADDRESS, not a boolean: the UUID the rail carries, and the body the pane built.

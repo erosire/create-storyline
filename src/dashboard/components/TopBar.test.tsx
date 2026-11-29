@@ -72,9 +72,7 @@ describe('TopBar — one word, and the dialog behind it (U-3 / U-11)', () => {
         expect(health.textContent).not.toMatch(/loop running|working…|loading/i);
 
         // 2 by-design waits (sign-off, drained) · 1 stuck · 1 working · 1 done.
-        expect(within(dialog).getByTestId('crew-counts').textContent).toBe(
-            '2 awaiting you1 stuck1 working1 done'
-        );
+        expect(within(dialog).getByTestId('crew-counts').textContent).toBe('2 awaiting you1 stuck1 working1 done');
 
         // Every Story that needs the Author is named, stuck first.
         const todos = Array.from(dialog.querySelectorAll('[data-testid^="crew-todo-"]')).map((node) =>

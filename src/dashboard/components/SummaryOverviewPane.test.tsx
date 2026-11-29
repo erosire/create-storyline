@@ -145,13 +145,9 @@ describe('SummaryOverviewPane — the compiled Overview and the five groups (U2)
             'summary-group-tone',
             'summary-group-ending'
         ]);
-        expect(rows.map((row) => within(row as HTMLElement).getByText(/^(Premise|Promise|Theme|Tone|Ending)$/).textContent)).toEqual([
-            'Premise',
-            'Promise',
-            'Theme',
-            'Tone',
-            'Ending'
-        ]);
+        expect(
+            rows.map((row) => within(row as HTMLElement).getByText(/^(Premise|Promise|Theme|Tone|Ending)$/).textContent)
+        ).toEqual(['Premise', 'Promise', 'Theme', 'Tone', 'Ending']);
         // `world_rules` is a SECTION of the legacy Summary, not one of the five groups. A sixth row here
         // would be a group the loop never writes.
         expect(container.textContent).not.toContain('World rules');
@@ -162,8 +158,9 @@ describe('SummaryOverviewPane — the compiled Overview and the five groups (U2)
         const { container } = render(<SummaryOverviewPane view={midReviewView()} />);
 
         const toneOf = (key: string): string | null =>
-            container.querySelector(`[data-testid="summary-group-${key}"] .sv-group-row-state`)?.getAttribute('data-tone') ??
-            null;
+            container
+                .querySelector(`[data-testid="summary-group-${key}"] .sv-group-row-state`)
+                ?.getAttribute('data-tone') ?? null;
 
         // Premise / Promise / Tone each carry a finding at a blocking cost (the critical cross-group one,
         // or the unscoped major) → `blocking`. Theme is held by the Writer, which outranks its findings:
@@ -175,12 +172,12 @@ describe('SummaryOverviewPane — the compiled Overview and the five groups (U2)
         expect(toneOf('tone')).toBe('blocking');
         expect(toneOf('ending')).toBe('todo');
 
-        expect(
-            container.querySelector('[data-testid="summary-group-theme"] .sv-group-row-state')?.textContent
-        ).toBe('writer');
-        expect(
-            container.querySelector('[data-testid="summary-group-ending"] .sv-group-row-state')?.textContent
-        ).toBe('to write');
+        expect(container.querySelector('[data-testid="summary-group-theme"] .sv-group-row-state')?.textContent).toBe(
+            'writer'
+        );
+        expect(container.querySelector('[data-testid="summary-group-ending"] .sv-group-row-state')?.textContent).toBe(
+            'to write'
+        );
     });
 
     it('counts the open findings per group and the critical/major band beside them (U2)', () => {
@@ -203,9 +200,7 @@ describe('SummaryOverviewPane — the compiled Overview and the five groups (U2)
         expect(findingsLine('ending')).toBe('1 open finding · 1 critical/major');
         // What the findings line replaces: the archived count is only printed when nothing is open, so a
         // row never has to choose between two numbers. An unwritten group says so in its state word.
-        expect(
-            container.querySelectorAll('[data-testid="summary-group-ending"] .sv-group-row-quiet')
-        ).toHaveLength(0);
+        expect(container.querySelectorAll('[data-testid="summary-group-ending"] .sv-group-row-quiet')).toHaveLength(0);
         // The fixed finding is archived out of every active list (U5), so it reaches no row's count and no
         // row's text.
         expect(container.textContent).not.toContain('the lighthouse was a different colour');
@@ -226,15 +221,13 @@ describe('SummaryOverviewPane — the compiled Overview and the five groups (U2)
                   }
                 : group
         );
-        const { container } = render(
-            <SummaryOverviewPane view={groupedView({ groups: withHistory })} />
-        );
+        const { container } = render(<SummaryOverviewPane view={groupedView({ groups: withHistory })} />);
 
         // Nothing is open on this book, so the quiet span carries the count — the COUNT, because the
         // projection sends `chars` for a superseded revision and no prose (R2).
-        expect(
-            container.querySelector('[data-testid="summary-group-premise"] .sv-group-row-quiet')?.textContent
-        ).toBe('2 archived');
+        expect(container.querySelector('[data-testid="summary-group-premise"] .sv-group-row-quiet')?.textContent).toBe(
+            '2 archived'
+        );
         expect(container.textContent).not.toContain('41 chars');
         // And nothing here pretends to open one. Scoped to the LIVE rows on purpose: D-67's reviewed strip adds
         // five more buttons above these, and they are not group panes, so they must not be counted as rows.
@@ -255,13 +248,15 @@ describe('SummaryOverviewPane — the compiled Overview and the five groups (U2)
         });
         const { container } = render(<SummaryOverviewPane view={view} />);
 
-        expect(container.querySelector('[data-testid="summary-group-promise"]')?.getAttribute('data-tone')).toBe('open');
-        expect(
-            container.querySelector('[data-testid="summary-group-promise"] .sv-group-row-state')?.textContent
-        ).toBe('open');
-        expect(
-            container.querySelector('[data-testid="summary-group-promise-findings"]')?.textContent
-        ).toBe('1 open finding');
+        expect(container.querySelector('[data-testid="summary-group-promise"]')?.getAttribute('data-tone')).toBe(
+            'open'
+        );
+        expect(container.querySelector('[data-testid="summary-group-promise"] .sv-group-row-state')?.textContent).toBe(
+            'open'
+        );
+        expect(container.querySelector('[data-testid="summary-group-promise-findings"]')?.textContent).toBe(
+            '1 open finding'
+        );
         // Every other group is written with nothing open on it → `clean`.
         expect(container.querySelector('[data-testid="summary-group-premise"] .sv-group-row-state')?.textContent).toBe(
             'clean'
@@ -431,9 +426,13 @@ describe('SummaryOverviewPane — the rail selects the group, the pane navigates
 
         expect(items).toHaveLength(5);
         // The five catalog names, in composition order — the list's own order, read off the tree.
-        expect(
-            items.map((item) => (item.querySelector('button')?.textContent ?? '').split(' ')[0])
-        ).toEqual(['Premise', 'Promise', 'Theme', 'Tone', 'Ending']);
+        expect(items.map((item) => (item.querySelector('button')?.textContent ?? '').split(' ')[0])).toEqual([
+            'Premise',
+            'Promise',
+            'Theme',
+            'Tone',
+            'Ending'
+        ]);
 
         const buttons = within(list).getAllByRole('button');
         const current = buttons.filter((button) => button.getAttribute('aria-current') === 'true');
@@ -502,9 +501,7 @@ describe('SummaryOverviewPane — what the sampling panel had, and this surface 
         // cached sentence in the model, the Summary area states what failed and what to do, and claims nothing
         // about the book.
         const failure = '503: the phrase read is offline (maintenance)';
-        const { container } = render(
-            <SummaryOverviewPane view={{ ...pendingView(), phraseError: failure }} />
-        );
+        const { container } = render(<SummaryOverviewPane view={{ ...pendingView(), phraseError: failure }} />);
 
         expect(container.querySelector('[data-testid="summary-overview-error"]')).toBeTruthy();
         expect(container.querySelector('[data-testid="summary-overview-pending"]')).toBeNull();
@@ -599,9 +596,7 @@ describe('SummaryOverviewPane — only the reviewed version is the Summary (D-67
         expect(container.textContent).not.toContain('## ');
         // The card is the shared renderer: the pane's sizing class and the Markdown block scale sit on ONE
         // element, which is what keeps the pane's height/scroll rule working.
-        expect(container.querySelector('[data-testid="summary-text"]')?.className).toBe(
-            'sv-markdown sv-summary-text'
-        );
+        expect(container.querySelector('[data-testid="summary-text"]')?.className).toBe('sv-markdown sv-summary-text');
         // The live Overview is absent, whole and in part: the pane does not print it, does not print it
         // "smaller" under a label, and does not print its Ending line at all.
         expect(phrase.overview).toContain('Ending — the newest text the Writer installed');
@@ -767,16 +762,10 @@ describe('SummaryOverviewPane — only the reviewed version is the Summary (D-67
         // issue is the one the Author can act on. The group that IS selected (Premise r2) is not a gap row.
         expect(
             Array.from(document.querySelectorAll('[data-testid^="reviewed-gap-"]')).map((row) => row.textContent)
-        ).toEqual([
-            'Promise: has open issues',
-            'Theme: nothing written yet',
-            'Tone: awaiting a clean pass'
-        ]);
+        ).toEqual(['Promise: has open issues', 'Theme: nothing written yet', 'Tone: awaiting a clean pass']);
         expect(
             Array.from(document.querySelectorAll('[data-testid^="reviewed-issue-"]')).map((row) => row.textContent)
-        ).toEqual([
-            'Holding a clean pass back: the promise names a cost the premise never sets up (major) on Promise'
-        ]);
+        ).toEqual(['Holding a clean pass back: the promise names a cost the premise never sets up (major) on Promise']);
         // A partial selection has a hash no score row carries (the Reader only ever claims a complete one),
         // so the strip prints the selection it has and NO number beside it.
         expect(reviewedRowTexts()).toEqual([
@@ -826,7 +815,7 @@ describe('SummaryOverviewPane — only the reviewed version is the Summary (D-67
         expect(container.querySelector('[data-testid="reviewed-choose"]')).toBeNull();
     });
 
-    it('offers the newer reviewed Summary when the crew has reviewed past the Author\'s choice', () => {
+    it("offers the newer reviewed Summary when the crew has reviewed past the Author's choice", () => {
         // The actions object is what makes the verb live at all (the next describe pins the refusal when it is
         // missing), so this fixture passes one even though nothing is clicked here.
         const actions = { chooseReviewedSummary: vi.fn(async () => ({})) };
@@ -855,9 +844,7 @@ describe('SummaryOverviewPane — only the reviewed version is the Summary (D-67
 
 /** The choose calls the fake client recorded, as plain argument tuples (`state.phrases.test.ts:phraseCalls`). */
 function chooseCalls(client: ReturnType<typeof fakeApi>): unknown[][] {
-    return (
-        client.choosePhraseReviewed as unknown as { mock: { calls: unknown[][] } }
-    ).mock.calls;
+    return (client.choosePhraseReviewed as unknown as { mock: { calls: unknown[][] } }).mock.calls;
 }
 
 describe('SummaryOverviewPane — the Author chooses the reviewed Summary (D-68)', () => {
@@ -930,7 +917,7 @@ describe('SummaryOverviewPane — the Author chooses the reviewed Summary (D-68)
         expect(document.querySelector('[data-testid="reviewed-choose-note"]')).toBeNull();
     });
 
-    it('states the shell\'s own refusal when the choose verb is not bound', () => {
+    it("states the shell's own refusal when the choose verb is not bound", () => {
         const { container } = render(<SummaryOverviewPane view={reviewedView('ready')} />);
         const submit = container.querySelector('[data-testid="reviewed-choose-submit"]') as HTMLButtonElement;
 
@@ -938,7 +925,7 @@ describe('SummaryOverviewPane — the Author chooses the reviewed Summary (D-68)
         expect(submit.title).toBe('The reviewed-Summary choose route is not available in this shell.');
     });
 
-    it('prints the route\'s 409 sentence verbatim, beside the control that raised it', () => {
+    it("prints the route's 409 sentence verbatim, beside the control that raised it", () => {
         // One of the three refusals, exactly as `routes.ts` writes it. The pane rewords nothing: the sentence
         // names the groups and the rule, and that is the Author's next action.
         const refusal =
@@ -976,9 +963,12 @@ describe('SummaryOverviewPane — the Author chooses the reviewed Summary (D-68)
         });
 
         expect(client.choosePhraseReviewed).toHaveBeenCalledTimes(1);
-        // The choose addresses the WHOLE reviewed Overview: story id plus an empty body, since the pane sends
-        // no note (an empty string would print an empty attribution line).
-        expect(chooseCalls(client)).toEqual([['s1', {}]]);
+        // The choose addresses the WHOLE reviewed Overview OF ONE INSTANCE: story id, plus the row id the phrase
+        // read on this frame is scoped to (D-76 — `routes.ts:3692` reads `phrase_id`, and an absent one is the
+        // kind's DEFAULT row, which on a multi-instance book would install the choice onto the wrong Summary).
+        // No `vector_hash` and no note: absent hash is the route's "the current complete selection", and an empty
+        // note string would print an empty attribution line.
+        expect(chooseCalls(client)).toEqual([['s1', { phrase_id: 'phrase_summary_1' }]]);
         expect(store.getSnapshot().phrases.s1?.reviewed.state).toBe('chosen');
         expect(store.getSnapshot().phrases.s1?.reviewed.chosen?.overview).toContain('the text the Author chose.');
         // A successful choose clears any refusal that was on the frame.
@@ -1001,13 +991,17 @@ describe('SummaryOverviewPane — the Author chooses the reviewed Summary (D-68)
 
         const actions = { chooseReviewedSummary: (storyId: string) => store.chooseReviewedSummary(storyId) };
 
-        render(<SummaryOverviewPane view={fixtureView({ phrase: store.getSnapshot().phrases.s1 })} actions={actions} />);
+        render(
+            <SummaryOverviewPane view={fixtureView({ phrase: store.getSnapshot().phrases.s1 })} actions={actions} />
+        );
 
         await click(screen.getByTestId('reviewed-choose-submit'));
         await click(screen.getByTestId('reviewed-choose-confirm'));
 
         expect(client.choosePhraseReviewed).toHaveBeenCalledTimes(1);
-        expect(chooseCalls(client)).toEqual([['s1', {}]]);
+        // Same body as the store test above: the pane's press addresses the instance the read names, and the
+        // store is what fills it in (the pane sends no argument at all).
+        expect(chooseCalls(client)).toEqual([['s1', { phrase_id: 'phrase_summary_1' }]]);
         expect(store.getSnapshot().phrases.s1?.reviewed.state).toBe('chosen');
     });
 
@@ -1122,7 +1116,9 @@ function decoratedView(overview: string, rows: DecoratedRow[], chosenFor?: Decor
                       // A choice record that names NO revision and NO score for one group is what leaves that
                       // section's heading plain: both numbers are absent, so the rule writes neither.
                       vector: Object.fromEntries(
-                          chosenFor.filter((entry) => entry.revision !== null).map((entry) => [entry.id, entry.revision as number])
+                          chosenFor
+                              .filter((entry) => entry.revision !== null)
+                              .map((entry) => [entry.id, entry.revision as number])
                       ),
                       vector_hash: 'vh-t14-chosen',
                       at: '2026-11-09T14:00:00.000Z',
@@ -1137,7 +1133,7 @@ function decoratedView(overview: string, rows: DecoratedRow[], chosenFor?: Decor
     });
 }
 
-describe('SummaryOverviewPane — the Overview heading carries the revision and the reader\'s number (T14)', () => {
+describe("SummaryOverviewPane — the Overview heading carries the revision and the reader's number (T14)", () => {
     /** The producer's own payload, built by `composePhraseContent` rather than typed out. */
     const THREE_SECTIONS = composePhraseContent([
         { key: 'premise', title: 'Premise', content: 'A keeper of a lighthouse begins lying to the sea.' },
@@ -1256,7 +1252,9 @@ describe('SummaryOverviewPane — the Overview heading carries the revision and 
         // The fenced copy stays source: `## Premise` is CODE there, and it is the only place on the card the
         // marker still shows. (A fixture with a fence therefore cannot reuse the pane's `not.toContain('## ')`
         // pin — the pin is about the rendered prose, which is what the `h2` list above asserts.)
-        expect(card.querySelector('pre code')?.textContent).toBe('## Premise\nthe Overview quoted back at the Author\n');
+        expect(card.querySelector('pre code')?.textContent).toBe(
+            '## Premise\nthe Overview quoted back at the Author\n'
+        );
         // The decoration survives `remark-breaks`: the heading is still ONE heading element (a break inside it
         // would have split it), and each body keeps its own line breaks in its own paragraph.
         const paragraphs = Array.from(card.querySelectorAll('p'));
@@ -1319,7 +1317,14 @@ describe('SummaryOverviewPane — the Overview heading carries the revision and 
                         complete: true,
                         vector_hash: 'vh-t14-empty',
                         overview: '',
-                        groups: [reviewedGroup({ id: 'grp-premise', key: 'premise', selected_revision: 7, scores: [vectorScore(100)] })]
+                        groups: [
+                            reviewedGroup({
+                                id: 'grp-premise',
+                                key: 'premise',
+                                selected_revision: 7,
+                                scores: [vectorScore(100)]
+                            })
+                        ]
                     })
                 })}
             />

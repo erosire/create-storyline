@@ -91,9 +91,7 @@ describe('DirectiveBar — one line of Author intent (U-9 / D-19)', () => {
     it('labels the prompt with the home action it will perform (U-9 / U-12)', async () => {
         await renderShell(<DirectiveBar homeTab="create" />, rows());
 
-        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe(
-            'Create New Story'
-        );
+        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Create New Story');
     });
 
     // U-25 — THE SEED IS A PHRASE CHILD, AND THE BAR SPEAKS FOR THE ONE THE RAIL IS ON. The two rows the rail now

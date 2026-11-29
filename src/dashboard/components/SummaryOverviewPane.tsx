@@ -53,16 +53,17 @@ import { MarkdownText } from './MarkdownText';
 // T-W4 — the phrase-generic pieces. `groupStateLabel` and the group rows are this pane's, but they are ALSO
 // Phrase ②'s row vocabulary, so they live in `PhraseEntries.tsx` and are re-exported here for the readers that
 // already address them by this module (the rail's group rows).
-import {
-    entryStateLabel,
-    PhraseEntryRows,
-    PhraseReadState,
-    SUMMARY_SURFACE
-} from './PhraseEntries';
+import { entryStateLabel, PhraseEntryRows, PhraseReadState, SUMMARY_SURFACE } from './PhraseEntries';
 import {
     chosenGroupRevision,
     chosenGroupScores,
     isGroupSummary,
+    // D-76 / S3 — the clean-combination pick-list. Four functions, one per question the list answers: what exists,
+    // why a row cannot be taken, what body the press sends, and which row the Author already took.
+    chosenVector,
+    phraseVectors,
+    vectorChooseInput,
+    vectorChooseRefusal,
     phraseGroups,
     phraseReadError,
     phraseReviewed,
@@ -126,8 +127,7 @@ function ReviewedGroupEntry({
         >
             <span className="sv-reviewed-group-name">{title}</span>
             {/* The same word boundary the rail and the group pane pin: an accessible name is built from TEXT,
-                so these spans would announce "Premise reviewed Revision 2Score 84%" without them. */}
-            {' '}
+                so these spans would announce "Premise reviewed Revision 2Score 84%" without them. */}{' '}
             <span className="sv-reviewed-group-state" data-tone={revision === null ? 'gap' : 'ok'}>
                 {revision === null
                     ? reason
@@ -166,16 +166,15 @@ export interface SummaryOverviewPaneProps {
     onSelect?: (selection: StorySelection) => void;
 }
 
-export function SummaryOverviewPane({
-    view,
-    actions = {},
-    selection,
-    onSelect
-}: SummaryOverviewPaneProps) {
+export function SummaryOverviewPane({ view, actions = {}, selection, onSelect }: SummaryOverviewPaneProps) {
     // The choose's confirmation step, and NOTHING else is local. The pane holds only which step the Author is
     // on — the record stays the store's (P1), so a refresh landing under the Author's fingers cannot corrupt it,
     // and a sent choose drops the step so what appears next is what the server returned.
     const [armed, setArmed] = useState(false);
+    // D-76 — WHICH combination's confirmation step the Author is standing in, or `null` when they are in none. One
+    // value rather than a map, because only one row can be armed at a time and a stale second arm would let a
+    // press name a combination the Author stopped looking at.
+    const [armedHash, setArmedHash] = useState<string | null>(null);
 
     // A defensive guard, not a branch the shell produces: `StoryView` routes a sampling book to `SummaryPane`.
     // If one ever arrives here, the honest answer is that this pane has no groups to show — five empty rows
@@ -292,6 +291,22 @@ export function SummaryOverviewPane({
     const superseded = reviewedSupersededGroups(view);
     const chooseError = reviewedChooseError(view);
 
+    // D-76 / S3 — EVERY CLEAN COMBINATION THIS INSTANCE HAS PRODUCED, in the server's own order (newest first,
+    // capped). The Author's sentence for this block is the sentence the feature exists for: "show all the 'Clean'
+    // combination have been done, allowing User/Author to choose whichever he liked." `reviewed` answers which
+    // Overview is CURRENT for review; this list answers which Overviews EXIST, and they are two questions the wire
+    // now answers separately — after a choose, `reviewed.complete` can flip back to true because the rows that
+    // belong to a recorded combination are no longer discarded, and a pane that inferred "there is nothing to
+    // choose" from that block would contradict the row it just installed.
+    const vectors = phraseVectors(view);
+    const takenRow = chosenVector(view);
+    // THE ROW THE PRESS ADDRESSES. `phrase.phrase_id` is the instance the read on this frame was scoped to — the
+    // same row the rail is lit on — and it is the only instance whose combination list this is. Naming no row is the
+    // route's pre-instance press, and with two Summaries on a book that installs "Summary 2's" combination onto
+    // "Summary 1" (`routes.ts:3692` reads `phrase_id`, and absent is the kind's default row).
+    const phraseRowId = phrase.phrase_id;
+    const canChooseVector = actions.chooseReviewedSummary !== undefined;
+
     /** Sends the choose, dropping the confirmation step first: what appears next is the server's answer. */
     const choose = () => {
         if (!canChoose) {
@@ -313,11 +328,7 @@ export function SummaryOverviewPane({
                 </span>
                 {/* D-67's state word, beside the count so the two cannot be confused for one claim: written says
                     what the groups hold, this says what the Reviewers have passed. */}
-                <span
-                    className="sv-pane-badge"
-                    data-tone={reviewed.state}
-                    data-testid="reviewed-state"
-                >
+                <span className="sv-pane-badge" data-tone={reviewed.state} data-testid="reviewed-state">
                     {reviewed.state === 'chosen'
                         ? 'reviewed Summary chosen'
                         : reviewed.state === 'ready'
@@ -327,20 +338,15 @@ export function SummaryOverviewPane({
             </div>
 
             <p className="sv-pane-subtitle">
-                The Summary the crew stands behind — the reviewed text of the five groups, not the newest draft
-                of them. Each group is its own pane in the rail: its findings, its history and the Writer&apos;s
-                job live there.
+                The Summary the crew stands behind — the reviewed text of the five groups, not the newest draft of them.
+                Each group is its own pane in the rail: its findings, its history and the Writer&apos;s job live there.
             </p>
 
             {/* D-68's refusal, verbatim from the route. It is printed here rather than only in the shell-wide
                 line because the Author made this choice on THIS tab, and the three refusals name the groups
                 and the runs that caused them — that sentence is the Author's next action, not a stack trace. */}
             {chooseError === undefined ? null : (
-                <p
-                    className="sv-group-notice sv-group-notice--warn"
-                    role="alert"
-                    data-testid="reviewed-choose-error"
-                >
+                <p className="sv-group-notice sv-group-notice--warn" role="alert" data-testid="reviewed-choose-error">
                     {chooseError}
                 </p>
             )}
@@ -422,7 +428,8 @@ export function SummaryOverviewPane({
                         <p className="sv-group-quiet sv-reviewed-dropped" data-testid="reviewed-dropped">
                             {/* The half a choose that is easy to forget: the texts it passed over are gone from
                                 every current read (retained, never deleted — a finding they closed stays closed). */}
-                            Everything this choice passed over was dropped from the Summary — the numbers below name the revision each section was taken from.
+                            Everything this choice passed over was dropped from the Summary — the numbers below name the
+                            revision each section was taken from.
                         </p>
                     ) : null}
                 </>
@@ -444,7 +451,11 @@ export function SummaryOverviewPane({
                         className="sv-summary-revise-button"
                         data-testid="reviewed-choose-submit"
                         disabled={!canChoose || armed}
-                        title={canChoose ? 'Install the reviewed Summary and drop the revisions it passes over (D-68).' : refusal}
+                        title={
+                            canChoose
+                                ? 'Install the reviewed Summary and drop the revisions it passes over (D-68).'
+                                : refusal
+                        }
                         onClick={() => setArmed(true)}
                     >
                         {reviewed.stale ? 'Choose the newer reviewed Summary' : 'Choose the reviewed Summary'}
@@ -482,6 +493,136 @@ export function SummaryOverviewPane({
                     )}
                 </div>
             ) : null}
+
+            {/* D-76 / S3 — EVERY CLEAN COMBINATION, AND THE AUTHOR PICKS ONE.
+                This block renders in EVERY reviewed state, including `pending`. That is deliberate and it is the
+                defect it fixes: the choose used to be reachable only from the `state:'ready'` block, so a book whose
+                newest text is not certified but whose earlier Overviews ARE showed the Author nothing to take — the
+                one list on this desk that should never be gated by a crew-readiness token, because "ready" is what
+                the PIPELINE has finished reading, not what the Author is allowed to sign. The Author's doctrine is
+                explicit ("The 'Accept Final Plot' should never greyed out for User… all those requirements are for
+                crew"), and the server states the same rule from the other side: `selectable` is the only false that
+                disables a row, and it comes with the sentence that explains it.
+
+                THE ORDER AND THE WORDS ARE THE ROUTE'S. Newest first, capped at 50, each row labelled by the
+                server from the group titles and revision numbers in composition order (`Premise v5 · Promise v2 ·
+                …`). The pane re-sorts nothing and renames nothing: a second authority over the pick-list is how a
+                rail starts disagreeing with the verb its button calls.
+
+                `takenRow` IS THE MARK, NOT `reviewed.chosen`. They normally name the same combination, and after a
+                choose they must — the response's own `view` is committed by `state.ts:chooseReviewedSummary`, so the
+                row the Author just took is flagged `chosen` on this frame without a reload. Reading the flag off the
+                list rather than off `reviewed.chosen` is also what keeps the mark on the row the list can see, when
+                the choice record has been re-validated against rows the capped list no longer carries. */}
+            {vectors.length === 0 ? null : (
+                <div className="sv-vectors" data-testid="reviewed-vectors">
+                    <p className="sv-pane-label" data-testid="reviewed-vectors-caption">
+                        {`Every Summary the crew has certified — ${vectors.length} recorded, newest first. Any one of them can be the book.`}
+                    </p>
+                    <ul
+                        className="sv-vector-rows"
+                        aria-label="Clean Summaries this book has produced"
+                        data-testid="vector-rows"
+                    >
+                        {vectors.map((row) => {
+                            const rowRefusal = vectorChooseRefusal(row, canChooseVector);
+
+                            return (
+                                <li
+                                    className="sv-vector-row"
+                                    key={row.vector_hash}
+                                    data-testid={`vector-row-${row.vector_hash}`}
+                                    data-tone={row.chosen ? 'chosen' : row.selectable ? 'open' : 'gone'}
+                                >
+                                    {/* The label is the whole row: it names the revision of every group this
+                                        combination stands behind, which is the fact the Author compares across rows. */}
+                                    <span className="sv-vector-label" data-testid={`vector-label-${row.vector_hash}`}>
+                                        {row.label}
+                                    </span>
+                                    {row.chosen ? (
+                                        <span
+                                            className="sv-vector-state"
+                                            data-testid={`vector-chosen-${row.vector_hash}`}
+                                        >
+                                            the Summary the Author chose
+                                        </span>
+                                    ) : null}
+                                    {/* Both marks are the wire's, and both are quiet: a combination with an open
+                                        issue is still listed and still choosable, and an unscored one is not worse —
+                                        the Author decides, the numbers only inform. */}
+                                    <span className="sv-vector-quiet" data-testid={`vector-marks-${row.vector_hash}`}>
+                                        {`${row.scored ? 'Reader-scored' : 'not scored'} · ${
+                                            row.issues_open
+                                                ? 'an open issue names one of these groups'
+                                                : 'no open issue'
+                                        } · ${row.created_at.slice(0, 10)}`}
+                                    </span>
+                                    {row.selectable === false && row.unselectable_reason !== undefined ? (
+                                        /* THE ONE DISABLE THAT IS REAL, AND THE SENTENCE THAT COMES WITH IT
+                                           (U-16). Every other wait on this desk is the crew's; a discarded group is
+                                           data the book no longer holds, and the Author is told which group took the
+                                           combination out rather than being shown a grey rectangle. */
+                                        <p
+                                            className="sv-vector-reason"
+                                            data-testid={`vector-reason-${row.vector_hash}`}
+                                        >
+                                            {row.unselectable_reason}
+                                        </p>
+                                    ) : null}
+                                    {row.chosen ? null : (
+                                        <button
+                                            type="button"
+                                            className="sv-summary-revise-button"
+                                            data-testid={`vector-choose-${row.vector_hash}`}
+                                            disabled={rowRefusal !== ''}
+                                            title={
+                                                rowRefusal === ''
+                                                    ? 'Install this certified Summary (D-76).'
+                                                    : rowRefusal
+                                            }
+                                            onClick={() => setArmedHash(row.vector_hash)}
+                                        >
+                                            {armedHash === row.vector_hash
+                                                ? 'Take this Summary'
+                                                : `Choose this Summary${takenRow === undefined ? '' : ' instead'}`}
+                                        </button>
+                                    )}
+                                    {armedHash !== row.vector_hash ? null : (
+                                        /* The confirm pair, on the row only. A choose installs five texts and drops
+                                           the newer revisions it passes over, so the press asks once (the D-68 rule
+                                           this pane already follows for the current selection). */
+                                        <span
+                                            className="sv-vector-confirm"
+                                            data-testid={`vector-confirm-${row.vector_hash}`}
+                                        >
+                                            <button
+                                                type="button"
+                                                data-testid={`vector-confirm-submit-${row.vector_hash}`}
+                                                onClick={() => {
+                                                    setArmedHash(null);
+                                                    void actions.chooseReviewedSummary?.(
+                                                        view.story.id,
+                                                        vectorChooseInput(row, phraseRowId)
+                                                    );
+                                                }}
+                                            >
+                                                Confirm
+                                            </button>
+                                            <button
+                                                type="button"
+                                                data-testid={`vector-confirm-cancel-${row.vector_hash}`}
+                                                onClick={() => setArmedHash(null)}
+                                            >
+                                                Keep the current Summary
+                                            </button>
+                                        </span>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
+            )}
 
             {/* One entry per group: the revision the reviewed Overview stands behind, the number that judged
                 exactly that text, and the newer revision it fell back past. Always all five (U1) — a group with

@@ -78,9 +78,7 @@ function midReview() {
 }
 
 /** The same book, moved into phase ① with a passing Goal and an empty Ideas tray. */
-function summaryPhase(
-    overrides: { locked?: boolean; failing?: boolean; phrase?: PhraseView } = {}
-) {
+function summaryPhase(overrides: { locked?: boolean; failing?: boolean; phrase?: PhraseView } = {}) {
     const view = midReview();
 
     return {
@@ -141,14 +139,14 @@ describe('story-nav — the numbered phrases in the rail, the sheet off the numb
         ]);
     });
 
-    it('defaults the desk\'s selection to the Summary phrase\'s own header, not to a group', () => {
+    it("defaults the desk's selection to the Summary phrase's own header, not to a group", () => {
         expect(DEFAULT_STORY_SELECTION).toEqual({ panel: 'summary' });
         // A header selection is the Overview: no ref, so `summaryGroupFocus` names no group.
         const view = midReview();
 
         expect(summaryGroupFocus(view, DEFAULT_STORY_SELECTION)).toBeUndefined();
         expect(selectionExists(view, DEFAULT_STORY_SELECTION)).toBe(true);
-        expect(selectionTitle(view, DEFAULT_STORY_SELECTION)).toBe('Phrase 1 — Summary');
+        expect(selectionTitle(view, DEFAULT_STORY_SELECTION)).toBe('Summary');
     });
 });
 
@@ -168,14 +166,16 @@ describe('story-nav — a group is addressed by its id string (U2)', () => {
     });
 
     it('lists the five groups in composition order, each with its own ref and counts', () => {
-        expect(summaryGroupEntries(midReview()).map((entry) => [
-            entry.group.key,
-            entry.ref,
-            entry.openFindings,
-            entry.blockingFindings,
-            entry.writerBusy,
-            entry.written
-        ])).toEqual([
+        expect(
+            summaryGroupEntries(midReview()).map((entry) => [
+                entry.group.key,
+                entry.ref,
+                entry.openFindings,
+                entry.blockingFindings,
+                entry.writerBusy,
+                entry.written
+            ])
+        ).toEqual([
             // Premise, Promise, Theme, Tone, Ending — the catalog's order, not the array's (the fixture
             // ships them in order, and the sort is what keeps them there after a refetch).
             ['premise', 'summary-group:grp-premise', 1, 1, false, true],
@@ -202,8 +202,7 @@ describe('story-nav — a group is addressed by its id string (U2)', () => {
             ['ending', undefined, undefined]
         ]);
 
-        const byKey = (key: string) =>
-            summaryGroupEntries(midReview()).find((entry) => entry.group.key === key);
+        const byKey = (key: string) => summaryGroupEntries(midReview()).find((entry) => entry.group.key === key);
 
         // Key SETS rather than truthiness: an `undefined`-valued key would spread into a rendered `0%` on a
         // surface that tests `entry.score !== undefined` inconsistently, and the rail's row is such a surface.
@@ -226,7 +225,9 @@ describe('story-nav — a group is addressed by its id string (U2)', () => {
         expect(focus?.id).toBe('grp-tone');
         expect(focus?.title).toBe('Tone');
         // A sampling book's rail has no groups, so a ref left over from a grouped book resolves to nothing.
-        expect(summaryGroupFocus(fixtureView(), { panel: 'summary', ref: summaryGroupRef('grp-tone') })).toBeUndefined();
+        expect(
+            summaryGroupFocus(fixtureView(), { panel: 'summary', ref: summaryGroupRef('grp-tone') })
+        ).toBeUndefined();
         // And a ref aimed at another panel is not the Summary's business.
         expect(summaryGroupFocus(view, { panel: 'chapters', ref: summaryGroupRef('grp-tone') })).toBeUndefined();
     });
@@ -237,9 +238,7 @@ describe('story-nav — a group is addressed by its id string (U2)', () => {
         const entries = summaryGroupEntries(view);
 
         expect(entries.map((entry) => entry.group.key)).toEqual(['premise', 'promise', 'theme', 'tone', 'ending']);
-        expect(summaryGroupFocus(view, { panel: 'summary', ref: summaryGroupRef('grp-ending') })?.title).toBe(
-            'Ending'
-        );
+        expect(summaryGroupFocus(view, { panel: 'summary', ref: summaryGroupRef('grp-ending') })?.title).toBe('Ending');
     });
 });
 
@@ -291,17 +290,11 @@ describe('story-nav — a stale ref falls back, a loading ref does not (U6)', ()
     it('names an opened group by its title, and never by a revision number (U2, U7)', () => {
         const view = midReview();
 
-        expect(selectionTitle(view, { panel: 'summary', ref: summaryGroupRef('grp-theme') })).toBe(
-            'Phrase 1 — Summary · Theme'
-        );
+        expect(selectionTitle(view, { panel: 'summary', ref: summaryGroupRef('grp-theme') })).toBe('Summary · Theme');
         // A ref that no longer resolves falls back to the phrase's own label rather than inventing a title.
-        expect(selectionTitle(view, { panel: 'summary', ref: summaryGroupRef('grp-gone') })).toBe(
-            'Phrase 1 — Summary'
-        );
+        expect(selectionTitle(view, { panel: 'summary', ref: summaryGroupRef('grp-gone') })).toBe('Summary');
         // The legacy ref shape still reads, for a selection a sampling-mode book is holding.
-        expect(selectionTitle(fixtureView(), { panel: 'summary', ref: 'revision:does-not-exist' })).toBe(
-            'Phrase 1 — Summary'
-        );
+        expect(selectionTitle(fixtureView(), { panel: 'summary', ref: 'revision:does-not-exist' })).toBe('Summary');
     });
 });
 
@@ -348,9 +341,7 @@ describe('story-nav — readiness for a group-managed Summary (U5)', () => {
         const busy = fixtureView({
             phrase: {
                 ...base,
-                groups: base.groups.map((group) =>
-                    group.key === 'theme' ? { ...group, writer_busy: true } : group
-                )
+                groups: base.groups.map((group) => (group.key === 'theme' ? { ...group, writer_busy: true } : group))
             }
         });
 
@@ -660,13 +651,13 @@ describe('story-nav — the rail marks the group that owes work (U5)', () => {
     });
 
     it('marks nothing when a clean book has nothing open, and nothing for a fixed finding (U5)', () => {
-        expect(storyAttention(fixtureView({ phrase: groupedPhraseView('s1') })).filter((i) => i.panel === 'summary')).toEqual(
-            []
-        );
-        // The fixture's `fixed` finding targets Premise; a fixed row is archived out of every active list.
         expect(
-            attentionFor(midReview(), 'summary', summaryGroupRef('grp-premise'))?.label
-        ).toBe('open findings to answer');
+            storyAttention(fixtureView({ phrase: groupedPhraseView('s1') })).filter((i) => i.panel === 'summary')
+        ).toEqual([]);
+        // The fixture's `fixed` finding targets Premise; a fixed row is archived out of every active list.
+        expect(attentionFor(midReview(), 'summary', summaryGroupRef('grp-premise'))?.label).toBe(
+            'open findings to answer'
+        );
         const onlyFixed = {
             ...midReview(),
             phrase: {
@@ -690,9 +681,7 @@ describe('story-nav — the rail marks the group that owes work (U5)', () => {
 
 describe('story-nav — a directive about a group addresses the group (U5)', () => {
     it('sends the group UUID as the ref and names the path in the label', () => {
-        expect(
-            directiveFocus(midReview(), { panel: 'summary', ref: summaryGroupRef('grp-theme') })
-        ).toEqual({
+        expect(directiveFocus(midReview(), { panel: 'summary', ref: summaryGroupRef('grp-theme') })).toEqual({
             label: 'Summary → Theme → Editor',
             target: 'the Theme group of the Summary',
             placeholder: 'e.g. rewrite the theme · keep the rest of the Overview',
@@ -718,9 +707,9 @@ describe('story-nav — a directive about a group addresses the group (U5)', () 
     });
 
     it('falls back to the whole Summary when the ref names a group that is gone', () => {
-        expect(directiveFocus(midReview(), { panel: 'summary', ref: summaryGroupRef('grp-retired') }).refs).toEqual(
-            ['sum1']
-        );
+        expect(directiveFocus(midReview(), { panel: 'summary', ref: summaryGroupRef('grp-retired') }).refs).toEqual([
+            'sum1'
+        ]);
     });
 });
 
@@ -735,27 +724,23 @@ describe('story-nav — a directive about a knowledge entry addresses the worksp
     }
 
     it('names the subdirectory and the entry, and refs the workspace row id alone', () => {
-        expect(
-            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'characters', ref: 'kn-char-hale' })
-        ).toEqual({
-            label: 'Characters → Hale → Editor',
-            target: 'Hale, in the workspace’s characters knowledge',
-            placeholder: 'e.g. give Hale a want that fights her need',
-            refs: ['kn-char-hale']
-        });
+        expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'characters', ref: 'kn-char-hale' })).toEqual(
+            {
+                label: 'Characters → Hale → Editor',
+                target: 'Hale, in the workspace’s characters knowledge',
+                placeholder: 'e.g. give Hale a want that fights her need',
+                refs: ['kn-char-hale']
+            }
+        );
         // Locations and Items answer with their OWN words — the three kinds are one branch, and a kind that
         // fell through to the Characters sentence is the drift R9 exists to catch.
-        expect(
-            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'locations', ref: 'kn-loc-road' })
-        ).toEqual({
+        expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'locations', ref: 'kn-loc-road' })).toEqual({
             label: 'Locations → The salt road → Editor',
             target: 'The salt road, in the workspace’s locations knowledge',
             placeholder: 'e.g. make the sealed stack unmappable from outside',
             refs: ['kn-loc-road']
         });
-        expect(
-            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items', ref: 'kn-item-bell' })
-        ).toEqual({
+        expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items', ref: 'kn-item-bell' })).toEqual({
             label: 'Items → The harbour tide bell → Editor',
             target: 'The harbour tide bell, in the workspace’s items knowledge',
             placeholder: 'e.g. let the refusal citation be forged once',
@@ -961,8 +946,28 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
             ])
         ).toEqual([
             ['plotlines-group:entry-chapter_1', 'Chapter 1 — The Salt Road', 1, 2, false, true, true, 'author', 1],
-            ['plotlines-group:entry-chapter_2', 'Chapter 2 — The Salt Road', 0, 0, true, true, false, undefined, undefined],
-            ['plotlines-group:entry-chapter_3', 'Chapter 3 — The Salt Road', 0, 0, false, false, false, undefined, undefined]
+            [
+                'plotlines-group:entry-chapter_2',
+                'Chapter 2 — The Salt Road',
+                0,
+                0,
+                true,
+                true,
+                false,
+                undefined,
+                undefined
+            ],
+            [
+                'plotlines-group:entry-chapter_3',
+                'Chapter 3 — The Salt Road',
+                0,
+                0,
+                false,
+                false,
+                false,
+                undefined,
+                undefined
+            ]
         ]);
 
         // The lock's keys are ABSENT on an unlocked row rather than `false`/`null`: the rail renders nothing for
@@ -983,36 +988,30 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
     it('prompts the handoff exactly between “compiled” and “started”, and reads the surface from the flags', () => {
         // The four states of the rail's mark. `plotlinesRailSurfaceOpen` is the wider question — is there a
         // chapter-entry surface to open at all — and it answers true for either flag.
-        expect(
-            [
-                plotlinesReadyToStart(phraseTwo({ compiled: true, started: false })),
-                plotlinesReadyToStart(phraseTwo({ compiled: true, started: true })),
-                plotlinesReadyToStart(phraseTwo({ compiled: false, started: false })),
-                plotlinesReadyToStart(phraseTwo({ compiled: false, started: true }))
-            ]
-        ).toEqual([true, false, false, false]);
+        expect([
+            plotlinesReadyToStart(phraseTwo({ compiled: true, started: false })),
+            plotlinesReadyToStart(phraseTwo({ compiled: true, started: true })),
+            plotlinesReadyToStart(phraseTwo({ compiled: false, started: false })),
+            plotlinesReadyToStart(phraseTwo({ compiled: false, started: true }))
+        ]).toEqual([true, false, false, false]);
 
-        expect(
-            [
-                plotlinesRailSurfaceOpen(phraseTwo({ started: true, mode: 'classic' })),
-                plotlinesRailSurfaceOpen(phraseTwo({ started: false, mode: 'groups' })),
-                plotlinesRailSurfaceOpen(phraseTwo({ started: false, mode: 'classic' }))
-            ]
-        ).toEqual([true, true, false]);
+        expect([
+            plotlinesRailSurfaceOpen(phraseTwo({ started: true, mode: 'classic' })),
+            plotlinesRailSurfaceOpen(phraseTwo({ started: false, mode: 'groups' })),
+            plotlinesRailSurfaceOpen(phraseTwo({ started: false, mode: 'classic' }))
+        ]).toEqual([true, true, false]);
     });
 
     it('names Phrase ② and its entry for the pane’s heading, and Characters with no phrase number', () => {
         const view = phraseTwo({ started: true, detail: phraseDetailView('s1') });
 
-        expect(selectionTitle(view, { panel: 'plotlines' })).toBe('Phrase 2 — Plotlines');
+        expect(selectionTitle(view, { panel: 'plotlines' })).toBe('Plotlines');
         expect(selectionTitle(view, { panel: 'plotlines', ref: plotlineGroupRef('entry-chapter_1') })).toBe(
-            'Phrase 2 — Plotlines · Chapter 1 — The Salt Road'
+            'Plotlines · Chapter 1 — The Salt Road'
         );
         // An entry the read does not have falls back to the phrase's own title: the pane then says what it is
         // looking at rather than inventing a row.
-        expect(selectionTitle(view, { panel: 'plotlines', ref: plotlineGroupRef('gone') })).toBe(
-            'Phrase 2 — Plotlines'
-        );
+        expect(selectionTitle(view, { panel: 'plotlines', ref: plotlineGroupRef('gone') })).toBe('Plotlines');
         // T2 — the knowledge rows keep their titles with NO phrase number — the exact claim T-W4 retires — and
         // an entry ref resolves to `title · entry` through the WORKSPACE frame, not through the Story payload.
         expect(selectionTitle(view, { panel: 'characters' })).toBe('Characters');
@@ -1022,9 +1021,9 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
             ['items', 'Items']
         ]);
         // A knowledge panel is not a phrase, so it has no Seed row and no number in its title — in every kind.
-        expect(
-            STORY_KNOWLEDGE.map((row) => selectionTitle(view, { panel: row.key }, fixtureKnowledgeFrame()))
-        ).toEqual(['Characters', 'Locations', 'Items']);
+        expect(STORY_KNOWLEDGE.map((row) => selectionTitle(view, { panel: row.key }, fixtureKnowledgeFrame()))).toEqual(
+            ['Characters', 'Locations', 'Items']
+        );
         // The frame addresses the entry: the rail's lit row and the pane's open card read off the same lookup.
         expect(selectionTitle(view, { panel: 'characters', ref: 'kn-char-hale' }, fixtureKnowledgeFrame())).toBe(
             'Characters · Hale'
@@ -1032,9 +1031,9 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         // A ref the frame cannot name falls back to the subdirectory's own title, and an UNREAD frame does the
         // same rather than inventing a row it has not fetched.
         expect(selectionTitle(view, { panel: 'items', ref: 'kn-item-gone' }, fixtureKnowledgeFrame())).toBe('Items');
-        expect(selectionTitle(view, { panel: 'items', ref: 'kn-item-bell' }, fixtureKnowledgeFrame({ entries: null }))).toBe(
-            'Items'
-        );
+        expect(
+            selectionTitle(view, { panel: 'items', ref: 'kn-item-bell' }, fixtureKnowledgeFrame({ entries: null }))
+        ).toBe('Items');
     });
 
     // T2 (2026-11-28) — the WORKSPACE knowledge model in one place: the three rules the rail and the panes
@@ -1074,19 +1073,25 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         // The panel→subdirectory lookup answers for all three panels and for NOTHING else: a phrase or a
         // folder is not a knowledge pane, and the rail's headings depend on that distinction.
         expect(knowledgeSpecFor('locations')).toEqual({ key: 'locations', title: 'Locations' });
-        expect([
-            knowledgeSpecFor('summary'),
-            knowledgeSpecFor('narrative'),
-            knowledgeSpecFor('settings'),
-            knowledgeSpecFor('goal')
-        ].map((spec) => spec === undefined)).toEqual([true, true, true, true]);
+        expect(
+            [
+                knowledgeSpecFor('summary'),
+                knowledgeSpecFor('narrative'),
+                knowledgeSpecFor('settings'),
+                knowledgeSpecFor('goal')
+            ].map((spec) => spec === undefined)
+        ).toEqual([true, true, true, true]);
 
         // U6's stale-ref rule, applied to a WORKSPACE row: while the read is out, the desk cannot tell a
         // retracted entry from one it has not fetched, so the selection STANDS; once the frame has landed and
         // the id is not among THAT KIND's rows, it falls back to the subdirectory.
         expect(selectionExists(fixtureView(), { panel: 'characters', ref: 'kn-char-gone' }, undefined)).toBe(true);
         expect(
-            selectionExists(fixtureView(), { panel: 'characters', ref: 'kn-char-gone' }, fixtureKnowledgeFrame({ entries: null }))
+            selectionExists(
+                fixtureView(),
+                { panel: 'characters', ref: 'kn-char-gone' },
+                fixtureKnowledgeFrame({ entries: null })
+            )
         ).toBe(true);
         expect(
             selectionExists(fixtureView(), { panel: 'characters', ref: 'kn-char-hale' }, fixtureKnowledgeFrame())

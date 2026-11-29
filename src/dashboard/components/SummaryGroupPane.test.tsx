@@ -10,6 +10,9 @@
 //   U2/U6 — the pane is addressed by the group's UUID; a ref that names no live group falls back to a
 //        line that says so, never to a blank pane that looks like an unwritten group.
 //   U7 — every control has an honest accessible name, and the row text a reader hears is spaced.
+//   U1 (2026-11-29) — the pane's finding rows are ANSWER FIELDS: every PENDING row carries the Author's
+//        Approve/Discard pair, and a row the crew accepted on the Author's behalf (`approved_by:'auto'`, D-35)
+//        carries no control at all plus the sentence saying it cannot be undone.
 //   D-67 — the `Clean` stamp sits on the ONE revision a cross-group pass closed on, and a written group with
 //        no score names the wait rather than printing `0%` (the Reader reads the clean vector, not the newest
 //        draft, so an unscored section is the normal mid-review shape).
@@ -22,7 +25,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import { SummaryGroupPane } from './SummaryGroupPane';
-import { fixtureActions, fixturePhrase, fixtureView } from '../testing/story-fixtures';
+import { fixtureActions, fixtureFindings, fixturePhrase, fixtureView } from '../testing/story-fixtures';
 import { click, groupedPhraseView, reviewedPhraseView } from '../testing/shell-fakes';
 import { phraseGroupDefinition } from '../testing/product-values';
 import type { PhraseView } from '../api';
@@ -47,9 +50,7 @@ function reviewedReadyView() {
 
 /** The same five clean rows with Tone's scoring trail emptied: a written group the Reader never scored. */
 function unscoredToneRows() {
-    return groupedPhraseView('s1').groups.map((group) =>
-        group.key === 'tone' ? { ...group, scores: [] } : group
-    );
+    return groupedPhraseView('s1').groups.map((group) => (group.key === 'tone' ? { ...group, scores: [] } : group));
 }
 
 /**
@@ -147,9 +148,7 @@ describe('SummaryGroupPane — the group stated by name, purpose, text and revis
 
             // The words come from `shared/phrase`, the same catalog the server composes the Overview
             // from — a pane that reworded them would be writing product copy of its own.
-            expect(screen.getByTestId('group-purpose').textContent).toBe(
-                phraseGroupDefinition(key)?.description
-            );
+            expect(screen.getByTestId('group-purpose').textContent).toBe(phraseGroupDefinition(key)?.description);
             unmount();
         }
     });
@@ -299,14 +298,19 @@ describe('SummaryGroupPane — the findings a group owes, and the groups they sp
 
         // The whole row, in reading order, with real word boundaries between its spans: the claim type (T3),
         // the cost, the sentence the Reviewer wrote, how often it had to be raised, the other group it aims at,
-        // and the group whose text has not answered it yet (R3).
+        // the group whose text has not answered it yet (R3), and — U1 (2026-11-29) — the Author's verdict pair,
+        // because this row is `confirmed`, i.e. still PENDING, and the pane that lists a pending claim is the
+        // pane that answers it.
         expect(row.textContent).toBe(
-            'Issue critical the promise names a cost the premise never sets up raised 3× also Theme still missing on Theme'
+            'Issue critical the promise names a cost the premise never sets up raised 3× also Theme still missing on Theme Approve Discard'
         );
-        expect(
-            (container.querySelector('[data-testid="finding-f-cross-groups"]') as HTMLElement).textContent
-        ).toBe('also Theme');
+        expect((container.querySelector('[data-testid="finding-f-cross-groups"]') as HTMLElement).textContent).toBe(
+            'also Theme'
+        );
         expect(row.querySelectorAll('.sv-group-finding-chip')).toHaveLength(1);
+        // The pair is the pinned verb pair, addressed per row (the ids are namespaced `entry-finding-*` so the
+        // phrase's own findings panel can carry the same claim without a query landing on two controls).
+        expect(row.querySelectorAll('.sv-group-finding-actions button')).toHaveLength(2);
     });
 
     it('says when one finding stands against all five groups, and names every one of them (U4, R3)', () => {
@@ -317,9 +321,9 @@ describe('SummaryGroupPane — the findings a group owes, and the groups they sp
         const wide = container.querySelector('[data-testid="finding-f-wide"]') as HTMLElement;
 
         expect(wide.getAttribute('data-cost')).toBe('major');
-        expect(
-            (container.querySelector('[data-testid="finding-f-wide-groups"]') as HTMLElement).textContent
-        ).toBe('also Premise also Theme also Tone also Ending');
+        expect((container.querySelector('[data-testid="finding-f-wide-groups"]') as HTMLElement).textContent).toBe(
+            'also Premise also Theme also Tone also Ending'
+        );
         expect(wide.querySelectorAll('.sv-group-finding-chip')).toHaveLength(4);
         expect(wide.textContent).toContain('still missing on Premise, Theme, Tone, Ending');
     });
@@ -334,6 +338,74 @@ describe('SummaryGroupPane — the findings a group owes, and the groups they sp
             'Proposal minor the promise restates the premise in other words approved — awaiting its revision'
         );
         expect(minor.querySelector('[data-testid="finding-f-minor-groups"]')).toBeNull();
+        // …and it has no verdict pair: the row already carries a decision (D-34), and it was the Author's.
+        expect(minor.querySelector('[data-testid="entry-finding-f-minor-approve"]')).toBeNull();
+    });
+
+    // U1 (2026-11-29) — THE ENTRY PANE IS AN ANSWER FIELD. This pane used to print finding chips and nothing
+    // else, so a claim the Author read HERE could only be answered on some other screen — the stranded-pending
+    // defect the doctrine removes. The pair belongs on every PENDING row, in this pane like every other.
+    it('puts Approve and Discard on every PENDING finding row, and sends the pinned verdict pair', () => {
+        const { calls, container } = renderGroup('grp-promise');
+
+        // The two pending states the wire sends against Promise: `f-cross` is `confirmed`, `f-wide` is
+        // `unconfirmed`. Each carries the pair; the `approved` row above carries neither.
+        for (const id of ['f-cross', 'f-wide']) {
+            expect(container.querySelector(`[data-testid="entry-finding-${id}-approve"]`)).toBeTruthy();
+            expect(container.querySelector(`[data-testid="entry-finding-${id}-discard"]`)).toBeTruthy();
+        }
+
+        fireEvent.click(container.querySelector('[data-testid="entry-finding-f-cross-approve"]') as HTMLElement);
+
+        // The pinned verb call: Story, finding, and the audit line every other findings surface sends (the shell
+        // folds this 3-arg shape straight through — `shell-binding.ts:approveFinding`).
+        expect(calls.approveFinding).toEqual([['s1', 'f-cross', 'approved by the Author']]);
+
+        fireEvent.click(container.querySelector('[data-testid="entry-finding-f-wide-discard"]') as HTMLElement);
+
+        expect(calls.discardFinding).toEqual([['s1', 'f-wide', 'discarded by the Author']]);
+    });
+
+    it('takes the pair off a finding the crew accepted on the Author’s behalf, and says it cannot be undone', () => {
+        const base = midReviewView();
+        // D-35's marker on the row the sweep approved for the Author (`approved_by:'auto'`, the value
+        // `loop/engine.ts` writes). It is the one verdict on this screen the Author may not take back, and the
+        // desk says so in the marker rather than by hiding the reason behind a grey control.
+        const view = {
+            ...base,
+            phrase: {
+                ...base.phrase!,
+                findings: base.phrase!.findings.map((row) =>
+                    row.id === 'f-minor' ? { ...row, approved_by: 'auto' } : row
+                )
+            }
+        };
+        const { container } = renderGroup('grp-promise', { view });
+
+        expect(container.querySelector('[data-testid="entry-finding-f-minor-approve"]')).toBeNull();
+        expect(container.querySelector('[data-testid="entry-finding-f-minor-discard"]')).toBeNull();
+        expect(container.querySelector('[data-testid="entry-finding-f-minor-state"]')?.textContent).toBe(
+            'accepted by the crew — this cannot be undone'
+        );
+    });
+
+    it('reads the crew marker from the Story-level row when the phrase read predates the field', () => {
+        // THE FALLBACK, pinned. Both reads mirror the SAME record, and a finality the wire stated may not depend
+        // on which projection happened to land first: the phrase row below carries no `approved_by` at all, and
+        // `story-contract.phraseFindingApprovedBy` answers it from `view.findings` by id.
+        const base = midReviewView();
+        const [crewRow] = fixtureFindings(); // the fixture's `approved` + `approved_by:'auto'` row
+
+        const view = {
+            ...base,
+            findings: [{ ...crewRow, id: 'f-minor', state: 'approved' as const }]
+        };
+        const { container } = renderGroup('grp-promise', { view });
+
+        expect(container.querySelector('[data-testid="entry-finding-f-minor-state"]')?.textContent).toBe(
+            'accepted by the crew — this cannot be undone'
+        );
+        expect(container.querySelector('[data-testid="entry-finding-f-minor-approve"]')).toBeNull();
     });
 
     it('shows the debt the next revision has to answer, from the server’s own field (R3)', () => {
@@ -399,9 +471,7 @@ describe('SummaryGroupPane — the Writer holding a group shuts the write (U5, R
             'What the book is about: the price of a story told to keep the dark out.'
         );
         // The pane's own tone says WHY it is shut, for the stylesheet and for a reader who inspects the node.
-        expect(document.querySelector('[data-testid="group-pane-theme"]')?.getAttribute('data-tone')).toBe(
-            'writer'
-        );
+        expect(document.querySelector('[data-testid="group-pane-theme"]')?.getAttribute('data-tone')).toBe('writer');
 
         fireEvent.click(submit);
         // A disabled control never reaches the route — the 409 stays on the wire where it belongs.
@@ -534,9 +604,7 @@ describe('SummaryGroupPane — the Author’s one write against a group (R2)', (
         // the record is the prose region above, which is still the text the server has for this group.
         expect(area.value).toBe('');
         expect(note.value).toBe('');
-        expect(screen.getByTestId('group-content').textContent).toBe(
-            'Tone — the text the Writer installed (group 4).'
-        );
+        expect(screen.getByTestId('group-content').textContent).toBe('Tone — the text the Writer installed (group 4).');
     });
 
     it('lets the Author write the first revision of a group nobody has written (U4)', async () => {
@@ -569,12 +637,8 @@ describe('SummaryGroupPane — the rail’s ref, and what a stale one says (U2, 
         for (const key of ['premise', 'promise', 'theme', 'tone', 'ending']) {
             const { unmount } = renderGroup(`grp-${key}`);
 
-            expect(screen.getByTestId(`group-pane-${key}`).getAttribute('data-testid')).toBe(
-                `group-pane-${key}`
-            );
-            expect(screen.getByTestId('group-title').textContent).toBe(
-                phraseGroupDefinition(key)?.title
-            );
+            expect(screen.getByTestId(`group-pane-${key}`).getAttribute('data-testid')).toBe(`group-pane-${key}`);
+            expect(screen.getByTestId('group-title').textContent).toBe(phraseGroupDefinition(key)?.title);
             unmount();
         }
     });
@@ -772,9 +836,7 @@ describe('SummaryGroupPane — the claim type on a finding, and the group’s sc
         ]);
 
         // No date, in either row or anywhere in the score block, and the trail element itself is gone.
-        expect(String(container.querySelector('[data-testid="group-score-marks"]')?.textContent)).not.toContain(
-            '2026'
-        );
+        expect(String(container.querySelector('[data-testid="group-score-marks"]')?.textContent)).not.toContain('2026');
         expect(container.querySelector('[data-testid="group-score-history"]')).toBeNull();
         // The Critic's sentence is printed ONCE — the headline line and the list cannot both claim it.
         expect(container.querySelectorAll('[data-testid="group-score-rationale"]')).toHaveLength(1);
@@ -881,9 +943,7 @@ describe('SummaryGroupPane — the clean stamp and the score a clean pass has no
 
         expect(container.querySelector('[data-testid="group-clean"]')).toBeNull();
         // r3 is the newest text and nobody has passed it; the char count is the row's, not a verdict.
-        expect(container.querySelector('[data-testid="group-status"]')?.textContent).toBe(
-            'Revision 3 · 76 chars'
-        );
+        expect(container.querySelector('[data-testid="group-status"]')?.textContent).toBe('Revision 3 · 76 chars');
     });
 
     it('names the wait when a written group has no score, instead of printing 0% or nothing at all', () => {

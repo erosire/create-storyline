@@ -51,9 +51,7 @@ function phraseTwoView(
             status: 'ready' as const,
             pending_kind: 'none' as const
         },
-        ...(over.detail === undefined || over.detail === null
-            ? {}
-            : { phraseDetail: over.detail })
+        ...(over.detail === undefined || over.detail === null ? {} : { phraseDetail: over.detail })
     };
 }
 
@@ -79,7 +77,11 @@ describe('StoryView — the Plotlines panel opens the surface the Setting chose 
         // The §4.3 records pane is absent, and so is its badge: a grouped book's loop never wrote those rows,
         // and showing them beside the entries would be two Plotlines lists on one screen.
         expect(container.querySelector('section.sv-plotlines')).toBeNull();
-        expect(screen.queryByText('the §4.3 contracts the plotline tools write, one per chapter, measured against the Summary')).toBeNull();
+        expect(
+            screen.queryByText(
+                'the §4.3 contracts the plotline tools write, one per chapter, measured against the Summary'
+            )
+        ).toBeNull();
     });
 
     it('opens the chapter entry the rail’s ref addresses, by its id', () => {
@@ -166,8 +168,8 @@ describe('StoryView — the headings the rail’s numbering has to agree with (T
     it('calls Chapters Phrase 3, because Phrase 2 is now Plotlines', () => {
         renderView({ panel: 'chapters' });
 
-        expect(screen.getByText('Chapters — Phrase 3')).toBeTruthy();
-        expect(screen.queryByText('Chapters — Phrase 3 · ')).toBeNull();
+        expect(screen.getByText('Chapters')).toBeTruthy();
+        expect(screen.queryByText('Chapters · ')).toBeNull();
     });
 
     // T2 (2026-11-28) — retitled, not weakened: Characters is a workspace KNOWLEDGE subdirectory now, and the

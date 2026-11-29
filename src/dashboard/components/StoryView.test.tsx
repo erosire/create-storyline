@@ -240,7 +240,7 @@ describe('StoryView — the findings of one phrase, inside that phrase (T4)', ()
     const rowTitles = (phraseTitle: string) =>
         Array.from(findingsRegion(phraseTitle).querySelectorAll('.find-title')).map((row) => row.textContent);
 
-    it('prints each phrase its own claims, under that phrase\'s name, and none of the other phrase\'s', () => {
+    it("prints each phrase its own claims, under that phrase's name, and none of the other phrase's", () => {
         const view = {
             ...fixtureView(),
             findings: [
@@ -298,9 +298,9 @@ describe('StoryView — the findings of one phrase, inside that phrase (T4)', ()
         expect(unwired.container.querySelector('[data-testid="finding-cha-1-approve"]')).toBeNull();
         expect(unwired.container.querySelector('[data-testid="finding-cha-1-discard"]')).toBeNull();
         // The list itself is still there — an unwired verb costs buttons, never the claims.
-        expect(
-            Array.from(unwired.container.querySelectorAll('.find-title')).map((row) => row.textContent)
-        ).toEqual(['Act two changes nothing']);
+        expect(Array.from(unwired.container.querySelectorAll('.find-title')).map((row) => row.textContent)).toEqual([
+            'Act two changes nothing'
+        ]);
         // And the unwired pane never called either verb.
         expect(harness.calls.approveFinding).toHaveLength(1);
     });
@@ -425,9 +425,14 @@ describe('StoryView — the Summary review and its tick (U-4, U-13, D-21, D-24)'
         render(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
 
         const lock = document.querySelector('.sv-lock-button') as HTMLButtonElement;
-        expect(lock.disabled).toBe(true);
-        expect(lock.getAttribute('title')).toContain('the Goal has not passed: C-8, C-11 still failing');
-        expect(lock.textContent).toBe('Accept final Summary → Phrase 2');
+
+        // U1 (2026-11-29) — the accept is LIVE over the unmet Goal: the phase's sign-off is the Author's act, and
+        // the Goal is the requirement the CREW waits on. The line is still said, in the advice block.
+        expect(lock.disabled).toBe(false);
+        expect(document.querySelector('[data-testid="lock-advice-notice"]')?.textContent).toContain(
+            'the Goal has not passed: C-8, C-11 still failing'
+        );
+        expect(lock.textContent).toBe('Accept final Summary → Plotlines');
 
         // "Not final yet" is a queue entry, not a backtrack: no draft is deleted.
         await click(screen.getByRole('button', { name: 'Request another revision round' }));
@@ -447,7 +452,7 @@ describe('StoryView — the Summary review and its tick (U-4, U-13, D-21, D-24)'
             ideas: view.ideas.map((idea) => ({ ...idea, state: 'selected' as const }))
         };
         render(<StoryView view={cleared} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
-        const locks = screen.getAllByRole('button', { name: 'Accept final Summary → Phrase 2' });
+        const locks = screen.getAllByRole('button', { name: 'Accept final Summary → Plotlines' });
         const enabled = locks[locks.length - 1] as HTMLButtonElement;
         expect(enabled.disabled).toBe(false);
 
@@ -517,10 +522,21 @@ describe('StoryView — the Summary pane prints ONE card, and the override lives
             revisions: [
                 ...base.revisions.filter((revision) => revision.unit_kind !== 'summary'),
                 row('rv-round-1', 'selected', '2026-11-11T10:30:00.000Z', 'Round one: the city remembers by drowning.'),
-                row('rv-round-2-loser', 'discarded', '2026-11-11T10:35:00.000Z', 'Round two, first cut: the index speaks first.', {
-                    discard_reason: 'the kept draft names its price in the first paragraph'
-                }),
-                row('rv-round-2', 'selected', '2026-11-11T10:40:00.000Z', 'Round two: the archive keeps what the water takes.'),
+                row(
+                    'rv-round-2-loser',
+                    'discarded',
+                    '2026-11-11T10:35:00.000Z',
+                    'Round two, first cut: the index speaks first.',
+                    {
+                        discard_reason: 'the kept draft names its price in the first paragraph'
+                    }
+                ),
+                row(
+                    'rv-round-2',
+                    'selected',
+                    '2026-11-11T10:40:00.000Z',
+                    'Round two: the archive keeps what the water takes.'
+                ),
                 row('rv-round-3', 'drafted', '2026-11-11T10:45:00.000Z', 'Round three, still being written.')
             ],
             verdicts: [...(base.verdicts ?? []), recommended]
@@ -686,7 +702,14 @@ describe('StoryView — the Summary pane prints ONE card, and the override lives
                     ...base,
                     revisions: [
                         ...base.revisions.filter((revision) => revision.unit_kind !== 'summary'),
-                        { ...superseded, id: 'rv-keep', state: 'selected', round: 1, created_at: '2026-11-11T10:30:00.000Z', body: { fields: { premise: 'The kept first revision.' } } },
+                        {
+                            ...superseded,
+                            id: 'rv-keep',
+                            state: 'selected',
+                            round: 1,
+                            created_at: '2026-11-11T10:30:00.000Z',
+                            body: { fields: { premise: 'The kept first revision.' } }
+                        },
                         superseded
                     ],
                     sampling: { round: 1, active_round: 2, history: [] }
@@ -778,7 +801,7 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
     // on — so each now asserts the row half on the Revision the rail opened and the wording half on the
     // surface the control actually lives on: the main Summary item. Same view, same strings, one rerender
     // apart; nothing about the engine's wording changed.
-    it('lists the blocker on the open Revision and gates Accept from the main Summary item (T5, T11, U1)', () => {
+    it('lists the blocker on the open Revision and warns under Accept from the main Summary item (T5, T11, U1)', () => {
         const view = cleanSummaryPhase(WHOLE_ARTIFACT);
         const harness = fixtureActions();
         const { rerender } = render(
@@ -797,22 +820,30 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
         expect((document.querySelector('.find-title') as HTMLElement).textContent).toBe(
             'The Summary keeps one voice too many'
         );
-        expect((document.querySelector('.sv-summary-current-title') as HTMLElement).textContent).toBe('Findings \u00b7 1');
+        expect((document.querySelector('.sv-summary-current-title') as HTMLElement).textContent).toBe(
+            'Findings \u00b7 1'
+        );
         expect(document.querySelectorAll('.sv-phase-controls')).toHaveLength(0);
         expect(document.querySelector('.sv-lock-button')).toBeNull();
 
-        // 2. THE MAIN SUMMARY ITEM. Disabled, and its reason names the finding — never an Editor choice
-        //    phase ① lacks.
+        // 2. THE MAIN SUMMARY ITEM. U1 (2026-11-29) — the finding still gets named, and the button is LIVE: this
+        //    row is the Author's to answer (it is `confirmed`, i.e. pending), and answering it is the verb on the
+        //    row itself, not a permission the control withholds. Never an Editor choice phase ① lacks.
         rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
 
         const lock = document.querySelector('.sv-lock-button') as HTMLButtonElement;
 
-        expect(lock.disabled).toBe(true);
+        expect(lock.disabled).toBe(false);
         expect(Array.from(document.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
             '1 critical/major finding on the selected Summary awaiting your approval — nothing is queued until the Author decides (D-34)'
         ]);
+        expect(document.querySelector('[data-testid="lock-advice-notice"]')?.textContent).toBe(
+            'Before you accept: 1 critical/major finding on the selected Summary awaiting your approval — nothing is queued until the Author decides (D-34)'
+        );
+        // The `Not yet: …` title went with the disable it explained: a live control states the click's own
+        // sentence, and the override line under the reasons says the wait belongs to the crew (U1).
         expect(lock.getAttribute('title')).toBe(
-            'Not yet: 1 critical/major finding on the selected Summary awaiting your approval — nothing is queued until the Author decides (D-34)'
+            (document.querySelector('.sv-lock-statement') as HTMLElement).textContent
         );
     });
 
@@ -842,9 +873,10 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
         expect(container.querySelector('.sv-lock-reasons')).toBeNull();
     });
 
-    it('holds Accept over a settled round the deep review has not read yet (T11/F1)', () => {
+    it('warns over a settled round the deep review has not read yet, and stays live (T11/F1, U1)', () => {
         // Everything the Author controls is done — Goal passing, tray empty, the round settled on its
-        // winner — and the review family has dispatched no pass. Accept must stay shut, naming the wait.
+        // winner — and the review family has dispatched no pass. The desk names the missing evidence; it does
+        // not hold the Author's sign-off for it (U1: the owed passes are the crew's bar, L-36's shape).
         // Accept is a phase-① Summary control (U1), so this case reads it on the main Summary item.
         render(
             <StoryView
@@ -857,10 +889,13 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
 
         const lock = document.querySelector('.sv-lock-button') as HTMLButtonElement;
 
-        expect(lock.disabled).toBe(true);
+        expect(lock.disabled).toBe(false);
         expect(Array.from(document.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
             "5 deep-review passes still owed on the selected Summary revision — the round's evidence is not complete (§6.4 step 6)"
         ]);
+        expect(document.querySelector('[data-testid="lock-advice-override"]')?.textContent).toBe(
+            'You can accept anyway — these requirements gate the crew’s auto-approval, not you.'
+        );
     });
 });
 
@@ -868,10 +903,10 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
     /**
      * Phase ① the way the screenshot had it: the Summary on record, THREE revisions in the rail, an open
      * critical finding on the winner, and a Goal that has not passed. Every line of the reported block
-     * therefore has content — a disabled `Accept final Summary → Phrase 2`, the failing-Goal bullet, the
-     * still-in-this-round bullet, the awaiting-approval bullet, `Request another revision round`, and
-     * L-31's "Nothing is locked yet…" sentence — so "the block is not on the Revision" can never be an
-     * artifact of a gate that had nothing to say.
+     * therefore has content — the `Accept final Summary → Plotlines` control (live, since U1: the desk states
+     * these waits rather than enforcing them), the failing-Goal bullet, the still-in-this-round bullet, the
+     * awaiting-approval bullet, `Request another revision round`, and L-31's "Nothing is locked yet…" sentence
+     * — so "the block is not on the Revision" can never be an artifact of a gate that had nothing to say.
      *
      * `f-r2` names ONE draft in `related_refs`, so the three revisions carry different Findings counts
      * (1 · 2 · 1). That is what separates R2's two halves: the phase block is gone from a Revision while
@@ -1018,23 +1053,29 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
         // The block's words, verbatim, with the gate's three bullets — the content the report named.
         const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
 
-        expect(lock.textContent).toBe('Accept final Summary → Phrase 2');
-        expect(lock.disabled).toBe(true);
+        expect(lock.textContent).toBe('Accept final Summary → Plotlines');
+        // U1 (2026-11-29) — LIVE, with all three bullets outstanding. The report this case is named for was a
+        // disabled Accept; the desk no longer disables it, and the same three lines now print as advice under a
+        // button the Author can press whenever they like.
+        expect(lock.disabled).toBe(false);
         expect(Array.from(container.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
             'the Goal has not passed: C-8, C-11 still failing (4/7 \u00b7 failing: C-8, C-11)',
             '1 Summary revision still in this round — the engine selects the winner once every draft has its screening reviews (§16.6)',
             '1 critical/major finding on the selected Summary awaiting your approval — nothing is queued until the Author decides (D-34)'
         ]);
-        expect(lock.getAttribute('title')).toBe(
-            'Not yet: the Goal has not passed: C-8, C-11 still failing (4/7 \u00b7 failing: C-8, C-11) · ' +
+        expect(container.querySelector('[data-testid="lock-advice-notice"]')?.textContent).toBe(
+            'Before you accept: the Goal has not passed: C-8, C-11 still failing (4/7 \u00b7 failing: C-8, C-11) · ' +
                 '1 Summary revision still in this round — the engine selects the winner once every draft has its screening reviews (§16.6) · ' +
                 '1 critical/major finding on the selected Summary awaiting your approval — nothing is queued until the Author decides (D-34)'
+        );
+        expect(container.querySelector('[data-testid="lock-advice-override"]')?.textContent).toBe(
+            'You can accept anyway — these requirements gate the crew’s auto-approval, not you.'
         );
         // T4 — an UNSIGNED Summary's confirm line states the ACCEPT's acts, because on this desk the control IS
         // the accept: the lock, the swept leftovers, and the start of Phrase ② from the compiled Summary (D-72). The
         // sentence has to match the label on the button, or the Author reads one act and presses another.
         expect((container.querySelector('.sv-lock-statement') as HTMLElement).textContent).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Phrase 2 from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Plotlines from the compiled Summary (D-72).'
         );
         expect((container.querySelector('.sv-backtrack-none') as HTMLElement).textContent).toBe(
             'Nothing is locked yet, so there is nothing to backtrack to (L-31).'
@@ -1076,10 +1117,10 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
         // THE ROUTE'S OWN REASON, verbatim — the desk quotes the sentence rather than re-storying it (L-13) — and the
         // counts the receipt reported, which is what contradicts "nothing happened".
         expect(shut.container.querySelector('[data-testid="phase-lock-receipt"]')?.textContent).toBe(
-            'The accept landed: the Summary is signed off, and Phrase 2 did not open — this Story has no compiled Summary ' +
+            'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary ' +
                 'to start the plotlines Phrase from (R5, D-76). It voided 3 open findings, closed 1 open task as wontfix ' +
                 'and deleted 2 Ideas tray rows. ' +
-                '“Start Phrase 2 from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
+                '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
         );
         // It is a statement, not an error strip: the request succeeded, and the lock's own gate block is still the
         // only place the refusals are listed.
@@ -1098,8 +1139,14 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
 
         // NO RECEIPT AT ALL — the frame before any lock, and the wire that answers the row without the nested
         // object. The pane invents no account of an accept it was never given.
-        expect(renderView({ view: withReceipt(false, undefined) }).container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
-        expect(renderView({ view: withReceipt(false, null) }).container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+        expect(
+            renderView({ view: withReceipt(false, undefined) }).container.querySelector(
+                '[data-testid="phase-lock-receipt"]'
+            )
+        ).toBeNull();
+        expect(
+            renderView({ view: withReceipt(false, null) }).container.querySelector('[data-testid="phase-lock-receipt"]')
+        ).toBeNull();
         // A receipt from ANOTHER phase's lock is not this pane's business: its acts belong to that phase's own pane
         // (the rule T4 pinned, and T6 keeps it — the plotlines leg got ITS OWN sentence, printed under the Plotlines
         // accept, not under this one). Phase ③'s receipt is the third case: its lock IS `status:'completed'` (L-25a),
@@ -1110,7 +1157,11 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
         ];
 
         for (const receipt of otherReceipts) {
-            expect(renderView({ view: withReceipt(false, receipt) }).container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+            expect(
+                renderView({ view: withReceipt(false, receipt) }).container.querySelector(
+                    '[data-testid="phase-lock-receipt"]'
+                )
+            ).toBeNull();
         }
     });
 
@@ -1285,7 +1336,7 @@ describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
     });
 });
 
-describe('StoryView — the knowledge request form is the Author\'s one write (T2: R6)', () => {
+describe("StoryView — the knowledge request form is the Author's one write (T2: R6)", () => {
     /** Types a subject/brief and presses submit, returning the harness so the caller asserts the CALL. */
     function ask(panel: 'characters' | 'locations' | 'items', subject: string, brief?: string) {
         const harness = fixtureActions();
@@ -1321,7 +1372,9 @@ describe('StoryView — the knowledge request form is the Author\'s one write (T
             [{ kind: 'items', subject: 'the tide bell at the harbour mouth', brief: 'what the third act turns on' }]
         ]);
         // The confirmation names the request and its state, because research has not answered yet.
-        expect(screen.getByTestId('knowledge-request-sent').textContent).toContain('the tide bell at the harbour mouth');
+        expect(screen.getByTestId('knowledge-request-sent').textContent).toContain(
+            'the tide bell at the harbour mouth'
+        );
         expect(screen.getByTestId('knowledge-request-sent').textContent).toContain('pending');
         // And the form is ready for the next ask.
         expect((screen.getByTestId('knowledge-request-subject') as HTMLInputElement).value).toBe('');
@@ -1354,8 +1407,8 @@ describe('StoryView — the knowledge request form is the Author\'s one write (T
 
             expect((screen.getByTestId('knowledge-request-kind') as HTMLSelectElement).value).toBe(panel);
             expect(
-                Array.from((screen.getByTestId('knowledge-request-kind') as HTMLSelectElement).options).map((row) =>
-                    row.value
+                Array.from((screen.getByTestId('knowledge-request-kind') as HTMLSelectElement).options).map(
+                    (row) => row.value
                 )
             ).toEqual(['characters', 'locations', 'items']);
 
@@ -1583,9 +1636,7 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
 
         // U-25 — the heading names WHICH phrase's Seed is open, in the same composition the rail's row and
         // `selectionTitle` use.
-        expect(container.querySelector('.sv-pane-title')?.textContent).toBe(
-            "Phrase 1 — Summary · Seed — the Author's idea"
-        );
+        expect(container.querySelector('.sv-pane-title')?.textContent).toBe("Summary · Seed — the Author's idea");
         // P5 — THE BADGE IS THE REQUIREMENT, not decoration: it is the desk's only standing statement that no agent
         // may write this text, on the one pane an agent could be thought to own. Pinned as the literal the pane
         // prints (`story-folders.tsx:55-57`), so rewording it is a decision with a failing test in front of it.

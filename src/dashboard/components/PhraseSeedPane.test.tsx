@@ -109,9 +109,7 @@ function summaryRead(state: 'ready' | 'chosen', overview: string) {
 /** Mounts the pane for one phrase, returning the recording action stub the click assertions read. */
 function mount(view: StoryViewData, phrase: StoryPhraseSpec = PHRASE_TWO, withActions = true) {
     const { actions, calls } = fixtureActions();
-    const rendered = render(
-        <PhraseSeedPane view={view} actions={withActions ? actions : {}} phrase={phrase} />
-    );
+    const rendered = render(<PhraseSeedPane view={view} actions={withActions ? actions : {}} phrase={phrase} />);
 
     return { ...rendered, actions, calls };
 }
@@ -128,7 +126,7 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
             // The pinned sentence is byte-for-byte what `real-server-seed.test.tsx` and spec §18.13 pin (those
             // strings are outside this wave's scope); R3's honesty lives in the block below it, and `R6`'s
             // preview notice only prints for a read that carries the prefix and nothing more.
-            `${phraseLabel(PHRASE_TWO)} started on its own Seed: these 71 characters, copied once at Start — the compiled Phrase 1 Overview, or the words you typed instead.`
+            `${phraseLabel(PHRASE_TWO)} started on its own Seed: these 71 characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`
         );
         expect(screen.getByTestId('phrase-seed-head').textContent).toBe(
             'A smuggler pays the tide to cross the salt road, and the road collects.'
@@ -209,7 +207,7 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
         // `StoryView.narrative.test.tsx`.
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('no Seed copied yet');
         expect(screen.getByTestId('phrase-seed-unavailable').textContent).toBe(
-            'This phrase has no Seed on the wire: the desk reads a phrase’s Seed from its own phrase read, and the only phrases the platform starts with a copied Seed are Phrase 2 and Phrase 3 (U-20, L-25a).'
+            'This phrase has no Seed on the wire: the desk reads a phrase’s Seed from its own phrase read, and the only phrases the platform starts with a copied Seed are Plotlines and Narrative (U-20, L-25a).'
         );
         expect(container.textContent).not.toContain(SEED_IDEA);
         expect(screen.queryByTestId('phrase-seed-compiled')).toBeNull();
@@ -388,7 +386,7 @@ const WHOLE_SEED = [
     '## Tone',
     'Salt, paperwork, and dry humour — the uncanny arrives as a line item, and nobody in the room calls it uncanny.',
     '## Ending',
-    'THE LAST SECTION THE WINDOW NEVER REACHED: she signs the sea out of the ledger, and the town goes dark on schedule.',
+    'THE LAST SECTION THE WINDOW NEVER REACHED: she signs the sea out of the ledger, and the town goes dark on schedule.'
 ].join('\n\n');
 
 describe('PhraseSeedPane — the whole Seed is rendered, not the first 400 characters (R3 / AC1)', () => {
@@ -426,7 +424,7 @@ describe('PhraseSeedPane — the whole Seed is rendered, not the first 400 chara
             'The lie has to cost her something the ledger cannot hold, and the reader has to see the day it comes due.',
             'A promise kept by an institution is still a promise; the question is only who pays the interest when the ledger runs short.',
             'Salt, paperwork, and dry humour — the uncanny arrives as a line item, and nobody in the room calls it uncanny.',
-            'THE LAST SECTION THE WINDOW NEVER REACHED: she signs the sea out of the ledger, and the town goes dark on schedule.',
+            'THE LAST SECTION THE WINDOW NEVER REACHED: she signs the sea out of the ledger, and the town goes dark on schedule.'
         ]);
         // The wire's own length is the number on screen, and it describes the text the Author is looking at.
         expect(screen.getByTestId('phrase-seed-chars').textContent).toContain(`these ${WHOLE_SEED.length} characters`);
@@ -439,7 +437,12 @@ describe('PhraseSeedPane — the whole Seed is rendered, not the first 400 chara
         // The field outranks the desk's inference, so the line prints even with the Phrase ① read absent — where the
         // inferred arm below prints nothing at all.
         const own = mount(
-            seedView({ compiled: true, started: true, phrase: null, detail: phraseDetailView('s1', { seed_source: 'custom' }) })
+            seedView({
+                compiled: true,
+                started: true,
+                phrase: null,
+                detail: phraseDetailView('s1', { seed_source: 'custom' })
+            })
         );
 
         expect(screen.getByTestId('phrase-seed-provenance').getAttribute('data-match')).toBe('custom');
@@ -449,12 +452,17 @@ describe('PhraseSeedPane — the whole Seed is rendered, not the first 400 chara
         own.unmount();
 
         mount(
-            seedView({ compiled: true, started: true, phrase: null, detail: phraseDetailView('s1', { seed_source: 'compiled' }) })
+            seedView({
+                compiled: true,
+                started: true,
+                phrase: null,
+                detail: phraseDetailView('s1', { seed_source: 'compiled' })
+            })
         );
 
         expect(screen.getByTestId('phrase-seed-provenance').getAttribute('data-match')).toBe('compiled');
         expect(screen.getByTestId('phrase-seed-provenance').textContent).toBe(
-            'This Seed is the compiled Phrase 1 Overview, copied whole at the Start (R12, D-72): its 71 characters came from the crew\'s Summary, not from a brief you typed, and nothing has rewritten them since.'
+            "This Seed is the compiled Summary Overview, copied whole at the Start (R12, D-72): its 71 characters came from the crew's Summary, not from a brief you typed, and nothing has rewritten them since."
         );
     });
 });
@@ -465,7 +473,7 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
 
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('ready to start');
         expect(screen.getByTestId('phrase-seed-note').textContent).toBe(
-            `${phraseLabel(PHRASE_TWO)} has no Seed yet. Starting it copies the compiled Phrase 1 Overview into the phrase as that phrase’s own Seed — the text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. You can write the Seed yourself instead. The start is not repeatable (D-72).`
+            `${phraseLabel(PHRASE_TWO)} has no Seed yet. Starting it copies the compiled Summary Overview into the phrase as that phrase’s own Seed — the text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. You can write the Seed yourself instead. The start is not repeatable (D-72).`
         );
         // The Seed does not exist yet, so there is nothing to print — and no Author text to mistake for it.
         expect(screen.queryByTestId('phrase-seed-head')).toBeNull();
@@ -516,7 +524,9 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
         expect(open.getAttribute('title')).toBe(
             'Start this phrase on a Seed you write here, instead of the compiled Summary — no compiled Summary is needed for this arm.'
         );
-        expect(screen.getByTestId('phrase-seed-custom-notice').textContent).toBe(plotlinesCustomStartNotice(view, true));
+        expect(screen.getByTestId('phrase-seed-custom-notice').textContent).toBe(
+            plotlinesCustomStartNotice(view, true)
+        );
 
         // AND THE ARM IS USABLE, not merely enabled: arming it produces the field, and typing produces a Start the
         // pane will send. This is the move R7 records as legal — the route accepts it on a book with no Summary.
@@ -550,14 +560,16 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
         expect(submit.getAttribute('title')).toBe(customSeedRefusal(''));
 
         fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), {
-            target: { value: '  six chapters, alternating timeline, no frame story  ' },
+            target: { value: '  six chapters, alternating timeline, no frame story  ' }
         });
         expect(submit.hasAttribute('disabled')).toBe(false);
 
         fireEvent.click(submit);
 
         // The paste is trimmed, and the body names the other arm alone.
-        expect(calls.startPhrase).toEqual([['s1', 'plotlines', { source: 'custom', text: 'six chapters, alternating timeline, no frame story' }]]);
+        expect(calls.startPhrase).toEqual([
+            ['s1', 'plotlines', { source: 'custom', text: 'six chapters, alternating timeline, no frame story' }]
+        ]);
         // The form closes on send: what appears next is the server's answer, not the Author's draft (P1).
         expect(screen.queryByTestId('phrase-seed-custom')).toBeNull();
     });
@@ -566,7 +578,9 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
         const { calls } = mount(seedView({ compiled: true }));
 
         fireEvent.click(screen.getByTestId('phrase-seed-custom-open'));
-        fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), { target: { value: 'a brief nobody meant to send' } });
+        fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), {
+            target: { value: 'a brief nobody meant to send' }
+        });
         fireEvent.click(screen.getByTestId('phrase-seed-custom-cancel'));
 
         expect(screen.queryByTestId('phrase-seed-custom')).toBeNull();
@@ -598,9 +612,7 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
         const compiled = screen.getByTestId('phrase-seed-compiled');
         expect(compiled.hasAttribute('disabled')).toBe(true);
         expect(compiled.getAttribute('title')).toBe('The phrase start route is not available in this shell.');
-        expect(screen.getByTestId('phrase-seed-refusal').textContent).toBe(
-            plotlinesHandoffRefusal(view, false)
-        );
+        expect(screen.getByTestId('phrase-seed-refusal').textContent).toBe(plotlinesHandoffRefusal(view, false));
         // The paste arm is bound to the same verb, so it is absent rather than a field that sends nothing.
         expect(screen.queryByTestId('phrase-seed-custom-open')).toBeNull();
     });

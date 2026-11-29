@@ -1,17 +1,21 @@
 // U-16 / L-32 — the two biggest controls on the Story view, plus the confirmation primitive
 // they share.
 //
-// Lock states in one line what becomes read-only, and is disabled unless the phase's Goal has
-// passed AND the Ideas tray is empty (L-7a); the disabled state must name the blocker, because a
-// greyed button with no reason leaves the Author guessing at the machine's rules.
+// Lock states in one line what becomes read-only. U1 (2026-11-29) CHANGED WHAT THE GATE DRIVES: the Author's
+// sign-off is NEVER disabled — the Author may accept at any time, over any requirement — and `lockCheck`'s
+// reasons print under the button as the crew's advice (`signOffAdvisory`, `story-contract.ts`). The only state
+// that still shuts this control is a shell that binds no verb, because a click into `undefined` is a dead
+// button rather than an act. The gate still answers the question the RAIL asks ("is the crew done here?",
+// `story-nav.ts:summaryReadyForReview`), which is why `lockCheck` stays exactly as it was and only its
+// consumer changed.
 //
 // WHY EVERY STRING ON THIS CONTROL COMES FROM `lockCheck` AND NONE IS WRITTEN HERE: the Summary's accept is
 // the one lock that ALSO runs out of this commit — it voids the phase's open findings, closes its open tasks
 // as wontfix and opens Phrase 2 from the compiled Summary (T12's server leg, D-72) — so the enabled state has
-// to promise those acts and the disabled state has to name only the waits that are real (R2: open findings and
-// an open queue are NOT waits any more). `story-contract.lockCheck` is the single source of both halves, and
-// the rail's ready tick reads the same call, so a greyed button can never sit under a tick that promises the
-// click is possible.
+// to promise those acts and the advice block has to name only the crew's real waits (R2: open findings and
+// an open queue are NOT waits any more, and U1 removed the last one the button kept). `story-contract.lockCheck`
+// is the single source of both halves, and the rail's ready tick reads the same call, so a warning the Author
+// can read can never contradict a tick that promises the crew is done.
 //
 // Backtrack states in one line what gets DELETED and asks once. L-32 forbids offering it as
 // "revert to an earlier draft", so the confirm line is generated from the live record counts
@@ -28,8 +32,14 @@ import {
     lockCheck,
     // T4 — the accept's own account of what the click did, printed under the control that made it.
     phaseLockReceiptNotice,
-    phasesAfter
+    phasesAfter,
+    // U1 (2026-11-29) — the ADVISORY reading of the gate. This control never disables on the crew's reasons;
+    // it reads them here as the warning block under the button (`signOffAdvisory`'s doc states the doctrine).
+    signOffAdvisory
 } from './story-contract';
+// D-6 — the ROUTE's advisory list, read off the receipt rather than re-derived: `api.ts:18-20` forbids the desk
+// from inventing a server verdict, and this is the only place that can read the one the lock route sent.
+import { signoffAdvisoriesOf } from '../api';
 import type { BacktrackTarget, LockCheck, StoryActions, StoryViewData } from './story-contract';
 import type { Story, StoryPhase } from '../../types';
 
@@ -119,8 +129,13 @@ export function backtrackTargets(story: Story): BacktrackTarget[] {
  * T6 (2026-11-28) — the lock button's NAME, in one place, because the control now has three destinations and
  * two of them depend on which lane the book is on.
  *
- *   · phase ① — `Accept final Summary → Phrase 2`, the fused accept T4 pinned. Unchanged, and unconditional:
+ *   · phase ① — `Accept final Summary → Plotlines`, the fused accept T4 pinned. Unchanged, and unconditional:
  *     every book in phase ① has a Phrase ② to open, whatever its receipt later says about the handoff.
+ *     D-9 (2026-11-29) changed one word of it: the arrow used to point at `Phrase 2`, and the Author's sentence for
+ *     that target is a KIND — "Summary 1, Summary 2, and from those you sample out Plotline 1, Plotline 2" — not a
+ *     rung of a three-step ladder the desk invented. The label names the kind and lets the rail print the ordinal,
+ *     which is the row's projected `label`; a control that numbered the target would be a second authority over
+ *     the one string the Author reads (D-72).
  *   · phase ② — `Accept final Plotlines → Narrative` on the CHAPTER-ENTRY lane, where the accept copies those
  *     contracts into the Narrative phrase in the same act (T3's pin #4). On the classic lane the arrow is
  *     dropped, because that book gets no Narrative row at all — the server has no contract text to copy, and a
@@ -130,7 +145,7 @@ export function backtrackTargets(story: Story): BacktrackTarget[] {
  *     phrase for an arrow to point at.
  */
 function lockLabel(view: StoryViewData, gate: LockCheck): string {
-    if (gate.phase === 'summary') return 'Accept final Summary → Phrase 2';
+    if (gate.phase === 'summary') return 'Accept final Summary → Plotlines';
     if (gate.phase === 'plotlines' && isPlotlinesGroups(view)) return 'Accept final Plotlines → Narrative';
 
     return `Lock phase ${PHASE_LABELS[gate.phase]}`;
@@ -165,6 +180,17 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
     const gate = lock ?? lockCheck(view);
     const { story } = view;
     const targets = backtrackTargets(story);
+    // THE ACCEPT'S VERB, resolved once so the control and its `title` cannot disagree about which half is
+    // missing: phase ③'s sign-off IS completion (L-25a), and its endpoint is the one that discards the
+    // leftovers with a count on them (L-25b); every other phase's accept locks the CURRENT phase, so the phase
+    // is not an argument — `gate.phase` IS `story.phase` here, because `lockCheck` reads it off the record
+    // (§6.3a). `undefined` is the one state that still shuts this button, and the line under it says so.
+    const signOff =
+        gate.phase === 'chapters' && actions.acceptCompletion
+            ? () => void actions.acceptCompletion?.(story.id)
+            : actions.lockPhase
+              ? () => void actions.lockPhase?.(story.id)
+              : undefined;
     // T6 (2026-11-28) — WHICH accept this instance speaks for. The default is the phase the Story stands in, which
     // is exactly what every pre-T6 caller meant; `StoryView` names `plotlines` for the Plotlines pane so that pane
     // can still report its own accept after the lock moved the pointer to phase 3 (see `acceptPhase` above).
@@ -185,6 +211,22 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
         receipt === null || receipt === undefined || receipt.phase !== reportedPhase
             ? ''
             : phaseLockReceiptNotice(receipt, view);
+    // D-6 (2026-11-29) — WHOSE ADVISORY THIS CONTROL PRINTS. `lock_receipt.signoff_advisories` is the accept route's
+    // own answer about the state the Author is signing into (L-7a's tray, U-16's Goal — the two gates that stopped
+    // refusing), and it is the ONLY list this panel may call the route's: `api.ts:18-20` forbids the desk from
+    // re-deriving a server verdict, and the local `lockCheck` reasons demonstrably disagree with it — `lockCheck`
+    // counts the group blockers the accept no longer refuses on and says nothing about the tray. So the receipt
+    // speaks when it exists, gated on its own `phase` by the same rule `receiptNotice` above uses (a receipt from
+    // another phase's lock is not this pane's business). When it does not — no press yet, or a build without the
+    // key — the desk's own crew lines stay on screen, because "nothing to warn you about" would be an invention on
+    // a book whose crew bar is not clear. `signOffAdvisory` states the three-answer rule; the `data-source` mark
+    // below is what lets a test pin which one spoke.
+    const advisory = signOffAdvisory(
+        gate,
+        receipt !== null && receipt !== undefined && receipt.phase === reportedPhase
+            ? signoffAdvisoriesOf(receipt)
+            : undefined
+    );
 
     return (
         <div className="sv-phase-controls">
@@ -223,30 +265,43 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
                         // phrase (there is no fourth one, L-25a), so it keeps the plain lock sentence.
                         label={lockLabel(view, gate)}
                         confirmText={gate.statement}
-                        // U-16: enabled only when the Goal passes AND the tray is empty.
-                        disabled={!gate.canLock}
-                        disabledReason={`Not yet: ${gate.reasons.join(' · ')}`}
+                        // U1 (2026-11-29): the Author is never gated. The control is shut ONLY when this shell
+                        // binds no verb — a press that calls nothing is worse than a button that says why — and
+                        // the crew's requirements are the warning block below, not a grey rectangle. The
+                        // two-step confirm (arm, read the sentence, confirm) is the safety mechanism that
+                        // replaced the disable, and `lockCheck`'s reasons still gate the CREW's auto-approval.
+                        disabled={signOff === undefined}
+                        disabledReason="The sign-off route is not available in this shell."
                         // Phase ③'s sign-off is completion (L-25a), and the completion endpoint is the
-                        // one that discards the leftovers with a count on them (L-25b).
-                        onConfirm={
-                            gate.phase === 'chapters' && actions.acceptCompletion
-                                ? () => void actions.acceptCompletion?.(story.id)
-                                : actions.lockPhase
-                                  ? // §6.3a: the route locks the CURRENT phase, so the phase is not an argument —
-                                    // `gate.phase` IS `story.phase` here (lockCheck reads it from the record).
-                                    () => void actions.lockPhase?.(story.id)
-                                  : undefined
-                        }
+                        // one that discards the leftovers with a count on them (L-25b). §6.3a: the route locks
+                        // the CURRENT phase, so the phase is not an argument — `signOff` resolved which endpoint
+                        // the press answers, from the record's own phase.
+                        onConfirm={signOff}
                     />
                     {/* One line stating what becomes read-only, clickable or not (U-16). */}
                     <p className="sv-lock-statement">{gate.statement}</p>
-                    {!gate.canLock ? (
-                        <ul className="sv-lock-reasons">
-                            {gate.reasons.map((reason) => (
-                                <li key={reason}>{reason}</li>
-                            ))}
-                        </ul>
-                    ) : null}
+                    {/* U1 (2026-11-29) — THE CREW'S REQUIREMENTS, AS ADVICE. Same lines, same order, same words
+                        the disabled control used to print; only their status changed. They stay on screen even
+                        though the button is live, because this click installs a phase whose requirements the crew
+                        has not met, and the Author is entitled to read that BEFORE arming the confirm rather than
+                        after the sweep starts around the new artifact. The override line is the one the doctrine
+                        has to say out loud: without it a requirement list under a live button still reads as a
+                        wait somebody else will lift. */}
+                    {advisory.notice === '' ? null : (
+                        <div className="sv-lock-advice" data-testid="lock-advice" data-source={advisory.source}>
+                            <p className="sv-lock-advice-notice" data-testid="lock-advice-notice">
+                                {advisory.notice}
+                            </p>
+                            <ul className="sv-lock-reasons">
+                                {advisory.reasons.map((reason) => (
+                                    <li key={reason}>{reason}</li>
+                                ))}
+                            </ul>
+                            <p className="sv-lock-advice-override" data-testid="lock-advice-override">
+                                {advisory.override}
+                            </p>
+                        </div>
+                    )}
                     {/* T4 — THE ACCEPT'S RECEIPT, printed where the accept was pressed.
                         `view.phaseLockReceipt` is the route's own `lock_receipt` from this Story's last lock
                         (`state.ts:phaseLockReceipts`), and `phaseLockReceiptNotice` answers `''` — no element —

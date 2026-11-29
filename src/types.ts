@@ -701,6 +701,25 @@ export interface Finding extends StoredRecord {
      * handle a key it has no row for — the fallback words live in `story-nav.phraseSpecFor`.
      */
     phrase_key: string;
+    /**
+     * THE INSTANCE this claim was filed against (S1, additive) — the `Phrase.id` whose lane received it, beside
+     * the {@link phrase_key} above.
+     *
+     * WHY BOTH, IN THE AUTHOR'S WORDS: with several instances of one kind on a book, a key says which KIND owns
+     * the claim and nothing says which of that kind's rows the reporter was looking at, so a defect about
+     * Summary 2 would otherwise be answered by a revision of Summary 1. The server files the pair at filing
+     * time (`server/phrase/findings.ts:phraseLaneOfPhase` resolves the instance, `server/tools/reader.ts:fileFinding`
+     * writes the field) and the story route copies the stored record WHOLE (`server/api/projections.ts:796`
+     * spreads `{...finding}`), so the key is on the wire whether or not this mirror names it — the mirror exists
+     * so the desk can read it without a cast.
+     *
+     * OPTIONAL, and absence is a real answer, exactly as on the server's `shared/types.ts:Finding.phrase_id`: a
+     * row written before the instance model, or one filed on a lane whose row has been deleted, names no
+     * instance, and a read must not invent one. `story-contract.ts:findingsForPhraseInstance` is the consumer
+     * that says what that means on screen — an unnamed row belongs under EVERY instance, because a hidden claim
+     * is a claim the Author can never answer.
+     */
+    phrase_id?: string;
     target_ref: string;
     criterion_ref: string;
     title: string;
@@ -1577,6 +1596,48 @@ export interface Phrase extends StoredRecord {
     reviewed_vector_hash?: string;
     /** D-68 — when the Author chose (the choose commit's own stamp; empty/absent = never chosen). */
     reviewed_at?: string;
+    // -------------------------------------------------------------------------
+    // S1 (2026-11-29) — THE ROW IS AN INSTANCE, NOT A KIND.
+    //
+    // WHY THE DESK MIRRORS THESE AT ALL: `key` stopped being an identity. "Phrase 1, Phrase 2, Phrase 3 labelling
+    // here is not quite right … It is like a family tree, where any version of compiled summary 1 can be used to
+    // generate out plotline 1, plotline 2, plotline 3." A Story now holds ANY number of rows sharing one `key`, and
+    // `StoredRecord.id` is the only thing that addresses one of them, so every desk surface that names a phrase
+    // reads the ordinal and the lineage below rather than inventing them from `key` ordering. No backward
+    // compatibility was promised for dev data, which is why `instance` is REQUIRED here exactly as it is
+    // server-side (`shared/types.ts:Phrase.instance`) — an optional ordinal is one `undefined` away from every
+    // renderer inventing its own default.
+    // -------------------------------------------------------------------------
+    /**
+     * THE PER-Story, PER-KIND ORDINAL — "Summary 2", "Plotlines 3". Scoped: instance 2 of `summary` and instance 2
+     * of `plotlines` are different rows, so nothing may key off `(key, instance)` when an `id` exists.
+     * `server/phrase/catalog.ts:phraseInstanceOrdinal` is the one read that answers it for a pre-change row.
+     */
+    instance: number;
+    /**
+     * THE INSTANCE THIS ONE WAS SEEDED FROM (the family-tree edge) — the `Phrase.id` whose compiled result was
+     * copied in as this row's `seed`. A RECORD OF THE COPY, not a live link: editing or deleting the parent
+     * afterwards changes nothing here.
+     *
+     * ABSENT means seeded from outside the phrase tree — a Story Seed (`stories.idea`), the Author's pasted text,
+     * or a row written before the instance model. A read must not infer a parent from `key` ordering.
+     */
+    parent_phrase_id?: string;
+    /**
+     * THE CLEAN-COMBINATION VECTOR this Seed was composed from (`phrase/revisions.ts:groupVectorHash`).
+     * `(parent_phrase_id, seed_from_vector_hash)` names WHICH compiled result of the parent was copied — one parent
+     * can produce many. ABSENT means the Seed did not come from a compiled combination.
+     */
+    seed_from_vector_hash?: string;
+    /**
+     * PER-INSTANCE SIGN-OFF: TRUE on the instance the Author accepted. ABSENT is not FALSE — it is an instance
+     * nobody has signed off yet, which is where every fresh instance starts; `false` is a decision (an unlock).
+     */
+    signed_off?: boolean;
+    /** When this instance was signed off. */
+    signed_off_at?: string;
+    /** Who signed it off: the Author's press, or the loop's own auto-sign-off. */
+    signed_off_by?: 'author' | 'auto';
 }
 /**
  * `phrase_groups` — one writable part of a phrase, holding its CURRENT text.

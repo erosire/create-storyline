@@ -72,16 +72,20 @@ describe('AuthorQueue — the home screen (U-10 / U-10a / U-10b)', () => {
     // an Issue, never blank). The Idea row carries the field from the fixture default and shows NOTHING — the
     // claim type belongs to findings, and a chip on an Idea would be the desk inventing a classification.
     it('labels a finding row with its claim type, before the cost, and labels the other flavours with none (T3)', async () => {
-        await renderShell(<AuthorQueue />, [], [
-            queueItem('finding_1'),
-            queueItem('finding_2', {
-                finding_kind: 'proposal',
-                cost: 'minor',
-                title: 'link the twist in chapter 3 to the opening image'
-            }),
-            queueItem('finding_legacy', { finding_kind: undefined, cost: 'critical' }),
-            queueItem('idea_1', { kind: 'idea' })
-        ]);
+        await renderShell(
+            <AuthorQueue />,
+            [],
+            [
+                queueItem('finding_1'),
+                queueItem('finding_2', {
+                    finding_kind: 'proposal',
+                    cost: 'minor',
+                    title: 'link the twist in chapter 3 to the opening image'
+                }),
+                queueItem('finding_legacy', { finding_kind: undefined, cost: 'critical' }),
+                queueItem('idea_1', { kind: 'idea' })
+            ]
+        );
 
         expect(items().map((row) => row.querySelector('.kind-chip')?.textContent ?? null)).toEqual([
             'Issue',
@@ -91,9 +95,12 @@ describe('AuthorQueue — the home screen (U-10 / U-10a / U-10b)', () => {
         ]);
         // The stylesheet hook carries the SAME decision as the word, so a surface can never colour a label its
         // own text says differently.
-        expect(
-            items().map((row) => row.querySelector('.kind-chip')?.getAttribute('data-kind') ?? null)
-        ).toEqual(['issue', 'proposal', 'issue', null]);
+        expect(items().map((row) => row.querySelector('.kind-chip')?.getAttribute('data-kind') ?? null)).toEqual([
+            'issue',
+            'proposal',
+            'issue',
+            null
+        ]);
 
         // First in the meta line, ahead of the cost — the reader learns what kind of claim it is before its
         // price, which is the order the decision is actually made in.

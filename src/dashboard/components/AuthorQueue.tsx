@@ -15,6 +15,10 @@
 // The dial in the Story view (U-10a) is the one-click-per-CLASS control; this list is
 // one-click-per-item. U-10b's third move — "approve a whole chapter's worth" — is on the chapter
 // row in PlotlineChapters, where the Author is looking at exactly that chapter's findings.
+//
+// U4 (2026-11-29) — AND THIS LIST STAYS UNSCOPED ON PURPOSE: it is the Author's inbox across every Story
+// (`QueueItem`, `api.ts:199`), not a phrase's row list, so `story-contract.findingsForPhraseInstance` never
+// touches it — there is no instance in focus here to scope to.
 
 import { useState } from 'react';
 import { useDashboard, useDashboardStore } from '../state';
@@ -183,8 +187,7 @@ export function AuthorQueue() {
                                                 data-testid={`finding-${item.id}-kind`}
                                             >
                                                 {findingKindLabel(item.finding_kind)}
-                                            </span>
-                                            {' '}
+                                            </span>{' '}
                                             <span className="cost-chip" data-cost={item.cost ?? ''}>
                                                 {item.cost ?? 'unpriced'}
                                             </span>
@@ -194,6 +197,14 @@ export function AuthorQueue() {
                                                 </span>
                                             ) : null}
                                         </p>
+                                        {/* U1 (2026-11-29) — the queue needed NO change to honour the doctrine, and
+                                            that is a fact about the wire, not an omission: the queue's finding rows
+                                            are the server's `loop/records.ts:findingsAwaitingAuthor` set — `confirmed`
+                                            rows the Story's dial does not already cover — so every finding on this
+                                            screen is PENDING by construction and the pair below is unconditional.
+                                            A row the crew accepted on the Author's behalf (`approved_by:'auto'`,
+                                            D-35) has left that set and is answered on the phrase's own list, where
+                                            it prints `story-contract.CREW_ACCEPTED_NOTICE` and no control. */}
                                         <span className="queue-item__actions">
                                             <button
                                                 type="button"

@@ -75,10 +75,16 @@ import {
     SEED_CLEANUP_PROPOSAL_NOTE,
     seedCleanupAskRefusal,
     seedCleanupRefusalNotice,
+    phraseInstancesInOrder,
+    phraseSeedCandidateLabel,
+    phraseSeedCandidates,
     summaryIsCompiled,
     type StoryActions,
     type StoryViewData
 } from './story-contract';
+// U2 - the card's own NAME and the button's word come from the rail's vocabulary, so the card, the rail row
+// and the Seed pane cannot print three different things about one press.
+import { phrasePaneTitle, phraseSpecFor, phraseTitleFor } from './story-nav';
 import type { StorySelection } from './story-nav';
 
 export interface PlotlinesHandoffProps {
@@ -138,6 +144,40 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
     const armNotice = plotlinesCustomStartNotice(view, actions.startPhrase !== undefined);
     const seedRefusal = customSeedRefusal(seed);
     const canStartCustom = actions.startPhrase !== undefined && seedRefusal === '';
+    // S2 (2026-11-29) — THE SEED-SOURCE PICKER, the same rule the Seed pane applies (`PhraseSeedPane.tsx`),
+    // because this card is the OTHER door into the same press. Candidates are the instances UPSTREAM of
+    // Plotlines by catalog `order` that have a compiled result to hand on (`phraseSeedCandidates`). The
+    // kind's order comes from the book's own rows when it has any - the wire's number, not a desk guess -
+    // and from the preset's rung otherwise, which IS the catalog order for the three preset kinds. A book
+    // with no Summary instance offers nothing, and the select is simply absent.
+    const seedCandidates = phraseSeedCandidates(view.phraseInstances, {
+        key: PHRASE_PLOTLINES_KEY,
+        order:
+            phraseInstancesInOrder(view.phraseInstances).find((row) => row.key === PHRASE_PLOTLINES_KEY)?.order ??
+            phraseSpecFor(PHRASE_PLOTLINES_KEY)?.number ??
+            0
+    });
+    // The Author's pick, kept apart from any preselection on purpose (`PhraseSeedPane.tsx`): the rail's
+    // "+ from this Seed" press navigates to the Seed pane rather than to this card, so the card has no
+    // preselection of its own and `''` means "this Story's compiled result", exactly as before S2.
+    const [sourcePick, setSourcePick] = useState('');
+    const pickedSource = seedCandidates.find((row) => row.id === sourcePick);
+    // THE PICKED-SEED ARM'S OWN GATE (U-16). `plotlinesHandoffRefusal` answers "does THIS Story have a
+    // compiled Overview?", which is the compiled arm's question; a body naming `from_phrase_id` is answered
+    // by the route's phrase arm, whose only precondition the candidate list already applied. The condition
+    // every arm shares is the verb itself: with no `startPhrase` the desk renders no live start.
+    const startRefusal =
+        pickedSource === undefined
+            ? refusal
+            : actions.startPhrase === undefined
+              ? 'This desk wires no start verb, so no Seed can be copied from here.'
+              : '';
+    const canStartFromSource = startRefusal === '';
+    // The heading names the instance whose state the card prints ("Plotlines 1" once one exists); the
+    // BUTTONS name the kind, because this press CREATES a new instance whose ordinal the desk does not
+    // know yet - "Start Plotlines from …" is the promise the press can actually keep.
+    const paneTitle = phrasePaneTitle(view, 'plotlines');
+    const kindTitle = phraseTitleFor(PHRASE_PLOTLINES_KEY);
     // R7 — THE PROOFREAD'S OWN GATE, and it is not the Start's: the ask needs the shell to have the verb (U-16) and
     // the box to hold a draft (the route 400s a blank `seed` rather than spend a call on an answer it knows). It
     // does NOT need `summary_compiled` — the cleanup belongs to the arm whose Seed is already in the Author's hand.
@@ -151,13 +191,24 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
 
     /** The default arm: the route copies this Story's compiled Summary (`{source:'compiled'}`). */
     const startCompiled = () => {
-        if (!canStart) {
+        // S2 - the compiled arm's refusal only shuts the arm whose Seed IS this Story's Overview. A press
+        // that names `from_phrase_id` copies ANOTHER instance's compiled result, so it answers to the
+        // candidate list instead. The verb check stays, because a host with no verb submits nothing.
+        if (pickedSource === undefined && !canStart) {
+            return;
+        }
+
+        if (actions.startPhrase === undefined) {
             return;
         }
 
         setArmed(false);
         setSeed('');
-        void actions.startPhrase?.(view.story.id, PHRASE_PLOTLINES_KEY, { source: 'compiled' });
+        void actions.startPhrase?.(
+            view.story.id,
+            PHRASE_PLOTLINES_KEY,
+            pickedSource === undefined ? { source: 'compiled' } : { source: 'phrase', from_phrase_id: pickedSource.id }
+        );
     };
 
     /** The skip arm: the route copies what the Author typed (`{source:'custom', text}`). */
@@ -245,19 +296,19 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
         return (
             <div className="sv-pane sv-plotlines-handoff" data-testid="plotlines-handoff">
                 <div className="sv-pane-head">
-                    <h3 className="sv-pane-title">Phrase 2 — Plotlines</h3>
+                    <h3 className="sv-pane-title">{paneTitle}</h3>
                     <span className="sv-pane-badge" data-testid="plotlines-handoff-started">
                         started
                     </span>
                 </div>
                 <p className="sv-pane-subtitle" data-testid="plotlines-handoff-seed">
                     {chars === undefined || head === undefined
-                        ? 'Phrase 2 has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).'
+                        ? `${paneTitle} has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).`
                         : // R12 — the clause naming WHERE the Seed came from reads off `seed_source` instead of
                           // asserting the compiled arm. The custom arm has existed since R5, and this sentence kept
                           // crediting the crew for a brief the Author typed; the field now says which it was, and an
                           // unrecorded origin is reported as unrecorded rather than guessed (`plotlinesSeedOrigin`).
-                          `Phrase 2 has started on this Story. Its Seed is ${chars} characters of ${plotlinesSeedOrigin(view.phraseDetail?.seed_source)}, and every chapter entry, revision and claim key is written against it (D-72).`}
+                          `${paneTitle} has started on this Story. Its Seed is ${chars} characters of ${plotlinesSeedOrigin(view.phraseDetail?.seed_source)}, and every chapter entry, revision and claim key is written against it (D-72).`}
                 </p>
                 {/* The head is a READING copy, not a summary: the projection sends a 400-character prefix
                    (`projections.ts:2016` `seed_head: seed.slice(0, SEED_HEAD_CHARS)`), and the Author recognising
@@ -300,7 +351,7 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                         data-testid="plotlines-handoff-open"
                         onClick={() => onSelect?.({ panel: 'plotlines' })}
                     >
-                        Open Phrase 2
+                        {`Open ${paneTitle}`}
                     </button>
                 </div>
             </div>
@@ -310,7 +361,7 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
     return (
         <div className="sv-pane sv-plotlines-handoff" data-testid="plotlines-handoff">
             <div className="sv-pane-head">
-                <h3 className="sv-pane-title">Phrase 2 — Plotlines</h3>
+                <h3 className="sv-pane-title">{paneTitle}</h3>
                 <span
                     className="sv-pane-badge"
                     data-tone={compiled ? 'ready' : 'pending'}
@@ -320,10 +371,45 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                 </span>
             </div>
             <p className="sv-pane-subtitle">
-                Starting Phrase 2 copies this Summary into the phrase as its Seed — the text the Editor structures
-                into chapters, and the one text every chapter entry, revision and claim key is written against from
-                here on. The start is not repeatable (D-72).
+                {`Starting ${kindTitle} copies a compiled Seed into the phrase as that phrase's own Seed — the
+                text the Editor structures into chapters, and the one text every chapter entry, revision and
+                claim key is written against from here on. Which compiled Seed, and whether you write your own,
+                is the choice below; the start itself is not repeatable (D-72).`}
             </p>
+            {/* S2 (2026-11-29) — THE SEED-SOURCE PICKER, in the Seed pane's own shape (`PhraseSeedPane.tsx`): the
+                default option is this Story's compiled result, and every other option is ANOTHER instance's —
+                "Summary 1", "Summary 2" — named by the projection, with the seed hash that tells two compiled results
+                of ONE instance apart. WHY THIS CARD NEEDS IT: once a book has two Summaries, "the compiled Summary"
+                is no longer one thing, and the `source:'compiled'` arm can only ever copy this Story's default one.
+                It sits ABOVE the buttons because it decides what they copy, and it renders only when the book
+                actually offers an upstream instance and the shell has the verb (U-16 — a select whose press the host
+                cannot answer is a control that lies). */}
+            {seedCandidates.length === 0 || actions.startPhrase === undefined ? null : (
+                <div className="sv-field-row" data-testid="plotlines-handoff-seed-source-row">
+                    <label className="sv-field-label" htmlFor="plotlines-handoff-seed-source">
+                        Seed from
+                    </label>
+                    <select
+                        id="plotlines-handoff-seed-source"
+                        className="sv-summary-field"
+                        data-testid="plotlines-handoff-seed-source"
+                        value={pickedSource?.id ?? ''}
+                        onChange={(event) => setSourcePick(event.target.value)}
+                    >
+                        <option value="">this Story's own compiled result</option>
+                        {seedCandidates.map((row) => (
+                            <option key={row.id} value={row.id}>
+                                {phraseSeedCandidateLabel(row)}
+                            </option>
+                        ))}
+                    </select>
+                    <p className="sv-group-notice" data-testid="plotlines-handoff-seed-source-note">
+                        Picking one starts a NEW Plotlines phrase beside the ones you already have: that instance's
+                        compiled result is copied into the new phrase as its own Seed, and the instance you picked stays
+                        exactly where it stands (D-72 — a copied Seed is never re-seeded).
+                    </p>
+                </div>
+            )}
             {/* U-16 in the control itself: the reason rides the `title`, and when the gate is above this card the
                 sentence also sits under it, because a disabled button alone does not tell the Author WHERE the wait
                 is. The refusal is the contract module's, verbatim (L-13). */}
@@ -332,12 +418,12 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                     type="button"
                     className="sv-plotlines-handoff-button"
                     data-testid="plotlines-handoff-compiled"
-                    disabled={!canStart || armed}
+                    disabled={!canStartFromSource || armed}
                     // U-16: the reason a shut control is shut rides the `title`. Armed is the card's OWN state
                     // (the other arm is open), so it says that rather than repeating the R5 sentence above a
                     // button the Author cannot press.
                     title={
-                        canStart
+                        canStartFromSource
                             ? armed
                                 ? 'The custom Seed form is open — “Keep the compiled Summary” closes it.'
                                 : // T7 — the sentence states the WHOLE act, not only the copy. The route signs the
@@ -346,12 +432,19 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                                   // accept's writes without the accept's gates — so a title that named only the
                                   // copied Seed left the Author to discover the lock by finding the Accept refused
                                   // afterwards (R5 / D-76 / D-84).
-                                  'Start Phrase 2 from the compiled Summary — the Overview is copied into the phrase as its Seed, and this press locks Phase ①, stops its crew and opens Phrase ②, the same act as Accept final Summary without its two gates (R5 / D-76 / D-84).'
-                            : refusal
+                                  pickedSource === undefined
+                                  ? `Start ${kindTitle} from the compiled Summary — the Overview is copied into the phrase as its Seed, and this press locks Phase ①, stops its crew and opens the phrase, the same act as Accept final Summary without its two gates (R5 / D-76 / D-84).`
+                                  : `Start ${kindTitle} from ${phraseSeedCandidateLabel(pickedSource)} — that instance's compiled result is copied into a NEW ${kindTitle} phrase as its own Seed, and this press locks Phase ①, stops its crew and opens the phrase (R5 / D-76 / D-84). The instance you picked stays exactly where it stands (D-72).`
+                            : startRefusal
                     }
                     onClick={startCompiled}
                 >
-                    Start Phrase 2 from the compiled Summary
+                    {pickedSource === undefined
+                        ? `Start ${kindTitle} from the compiled Summary`
+                        : // S2 - the label NAMES the Seed about to be copied, because on a branched book
+                          // "the compiled Summary" is no longer one thing: it is Summary 1's or Summary 2's,
+                          // and the Author has to see which one this press is about to copy.
+                          `Start ${kindTitle} from ${phraseSeedCandidateLabel(pickedSource)}`}
                 </button>
                 {/* The skip arm answers to its OWN gate (R7). It used to inherit the compiled arm's
                     `disabled={!canStart}`, which read as "the Summary has to be compiled before you may write your
@@ -367,7 +460,7 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                         disabled={!canOpenCustom}
                         title={
                             canOpenCustom
-                                ? 'Start Phrase 2 on a Seed you write here, instead of the compiled Summary — no compiled Summary is needed for this arm.'
+                                ? 'Start this phrase on a Seed you write here, instead of the compiled Summary — no compiled Summary is needed for this arm.'
                                 : customArmRefusal
                         }
                         onClick={() => setArmed(true)}
@@ -376,9 +469,9 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                     </button>
                 )}
             </div>
-            {canStart || armed ? null : (
+            {canStartFromSource || armed ? null : (
                 <p className="sv-group-notice sv-group-notice--warn" data-testid="plotlines-handoff-refusal">
-                    {refusal}
+                    {startRefusal}
                 </p>
             )}
             {/* THE OTHER HALF OF A PARTLY-SHUT CARD (R7). The sentence above is the compiled arm's reason and stays
@@ -401,16 +494,15 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                    reads exactly one arm per request. */
                 <div className="sv-reviewed-confirm" data-testid="plotlines-handoff-custom">
                     <p className="sv-group-notice" data-testid="plotlines-handoff-custom-note">
-                        What you write here becomes the Seed instead of the compiled Summary. The Editor
-                        structures it into chapters exactly as it does the Overview, and the start is still
-                        one-way (D-72).
+                        What you write here becomes the Seed instead of the compiled Summary. The Editor structures it
+                        into chapters exactly as it does the Overview, and the start is still one-way (D-72).
                     </p>
                     <textarea
                         className="sv-summary-field"
                         data-testid="plotlines-handoff-custom-text"
                         rows={5}
                         value={seed}
-                        placeholder="the chapter plan you want Phrase 2 built from — e.g. six chapters, alternating timeline, no frame story"
+                        placeholder="the chapter plan you want this phrase built from — e.g. six chapters, alternating timeline, no frame story"
                         onChange={(event) => onSeedChange(event.target.value)}
                     />
                     {/* R7 — THE EDITOR'S PASS OVER THE DRAFT, between the text and the press that records it.
@@ -485,7 +577,7 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                                             // THE CONFIRM IS THE START PRESS. This button only moves text; the
                                             // `title` says so, because the natural reading of an accepted
                                             // suggestion everywhere else is "it has been applied".
-                                            title="Puts the Editor’s text in the box above. Nothing is recorded until you press “Start Phrase 2 from this Seed” — that press copies the text in the box (R7 / D-72)."
+                                            title="Puts the Editor’s text in the box above. Nothing is recorded until you press “Start Plotlines from this Seed” — that press copies the text in the box (R7 / D-72)."
                                             onClick={applyCleanup}
                                         >
                                             Use this text
@@ -509,10 +601,10 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                             type="button"
                             data-testid="plotlines-handoff-custom-submit"
                             disabled={!canStartCustom}
-                            title={canStartCustom ? 'Start Phrase 2 on this text.' : seedRefusal}
+                            title={canStartCustom ? 'Start this phrase on this text.' : seedRefusal}
                             onClick={startCustom}
                         >
-                            Start Phrase 2 from this Seed
+                            {`Start ${kindTitle} from this Seed`}
                         </button>
                         <button
                             type="button"

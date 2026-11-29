@@ -47,6 +47,15 @@ import {
     // vocabulary), customs never come from the desk (only `GET /phrases` knows them), and this one call is
     // where those two halves join — so the row, its pane and the directive bar all read the same list.
     railPhraseSpecs,
+    // S2 (2026-11-29) - THE RAIL IS A TREE OF INSTANCES. `railPhraseTree` nests each instance under the instance ITS
+    // SEED CAME FROM (`parent_phrase_id`), `flattenPhraseTree` hands the rail one array in visual order with the depth
+    // each row renders at, `phraseLabel` is the ONE spelling of a row's name (the projection's `label`, verbatim), and
+    // `railSpawnTarget` is the downstream kind the row's "start a phrase from this Seed" press opens. The kind list
+    // above still answers the fallback: a book whose instance read has not landed shows the kinds it always showed.
+    flattenPhraseTree,
+    phraseLabel,
+    railPhraseTree,
+    railSpawnTarget,
     // T-W4 — Phrase ②'s rail vocabulary: the chapter-entry rows, and the predicate that decides whether the
     // header offers a `start` tick.
     plotlineRailEntries,
@@ -66,8 +75,17 @@ import type { StoryAttention, StoryPhraseKey, StorySelection, SummaryRevisionEnt
 // T4 (AC2) — the WORKSPACE phrase catalog travels to the rail as the wire rows themselves: the rail flags
 // customs off `custom`, the add form sends `PhraseCreateInput` untouched, and nothing in between reshapes
 // what the server owns.
-import type { PhraseCatalogEntry, PhraseCreateInput } from '../api';
+import type { PhraseCatalogEntry, PhraseCreateInput, PhraseInstanceRow, PhraseStartInput } from '../api';
 import {
+    // S2 (2026-11-29) - which INSTANCE the frame's rows belong to: the rail lists record children only under that row,
+    // and lights only that row. `phraseInstancesRead` separates "the read answered, there are no rows" from "the read
+    // has not landed" (the rail's fallback line), and the two candidate helpers are the "+ new phrase" form's seed
+    // source list - the same upstream rule the Seed pane's picker uses, so the rail and the pane cannot offer
+    // different parents for the same book.
+    focusedPhraseInstanceId,
+    phraseInstancesRead,
+    phraseSeedCandidateLabel,
+    phraseSeedCandidates,
     groupLockActorLabel,
     isGroupSummary,
     // T-W4 — Phrase ②'s read states. `isPlotlinesGroups` is the dial question (absent means classic) and the two
@@ -633,12 +651,259 @@ export interface StoryOutlineProps {
      * the wire would refuse it, and the desk does not offer a press it knows is a refusal.
      */
     onRemovePhrase?: (key: string) => void;
+    /**
+     * S2 (2026-11-29) - START AN INSTANCE, which is a different act from `onCreatePhrase` and must not be confused
+     * with it. `createPhrase` adds a phrase KIND to the workspace (`POST /phrases`); this starts a row of a kind THIS
+     * book already has (`POST /stories/:id/phrases/:key/start`), which is how "a second Summary from a pasted Seed"
+     * and "Plotlines 3 out of Summary 2" happen at all. The body is the wire's own `PhraseStartInput`: the picked
+     * parent travels as `from_phrase_id`, a pasted brief as `source:'custom'` plus its text.
+     *
+     * Absent means the host wires no start, and the rail renders no instance form - the standing rule that the rail
+     * only ever offers a press a real verb stands behind.
+     */
+    onStartPhrase?: (key: string, input: PhraseStartInput) => void;
+}
+
+/**
+ * S2 (2026-11-29) — "+ new phrase": START AN INSTANCE OF A KIND THIS BOOK ALREADY HAS.
+ *
+ * WHY IT IS NOT THE FORM ABOVE IT. `+ phrase` (`AddPhraseForm`) adds a phrase KIND to the WORKSPACE (`POST /phrases`),
+ * and its rows are catalog data every book shares. This one starts a ROW of a kind this Story already has
+ * (`POST /stories/:id/phrases/:key/start`), which is the act the Author asked for: "There could be dozens of summary
+ * going", and "from Summary 1, Summary 2, users can sample out Plotline 1, Plotline 2". Two verbs, two routes, and the
+ * rail shows them as two controls so a press is never ambiguous.
+ *
+ * THE TWO ARMS, and they are the route's own two arms:
+ *   - a DOWNSTREAM instance from a picked parent: `source:'phrase'` + `from_phrase_id`, where the options are the
+ *     instances upstream of the picked kind whose compiled result may become this one's Seed
+ *     (`story-contract.phraseSeedCandidates` — the same rule the Seed pane's picker uses, so the rail and the pane
+ *     cannot offer different parents for the same book); and
+ *   - a NEW instance seeded from outside the tree: no parent, `source:'custom'` and the Author's pasted text.
+ *
+ * WHY NO `vector_hash` HERE. A picked parent's COMPILED RESULT is one combination of its groups, and the list of clean
+ * combinations is U3's surface, not the rail's. The desk therefore names the instance and lets the route take its
+ * current compiled vector — which is the same thing the handoff button has always done — rather than inventing a hash
+ * from a field that names the PARENT's own provenance (`seed_from_vector_hash`).
+ *
+ * The client-side guard mirrors the route rather than replacing it: an empty pasted Seed is a 409 the Author can see
+ * coming, and the desk says so before the round-trip (the `AddPhraseForm` discipline).
+ */
+function InstanceStartForm({
+    catalog,
+    instances,
+    onStart
+}: {
+    /** The workspace's phrase kinds (`GET /phrases`), in catalog order. */
+    catalog?: PhraseCatalogEntry[] | null;
+    /** THIS Story's instance rows — the seed-source candidates. Absent means unread, and the form offers only its paste arm. */
+    instances?: PhraseInstanceRow[] | null;
+    onStart: (key: string, input: PhraseStartInput) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    // The kind being started, and the instance its Seed comes from ('' = "a Seed I paste here").
+    const [kind, setKind] = useState('');
+    const [fromId, setFromId] = useState('');
+    const [seed, setSeed] = useState('');
+    const [error, setError] = useState<string | undefined>(undefined);
+
+    // The kinds on offer are the CATALOG's enabled rows in catalog order — never a desk list. A kind the server adds
+    // appears here with no desk change (P15), which is the same reason the rail's spawn target reads `order`.
+    const kinds = (catalog ?? [])
+        .filter((row) => row.enabled !== false)
+        .sort((left, right) => left.order - right.order);
+    const pickedKind = kinds.find((row) => row.key === kind) ?? kinds[0];
+    const pickedKey = pickedKind?.key ?? '';
+    // The parents this kind may seed from: upstream by catalog order, and only an instance with a compiled result to
+    // hand on (signed off, or itself seeded from a compiled result). A Summary — the tree's root kind — has none, which
+    // is why its arm is the pasted Seed and not an empty select.
+    const parents = phraseSeedCandidates(
+        instances,
+        pickedKey === '' ? undefined : { key: pickedKey, order: pickedKind?.order ?? 0 }
+    );
+    const pickedParent = parents.find((row) => row.id === fromId);
+    const pasting = pickedParent === undefined;
+    // D-7 / AC7 — THE ARMS ARE THE CATALOG'S, NOT THE PANE'S. `PhraseCatalogEntry.seed_source` says how this kind's
+    // Seed arrives: `'supplied'` means the Start body carries it (the Author's pasted text, or an upstream
+    // instance's compiled result), and `'derived'` means the SERVER COMPOSES it at the Start — Phrase ③'s Seed is
+    // the compiled Summary plus every chapter's headings, beats and guardrails
+    // (`server/phrase/narrative.ts:narrativeSeedOf`). The route refuses `source:'custom'` and `source:'phrase'` on
+    // a derived definition with a 400, so offering either arm was a button whose only honest outcome was an error
+    // sentence. The gate reads the catalog row, which is the same field the crew's own start rule reads — a
+    // phrase-name branch here would be a second authority, and it would be wrong for the next custom kind the
+    // workspace adds with `seed_source:'supplied'`.
+    const derived = pickedKind?.seed_source === 'derived';
+
+    const reset = (): void => {
+        setKind('');
+        setFromId('');
+        setSeed('');
+        setError(undefined);
+    };
+
+    const submit = (): void => {
+        if (pickedKey === '') {
+            setError('this build offers no phrase to start');
+
+            return;
+        }
+
+        const text = seed.trim();
+
+        // D-7 / AC7 — a DERIVED KIND HAS NO ARM TO FILL. `source:'compiled'` is the route's default and the only
+        // one a `'derived'` definition accepts (`routes.ts:PhraseStartBody` reads `source`/`text`/`from_phrase_id`,
+        // and the start rule refuses `custom` and `phrase` on a derived kind), so the press sends an empty input
+        // and the client sends the compiled arm. Whatever the Author typed into a field this kind cannot read is
+        // dropped rather than carried into a body the route would answer with a 400.
+        if (derived) {
+            onStart(pickedKey, {});
+            reset();
+            setOpen(false);
+
+            return;
+        }
+
+        if (pasting && text.length === 0) {
+            setError('a new phrase needs a Seed — paste the text, or pick a phrase above it');
+
+            return;
+        }
+
+        onStart(pickedKey, {
+            ...(pickedParent === undefined
+                ? { source: 'custom', text }
+                : { source: 'phrase', from_phrase_id: pickedParent.id })
+        });
+        reset();
+        setOpen(false);
+    };
+
+    if (!open) {
+        return (
+            <div className="outline-add">
+                <button
+                    type="button"
+                    className="outline-add-toggle"
+                    data-testid="outline-start-instance"
+                    title="start another phrase of this Story - a new Summary from a pasted Seed, or a downstream phrase from one you pick"
+                    onClick={() => setOpen(true)}
+                >
+                    + new phrase
+                </button>
+            </div>
+        );
+    }
+
+    return (
+        <form
+            className="outline-add-form"
+            data-testid="outline-start-instance-form"
+            onSubmit={(event) => {
+                event.preventDefault();
+                submit();
+            }}
+        >
+            <label className="outline-add-field">
+                <span className="outline-add-label">start</span>
+                <select
+                    className="outline-add-input"
+                    data-testid="outline-instance-kind"
+                    value={pickedKey}
+                    onChange={(event) => {
+                        setKind(event.target.value);
+                        // The picked parent belongs to the OLD kind's candidate list; keeping it would seed a Plotlines
+                        // row from a Summary row the new kind cannot see, so the pick resets with the kind.
+                        setFromId('');
+                    }}
+                >
+                    {kinds.map((row) => (
+                        <option key={row.key} value={row.key}>
+                            {row.title}
+                        </option>
+                    ))}
+                </select>
+            </label>
+            {/* D-7 / AC7 — THE ARMS THE KIND CAN ACTUALLY TAKE. On a derived kind neither the parent select nor the
+                paste field is an option the route accepts, so neither is rendered: a disabled control would still
+                promise an act, and a hidden one the Author cannot explain is worse than a line that says what the
+                crew does instead. On every other kind the two arms stay exactly as they were. */}
+            {derived ? (
+                <p className="outline-add-note" data-testid="outline-instance-derived-note">
+                    This phrase writes its own Seed from the signed-off work above it, in the order the crew composes it
+                    — there is nothing to paste and nothing to pick.
+                </p>
+            ) : (
+                <>
+                    <label className="outline-add-field">
+                        <span className="outline-add-label">Seed from</span>
+                        <select
+                            className="outline-add-input"
+                            data-testid="outline-instance-parent"
+                            value={pickedParent?.id ?? ''}
+                            onChange={(event) => setFromId(event.target.value)}
+                        >
+                            <option value="">a Seed I paste here</option>
+                            {parents.map((row) => (
+                                <option key={row.id} value={row.id}>
+                                    {phraseSeedCandidateLabel(row)}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    {pasting ? (
+                        <label className="outline-add-field">
+                            <span className="outline-add-label">Seed</span>
+                            <textarea
+                                className="outline-add-input"
+                                data-testid="outline-instance-seed"
+                                rows={4}
+                                value={seed}
+                                onChange={(event) => setSeed(event.target.value)}
+                                placeholder="the Seed this phrase starts from"
+                            />
+                        </label>
+                    ) : null}
+                </>
+            )}
+            {error ? (
+                <p className="outline-add-error" data-testid="outline-start-instance-error">
+                    {error}
+                </p>
+            ) : null}
+            <div className="outline-add-actions">
+                <button type="submit" className="button" data-testid="outline-instance-start">
+                    Start
+                </button>
+                <button
+                    type="button"
+                    className="button button--ghost"
+                    data-testid="outline-instance-cancel"
+                    onClick={() => {
+                        reset();
+                        setOpen(false);
+                    }}
+                >
+                    Cancel
+                </button>
+            </div>
+        </form>
+    );
 }
 
 /** The id a phrase header's `aria-controls` points at: the `<ul>` that holds that phrase's rows. */
-const outlineChildrenId = (phrase: StoryPhraseKey): string => `outline-children-${phrase}`;
+// S2 (2026-11-29) - keyed by the ROW ADDRESS, which is the kind key for a kind-level row (the id every existing test
+// and stylesheet selector already names) and the instance id for an instance row. Two Summary instances cannot share
+// one `aria-controls` target, and a kind row keeps the id it has always had.
+const outlineChildrenId = (rowKey: string): string => `outline-children-${rowKey}`;
 
-export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhrase, onRemovePhrase }: StoryOutlineProps) {
+export function StoryOutline({
+    view,
+    selection,
+    onSelect,
+    phrases,
+    onCreatePhrase,
+    onRemovePhrase,
+    onStartPhrase
+}: StoryOutlineProps) {
     // U-21 — the phrases the Author has folded away. A Set of KEYS (not a boolean per phrase, not indices):
     // empty means every phrase is expanded, which is the default the rail had before this existed, so no
     // existing row test changes. It is view state, not story state: it is local to this rail, never sent to
@@ -646,16 +911,19 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
     //
     // The hook runs before the `!view` early return below: a hook after a conditional return would change
     // the hook order between the loading and loaded renders and React would drop this state.
-    const [collapsed, setCollapsed] = useState<Set<StoryPhraseKey>>(() => new Set<StoryPhraseKey>());
+    // S2 (2026-11-29) - keyed by the ROW ADDRESS (`instance` id, or the kind key for a kind-level row), not by the
+    // kind: two Summary instances are two rows, and folding "Summary 1" must not fold "Summary 2" behind it. A
+    // kind-level row (no instance read yet) still folds by its key, which is the address it always had.
+    const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set<string>());
 
     // Immutable toggle: a NEW Set each time, otherwise React sees the same reference and never re-renders,
     // and the fold would look broken. Unknown keys are simply absent, so a phrase is always expandable.
-    const toggleCollapsed = (phrase: StoryPhraseKey): void => {
+    const toggleCollapsed = (foldKey: string): void => {
         setCollapsed((current) => {
             const next = new Set(current);
 
-            if (next.has(phrase)) next.delete(phrase);
-            else next.add(phrase);
+            if (next.has(foldKey)) next.delete(foldKey);
+            else next.add(foldKey);
 
             return next;
         });
@@ -717,6 +985,23 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
     // the server never claimed. Absent means the header renders nothing, exactly as the tick does when the
     // Summary is not ready.
     const overallScore = grouped ? phraseOverallScore(view) : undefined;
+    // -------------------------------------------------------------------------
+    // S2 (2026-11-29) — THE RAIL'S ROWS ARE INSTANCES, NESTED BY LINEAGE
+    //
+    // `railPhraseTree` nests each instance under the instance ITS SEED CAME FROM (`parent_phrase_id`), keeps every
+    // kind nobody started as a kind-level row, and falls back to the whole kind list when the instance read has not
+    // landed — which is exactly the rail this component painted before instances existed, so a pre-S2 server loses no
+    // row. The flat walk is the paint order, and `depth` is the indent.
+    // -------------------------------------------------------------------------
+    const railRows = flattenPhraseTree(railPhraseTree(phrases, view.phraseInstances));
+    // The instance whose ROWS this frame carries: the rail's focus when the Author picked one, else the default row of
+    // the kind asked about. Record children (the five groups, the chapter entries, the chapter records) hang ONLY under
+    // that row, because the frame holds ONE instance's rows — drawing them under a sibling would put the same five
+    // groups under two Summaries and imply the book has ten.
+    const focusedRowOf = (phraseKey: string): string | undefined => focusedPhraseInstanceId(view, phraseKey);
+    // The instance read FAILED. Absent is "not landed yet" (the rail keeps its kind rows silently); a sentence is the
+    // actionable fact, and the fallback rail above it is then a fallback rather than a verdict about the book.
+    const instancesFailed = (view.phraseInstancesError ?? '').trim();
 
     return (
         <nav className="outline" aria-label="Story phrases" data-testid="story-outline">
@@ -727,7 +1012,28 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
             <div className="outline-group">
                 <h2 className="outline-heading">Phrases</h2>
                 <ol className="outline-phases">
-                    {railPhraseSpecs(phrases).map((phrase) => {
+                    {railRows.map(({ node, depth }) => {
+                        // The row's spec: an INSTANCE row (id, projected `label`, lineage edge) or a kind-level row for
+                        // a kind this book has not started. Everything below reads it the same way, which is the point -
+                        // the rail has one row model, and the difference between the two is data, not a second branch.
+                        const phrase = node.spec;
+                        // S2 — THE ROW'S ADDRESS. A kind-level row (a kind nobody started, or the whole rail before
+                        // instances existed) has none, and the kind key is its identity; an instance row is addressed by
+                        // its id, which is what `?phrase=` carries and what every start body names. `foldKey` keeps the
+                        // fold independent per row, so folding Summary 1 does not fold Summary 2.
+                        const rowId = phrase.id;
+                        const foldKey = rowId ?? phrase.key;
+                        const isInstance = rowId !== undefined;
+                        // The row this frame's READS describe. Every frame-derived mark below (the ready tick, the
+                        // overall score, the start/open prompts, the pending and unread lines) is computed from this
+                        // frame's rows, so it belongs to the focused instance alone — a second Summary row wearing them
+                        // would claim a verdict the server never gave it.
+                        const isFocusedRow = !isInstance || rowId === focusedRowOf(phrase.key);
+                        // THE selection test, widened to a row. A selection that addresses an instance lights that row; a
+                        // selection that addresses none lights the kind row, or the DEFAULT instance of that kind — which
+                        // is what preserves today's behaviour exactly on a book with one instance of each kind.
+                        const isActiveRow =
+                            selection.panel === phrase.key && (selection.phrase ?? focusedRowOf(phrase.key)) === rowId;
                         // T4 (AC2b) — a CUSTOM phrase has no record rows: the loop has never been told to write
                         // it, so there are no groups, entries or chapters behind the row. It is a real rail row
                         // that opens a real pane (its findings and directives), and nothing more — the preset
@@ -736,47 +1042,47 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                             phrase.custom === true
                                 ? []
                                 : phrase.key === 'summary'
-                                ? grouped
-                                  ? groupChildren(view)
-                                  : summaryChildren(revisions)
-                                : // T-W4 — Phrase ②'s rows are the chapter entries, and ONLY on the grouped
-                                  // pipeline. A classic book's rail row opens the §4.3 records pane, which lists
-                                  // its own plotlines in the content area; putting those records in the rail as
-                                  // well would put two Plotlines lists on screen at once.
-                                  phrase.key === 'plotlines'
-                                  ? groupedPlotlines
-                                      ? plotlineChildren(view)
-                                      : []
-                                  : // T6 (2026-11-28) — PHRASE ③'s rows, and the three answers are the LANE's, never a
-                                    // guess off which list happens to be non-empty:
-                                    //   · the chapter PROSE entries, when the phrase's rows are the surface;
-                                    //   · NOTHING on a grouped-Plotlines book that has not been handed over yet — its
-                                    //     ③ pane is the Open card, and rows for chapters the phrase has not written
-                                    //     would open panes with nothing in them (the T-W4 reason, one phrase over);
-                                    //   · the §4.6 CHAPTER records on the classic lane, the only thing that book's
-                                    //     phase 3 has. They navigate as `{panel:'narrative', ref:<chapter id>}`, which
-                                    //     `StoryView` routes to those same records and `story-nav.selectionExists`
-                                    //     resolves against `view.chapters` — rail row, pane and stale-ref guard all
-                                    //     describing one chapter.
-                                    phrase.key === 'narrative'
-                                  ? narrativeSurface
-                                      ? narrativeChildren(view)
-                                      : groupedPlotlines
-                                        ? []
-                                        : chapters.map((chapter) => ({
-                                              ref: chapter.id,
-                                              title: `Chapter ${chapter.order} — ${chapter.title}`
-                                          }))
-                                  : // T2 (2026-11-28) — the `characters` branch that used to sit here drew its rows from
-                                    // `view.cast`, and both are gone: Characters left the phrase vocabulary for the
-                                    // rail's KNOWLEDGE section, and the cast collection left the Story payload for the
-                                    // workspace's knowledge rows (the cast map below is the classic Chapters lane's
-                                    // §4.6 records, which is what any phrase row that is not Summary/Plotlines/Narrative
-                                    // has always opened).
-                                    chapters.map((chapter) => ({
-                                          ref: chapter.id,
-                                          title: `Chapter ${chapter.order} — ${chapter.title}`
-                                      }));
+                                  ? grouped
+                                      ? groupChildren(view)
+                                      : summaryChildren(revisions)
+                                  : // T-W4 — Phrase ②'s rows are the chapter entries, and ONLY on the grouped
+                                    // pipeline. A classic book's rail row opens the §4.3 records pane, which lists
+                                    // its own plotlines in the content area; putting those records in the rail as
+                                    // well would put two Plotlines lists on screen at once.
+                                    phrase.key === 'plotlines'
+                                    ? groupedPlotlines
+                                        ? plotlineChildren(view)
+                                        : []
+                                    : // T6 (2026-11-28) — PHRASE ③'s rows, and the three answers are the LANE's, never a
+                                      // guess off which list happens to be non-empty:
+                                      //   · the chapter PROSE entries, when the phrase's rows are the surface;
+                                      //   · NOTHING on a grouped-Plotlines book that has not been handed over yet — its
+                                      //     ③ pane is the Open card, and rows for chapters the phrase has not written
+                                      //     would open panes with nothing in them (the T-W4 reason, one phrase over);
+                                      //   · the §4.6 CHAPTER records on the classic lane, the only thing that book's
+                                      //     phase 3 has. They navigate as `{panel:'narrative', ref:<chapter id>}`, which
+                                      //     `StoryView` routes to those same records and `story-nav.selectionExists`
+                                      //     resolves against `view.chapters` — rail row, pane and stale-ref guard all
+                                      //     describing one chapter.
+                                      phrase.key === 'narrative'
+                                      ? narrativeSurface
+                                          ? narrativeChildren(view)
+                                          : groupedPlotlines
+                                            ? []
+                                            : chapters.map((chapter) => ({
+                                                  ref: chapter.id,
+                                                  title: `Chapter ${chapter.order} — ${chapter.title}`
+                                              }))
+                                      : // T2 (2026-11-28) — the `characters` branch that used to sit here drew its rows from
+                                        // `view.cast`, and both are gone: Characters left the phrase vocabulary for the
+                                        // rail's KNOWLEDGE section, and the cast collection left the Story payload for the
+                                        // workspace's knowledge rows (the cast map below is the classic Chapters lane's
+                                        // §4.6 records, which is what any phrase row that is not Summary/Plotlines/Narrative
+                                        // has always opened).
+                                        chapters.map((chapter) => ({
+                                            ref: chapter.id,
+                                            title: `Chapter ${chapter.order} — ${chapter.title}`
+                                        }));
 
                         // U-25 — the Seed is EVERY phrase's first child, whatever the phrase's record rows happen
                         // to be (grouped, sampled, or none at all). It is prepended rather than appended because the
@@ -786,12 +1092,16 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                         // T4 — a CUSTOM phrase is the one exception: it has no Start and no copied Seed (nothing
                         // wrote its text), so it gets NO children at all rather than a Seed row whose pane would
                         // promise a read the wire has never carried.
+                        // S2 — a NON-FOCUSED instance lists its Seed and nothing else: the record rows the frame holds
+                        // belong to the focused row, and clicking the sibling focuses it (and refetches with `?phrase=`)
+                        // before it claims any rows of its own.
                         const children: OutlineChildSpec[] =
-                            phrase.custom === true ? [] : [seedChild(), ...recordChildren];
+                            phrase.custom === true || !isFocusedRow ? [] : [seedChild(), ...recordChildren];
 
-                        const phraseAttention = attentionFor(view, phrase.key);
-                        // U-21: fold state is per phrase, so folding Summary leaves Characters open.
-                        const isCollapsed = collapsed.has(phrase.key);
+                        // S2 — attention is a read of THIS frame's rows, so it rides the focused row only.
+                        const phraseAttention = isFocusedRow ? attentionFor(view, phrase.key) : undefined;
+                        // U-21: fold state is per ROW, so folding Summary 1 leaves Summary 2 open.
+                        const isCollapsed = collapsed.has(foldKey);
                         // The ONE condition that decides whether the rows exist: expanded AND non-empty. It
                         // drives both the `<ul>` below and the header's `aria-controls`, so the IDREF can never
                         // point at a list that is not in the DOM (folded phrase, or a phrase with no children).
@@ -803,11 +1113,15 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                         const showsChildren = !isCollapsed && children.length > 0;
 
                         return (
-                            <li className="outline-phase" key={phrase.key}>
+                            <li
+                                className={`outline-phase outline-phase--depth-${depth}${isInstance ? ' outline-phase--instance' : ''}`}
+                                key={foldKey}
+                                data-depth={depth}
+                            >
                                 <button
                                     type="button"
-                                    className={`outline-item outline-item--phrase${selection.panel === phrase.key ? ' outline-item--active' : ''}${attentionClass(phraseAttention)}`}
-                                    aria-current={isActive(selection, phrase.key) ? 'page' : undefined}
+                                    className={`outline-item outline-item--phrase${isActiveRow ? ' outline-item--active' : ''}${attentionClass(phraseAttention)}`}
+                                    aria-current={isActiveRow ? 'page' : undefined}
                                     // U-21: the header doubles as the disclosure control for this phrase's rows.
                                     // `aria-expanded` is ALWAYS present and current — it is the state a reader
                                     // announces. `aria-controls` is only meaningful while the list it names is in
@@ -817,20 +1131,26 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                     // `aria-current` stays a SEPARATE concern: folding a phrase does not
                                     // un-select it, and selecting a phrase does not fold it.
                                     aria-expanded={!isCollapsed}
-                                    aria-controls={showsChildren ? outlineChildrenId(phrase.key) : undefined}
+                                    aria-controls={showsChildren ? outlineChildrenId(foldKey) : undefined}
                                     data-attention={phraseAttention?.tone}
                                     title={phraseAttention?.label}
                                     onClick={() => {
                                         // U-21: one click folds, the next unfolds — on the WHOLE header, because a
                                         // second control (a chevron) would be chrome the rail has never had and
                                         // the package's other disclosure rows put the toggle on the row itself.
-                                        toggleCollapsed(phrase.key);
+                                        toggleCollapsed(foldKey);
                                         // …and navigation still fires on EVERY click, even when this phrase is
                                         // already the selection. That is a shell invariant, not an accident:
                                         // clicking the phrase row is how the Author drops a revision ref and
                                         // clears the selected-agent thread view, and an early return here would
                                         // leave the content area on a stale child of a phrase it just folded.
-                                        onSelect({ panel: phrase.key });
+                                        // S2 - the press addresses THIS row: an instance row carries its id, which is what
+                                        // moves the frame's `?phrase=` focus (and refetches the frame focused on it), and a
+                                        // kind-level row carries nothing, which is the server's default instance.
+                                        onSelect({
+                                            panel: phrase.key,
+                                            ...(rowId === undefined ? {} : { phrase: rowId })
+                                        });
                                     }}
                                 >
                                     {/* T4 (AC2b) — THE NUMBER PRINTS ONLY WHEN THERE IS ONE. The presets' ①②③ is
@@ -839,10 +1159,17 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                         never assigned. `number: 0` is how `story-nav.customPhraseSpec` spells
                                         "no number", and this span is the whole rule — the row's accessible name
                                         is then just the title, which is what the add form typed. */}
-                                    {phrase.number > 0 ? <span className="outline-index">Phrase {phrase.number}</span> : null}
-                                    <span className="outline-name">{phrase.title}</span>
+                                    {/* S2 (2026-11-29) — THE `Phrase N` CHIP IS GONE, and the row's name is the wire's own.
+                                        The number was a rung in a three-step pipeline; the pipeline is a family tree now
+                                        ("There could be Summary 1, Summary 2, and then from Summary 1, Summary 2, users
+                                        can sample out Plotline 1, Plotline 2"), and the projection names each row
+                                        (`api.ts:PhraseInstanceRow.label`). `phraseLabel` is the one spelling: an instance
+                                        row prints its `label` VERBATIM, and a kind row prints the kind's title. Nothing
+                                        here rebuilds a name from `key` + ordinal — that would be a second authority over
+                                        the one string the Author reads. */}
+                                    <span className="outline-name">{phraseLabel(phrase)}</span>
                                     {phraseAttention ? <AttentionMark attention={phraseAttention} /> : null}
-                                    {phrase.key === 'summary' && ready ? (
+                                    {isFocusedRow && phrase.key === 'summary' && ready ? (
                                         <span className="outline-ready" title="ready for review">
                                             <CheckIcon />
                                             <span className="sr-only">ready for review</span>
@@ -856,16 +1183,16 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                         cast-shaped hint that could disagree with it. */}
                                     {/* T-W4 — R5's handoff prompt, Phrase ②'s equivalent of the Summary's tick. The
                                         Summary is compiled and the phrase has not started, so the pane the Author is
-                                        one click from has a live "start Phrase 2 from the compiled Summary" button —
+                                        one click from has a live "Start Plotlines from the compiled Summary" button —
                                         and ONLY that predicate says so (`story-contract.summaryIsCompiled` +
                                         `phrase_started.plotlines`, the same two facts the button's refusal reads).
                                         A started phrase shows no tick: the handoff is one-way (D-72), and a mark that
                                                 kept promising a start nobody can press is noise. */}
-                                    {phrase.key === 'plotlines' && plotlinesStart ? (
+                                    {isFocusedRow && phrase.key === 'plotlines' && plotlinesStart ? (
                                         <span
                                             className="outline-start"
                                             data-testid="outline-plotlines-start"
-                                            title="the compiled Summary is ready to start Phrase 2"
+                                            title="the compiled Summary is ready to start Plotlines"
                                         >
                                             start
                                         </span>
@@ -880,7 +1207,7 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                         refused). One predicate with the card's button
                                         (`story-contract.narrativeOpenState` → `'ready'`), so the mark and the control
                                         cannot disagree about which frame this is. */}
-                                    {phrase.key === 'narrative' && narrativeStart ? (
+                                    {isFocusedRow && phrase.key === 'narrative' && narrativeStart ? (
                                         <span
                                             className="outline-start"
                                             data-testid="outline-narrative-start"
@@ -890,6 +1217,10 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                         </span>
                                     ) : null}
                                     {/* T-W4 — the started mark, on the phrase's own flag (`story.phrase_started.plotlines`)
+                                        S2 (2026-11-29) — THE TOOLTIPS NAME THE KIND, NOT A RUNG. AC4 retired `Phrase 1/2/3`
+                                        from the rail, and a hover that still said "Phrase 2 has started" was the same claim
+                                        one attribute further down: the number is a pipeline position, and the pipeline is a
+                                        tree now. The kind's word (`Plotlines`, `Narrative`) is what the row is about.
                                         rather than on the absence of the tick above: an uncompiled Summary also makes
                                         the tick absent, and labelling THAT "started" would be a lie. Once the phrase
                                         has started, the rail says so rather than leaving the row ambiguous: the copied
@@ -897,14 +1228,14 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                         repeatable (D-72), and the Author who wonders "did it start?" reads one word
                                         instead of opening the pane. The tooltip names WHICH pipeline it started on,
                                         because that decides whether the pane below shows entries or records. */}
-                                    {phrase.key === 'plotlines' && plotlinesStartedNow ? (
+                                    {isFocusedRow && phrase.key === 'plotlines' && plotlinesStartedNow ? (
                                         <span
                                             className="outline-state outline-state--writer"
                                             data-testid="outline-plotlines-state"
                                             title={
                                                 groupedPlotlines
-                                                    ? 'Phrase 2 has started: its Seed is copied, and its chapter entries are the surface you revise.'
-                                                    : 'Phrase 2 is running on the classic plotline tools: the pane shows the §4.3 records, not chapter entries.'
+                                                    ? 'Plotlines has started: its Seed is copied, and its chapter entries are the surface you revise.'
+                                                    : 'Plotlines is running on the classic plotline tools: the pane shows the §4.3 records, not chapter entries.'
                                             }
                                         >
                                             started
@@ -915,17 +1246,35 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                         book with chapters on screen (the classic lane's records) is not a started
                                         Narrative, and a mark that read row counts would call it one. The tooltip names
                                         WHICH phase-③ surface the pane holds, exactly as Phrase ②'s started word does. */}
-                                    {phrase.key === 'narrative' && narrativeStartedNow ? (
+                                    {isFocusedRow && phrase.key === 'narrative' && narrativeStartedNow ? (
                                         <span
                                             className="outline-state outline-state--writer"
                                             data-testid="outline-narrative-state"
                                             title={
                                                 narrativeSurface
-                                                    ? 'Phrase 3 has started: its Seed is what its Plotlines sign-off composed — the accepted Summary plus every chapter contract — and each chapter’s prose is the surface you revise.'
+                                                    ? 'Narrative has started: its Seed is what its Plotlines sign-off composed — the accepted Summary plus every chapter contract — and each chapter’s prose is the surface you revise.'
                                                     : 'The Narrative phrase row exists, but this Story’s phase 3 runs on the classic chapter tools: the pane shows the §4.6 records.'
                                             }
                                         >
                                             started
+                                        </span>
+                                    ) : null}
+                                    {/* S2 (2026-11-29) — THE INSTANCE'S OWN SIGN, read off ITS ROW (`signed_off`), not off
+                                        the frame: an instance is signed off or it is not, and a book with three Summaries
+                                        cannot answer that question from one projection. It is the per-instance half of
+                                        what the Accept writes, and it prints on every instance row — focused or not —
+                                        because it is row data rather than a read of the focused frame's rows. */}
+                                    {isInstance ? (
+                                        <span
+                                            className="outline-state outline-state--writer"
+                                            data-testid={rowId === undefined ? undefined : `outline-state-${rowId}`}
+                                            title={
+                                                phrase.signedOff === true
+                                                    ? 'this instance is signed off; its compiled result is what a downstream phrase seeds from'
+                                                    : 'this instance is open: its groups are still moving'
+                                            }
+                                        >
+                                            {phrase.signedOff === true ? 'signed off' : 'open'}
                                         </span>
                                     ) : null}
                                     {/* T3 — the phrase's OVERALL score, the mean of the five groups. It rides the
@@ -935,7 +1284,7 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                         from TEXT, so without it the row reads "…ready for review84%" (the same fix
                                         R6 pinned for the child rows below). Absent means never scored, and a `0%`
                                         there would claim a review that never ran. */}
-                                    {overallScore === undefined || phrase.key !== 'summary' ? null : (
+                                    {overallScore === undefined || !isFocusedRow || phrase.key !== 'summary' ? null : (
                                         <>
                                             {' '}
                                             <span
@@ -956,6 +1305,35 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                     a delete must not steal). A preset never grows one: presets are not deletable
                                     rows, `DELETE /phrases/:key` refuses them, and the desk does not offer a press
                                     it knows is a refusal. */}
+                                {/* S2 (2026-11-29) — START A DOWNSTREAM PHRASE FROM THIS SEED, which is the act the whole
+                                    tree exists to make obvious: "from Summary 1, Summary 2, users can sample out Plotline
+                                    1, Plotline 2". The press does not start anything by itself — it opens the DOWNSTREAM
+                                    kind's Seed pane (`railSpawnTarget`: the next enabled kind in CATALOG order, never a
+                                    hardcoded chain) with this row preselected as the Seed source (`seedFrom`), and the
+                                    pane's picker and Start button are the verbs. A kind-level row has no Seed of its own
+                                    to hand on, so it grows no affordance. */}
+                                {isInstance ? (
+                                    <button
+                                        type="button"
+                                        className="outline-spawn"
+                                        data-testid={rowId === undefined ? undefined : `outline-spawn-${rowId}`}
+                                        aria-label={`start a phrase from ${phraseLabel(phrase)}`}
+                                        title={`start a downstream phrase from ${phraseLabel(phrase)}'s Seed`}
+                                        onClick={() =>
+                                            onSelect({
+                                                panel: railSpawnTarget(phrase, phrases),
+                                                ref: phraseSeedRef(),
+                                                // The Seed source travels on BOTH fields on purpose: `phrase` focuses the
+                                                // frame on the row whose compiled result is being seeded, and `seedFrom`
+                                                // is what the Seed pane's picker preselects (and what the start body
+                                                // sends as `from_phrase_id`).
+                                                ...(rowId === undefined ? {} : { phrase: rowId, seedFrom: rowId })
+                                            })
+                                        }
+                                    >
+                                        + from this Seed
+                                    </button>
+                                ) : null}
                                 {phrase.custom === true && onRemovePhrase !== undefined ? (
                                     <button
                                         type="button"
@@ -974,8 +1352,12 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                     clear the rail. Nothing is deleted: the rows come back exactly as they were,
                                     with their strikes, badges and tooltips, on the next click. A phrase with no
                                     children has nothing to disclose, so it renders no list either way. */}
+                                {/* S2 - the list's id is the ROW'S, so sibling instances of one kind each own a list:
+                                    three Plotlines rows all rendering `id="outline-children-plotlines"` would break the
+                                    `aria-controls` IDREF above and every query that asks a row for its children. A
+                                    kind-level row keeps the id it has always had, because its `foldKey` IS its key. */}
                                 {showsChildren ? (
-                                    <ul className="outline-children" id={outlineChildrenId(phrase.key)}>
+                                    <ul className="outline-children" id={outlineChildrenId(foldKey)}>
                                         {children.map((child) => {
                                             const childAttention = attentionFor(view, phrase.key, child.ref);
 
@@ -1005,7 +1387,16 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                                         // (every phrase's row is literally titled `Seed`).
                                                         data-testid={child.seed === true ? 'outline-seed' : undefined}
                                                         title={childTooltip(child, childAttention)}
-                                                        onClick={() => onSelect({ panel: phrase.key, ref: child.ref })}
+                                                        // S2 (2026-11-29) - the child carries its PARENT ROW's address, so opening a
+                                                        // group under Summary 2 does not drop the frame back to the default
+                                                        // instance: rail row, pane and every write body keep naming the same row.
+                                                        onClick={() =>
+                                                            onSelect({
+                                                                panel: phrase.key,
+                                                                ref: child.ref,
+                                                                ...(rowId === undefined ? {} : { phrase: rowId })
+                                                            })
+                                                        }
                                                     >
                                                         <span className="outline-label">
                                                             <span className="outline-name">{child.title}</span>
@@ -1115,7 +1506,10 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                                                     className="outline-score"
                                                                     data-testid="outline-group-score"
                                                                     aria-label={`Score ${child.score}%`}
-                                                                    title={scoreTooltip(child.score, child.previousScore)}
+                                                                    title={scoreTooltip(
+                                                                        child.score,
+                                                                        child.previousScore
+                                                                    )}
                                                                 >
                                                                     {child.score}%
                                                                 </span>
@@ -1134,7 +1528,11 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                     answers — including when it answers with five unwritten groups, which is a real
                                     state and gets real rows. A folded phrase keeps showing nothing (U-21 unmounts the
                                     rows on purpose). */}
-                                {phrase.key === 'summary' && grouped && !phraseLoaded(view) && !isCollapsed ? (
+                                {isFocusedRow &&
+                                phrase.key === 'summary' &&
+                                grouped &&
+                                !phraseLoaded(view) &&
+                                !isCollapsed ? (
                                     phraseReadError(view) === undefined ? (
                                         /* Pending: the read is in flight and the rows will arrive with it. */
                                         <p className="outline-pending" data-testid="outline-phrase-pending">
@@ -1162,14 +1560,11 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                     not render a loading line for a route it never called. That is why the line hangs
                                     off `groupedPlotlines` (the Setting's answer) and not off the selection: an Author
                                     standing on the §4.3 records pane gets no Phrase ② furniture at all. */}
-                                {phrase.key === 'plotlines' && groupedPlotlines && !isCollapsed ? (
+                                {isFocusedRow && phrase.key === 'plotlines' && groupedPlotlines && !isCollapsed ? (
                                     !plotlinesDetailLanded ? (
                                         phraseDetailReadError(view) === undefined ? (
                                             /* Pending: the read is in flight and the entries arrive with it. */
-                                            <p
-                                                className="outline-pending"
-                                                data-testid="outline-plotlines-pending"
-                                            >
+                                            <p className="outline-pending" data-testid="outline-plotlines-pending">
                                                 reading the chapter entries…
                                             </p>
                                         ) : (
@@ -1199,7 +1594,7 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                     never handed over to the phrase has no Narrative read to wait for, so it gets no
                                     loading line and no failure line — its ③ pane is the Open card, and the rail says
                                     nothing rather than promising a route it never called. */}
-                                {phrase.key === 'narrative' && narrativeSurface && !isCollapsed ? (
+                                {isFocusedRow && phrase.key === 'narrative' && narrativeSurface && !isCollapsed ? (
                                     !narrativeDetailLanded ? (
                                         narrativeDetailReadError(view) === undefined ? (
                                             /* Pending: the prose read is in flight and its rows arrive with it. */
@@ -1224,8 +1619,8 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                                            the honest one for a rail that would otherwise show a phrase with nothing
                                            under it. */
                                         <p className="outline-pending" data-testid="outline-narrative-empty">
-                                            no chapter entries yet — the Seed this phrase copied declared no chapters
-                                            to expand
+                                            no chapter entries yet — the Seed this phrase copied declared no chapters to
+                                            expand
                                         </p>
                                     ) : null
                                 ) : null}
@@ -1233,6 +1628,19 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                         );
                     })}
                 </ol>
+                {/* S2 (2026-11-29) — the instance read FAILED. The rail above is then the KIND fallback rather than a
+                    verdict about the book, and the server's own sentence (L-13) is the actionable fact: without this
+                    line an Author with four Summaries looks at a rail showing one and concludes the other three are
+                    gone. An ABSENT list with no error is a read still in flight, which gets no line (U-11). */}
+                {instancesFailed.length === 0 ? null : (
+                    <p
+                        className="outline-pending outline-pending--error"
+                        data-testid="outline-instances-error"
+                        title={view.phraseInstancesError ?? undefined}
+                    >
+                        {`phrase instances unread: ${instancesFailed}`}
+                    </p>
+                )}
                 {/* T4 (AC2a) — the ADD form, rendered only where the host binds the verb. The list above is
                     `railPhraseSpecs(phrases)`, so a successful add shows its row as soon as the store re-reads
                     the catalog — the form and the rail hang off one read, which is the whole consistency story. */}
@@ -1241,6 +1649,14 @@ export function StoryOutline({ view, selection, onSelect, phrases, onCreatePhras
                         existingKeys={railPhraseSpecs(phrases).map((row) => row.key)}
                         onSubmit={onCreatePhrase}
                     />
+                ) : null}
+                {/* S2 (2026-11-29) — "+ new phrase" STARTS AN INSTANCE of a kind this book already has: a second Summary
+                    from a pasted Seed, or a downstream phrase seeded from a picked parent. It sits under the tree because
+                    the tree is what it grows, and it is a SEPARATE control from `+ phrase` above, which adds a workspace
+                    KIND — two different verbs, two different routes, and an Author must never wonder which one a press
+                    performed. */}
+                {onStartPhrase !== undefined ? (
+                    <InstanceStartForm catalog={phrases} instances={view.phraseInstances} onStart={onStartPhrase} />
                 ) : null}
             </div>
 

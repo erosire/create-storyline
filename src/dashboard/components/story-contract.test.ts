@@ -232,12 +232,20 @@ describe('story-contract — revisions, spans and undo (U-13, D-23, P11)', () =>
         // into the one `Guardrails:` block rather than printing the retired label.
         expect(
             revisionBodyText({
-                plotpoints: { heading: 'The Salt Road', beats: ['the crossing is attempted'], guardrails: ['the road collects'] }
+                plotpoints: {
+                    heading: 'The Salt Road',
+                    beats: ['the crossing is attempted'],
+                    guardrails: ['the road collects']
+                }
             })
         ).toBe('Heading: The Salt Road\nBeats:\n- the crossing is attempted\nGuardrails:\n- the road collects');
         expect(
             revisionBodyText({
-                plotpoints: { heading: 'The Salt Road', beats: ['the crossing is attempted'], dialogue: ['the road collects'] }
+                plotpoints: {
+                    heading: 'The Salt Road',
+                    beats: ['the crossing is attempted'],
+                    dialogue: ['the road collects']
+                }
             })
         ).toBe('Heading: The Salt Road\nBeats:\n- the crossing is attempted\nGuardrails:\n- the road collects');
     });
@@ -464,10 +472,7 @@ function gateView(overrides: GateOverrides = {}): StoryViewData {
         story: { ...view.story, phase: 'summary', summary_locked: false, auto_approve: [], ...storyOverrides },
         goal: { ...view.goal, failing: [] },
         ideas: [],
-        revisions: [
-            draft('revision_old', 'discarded', '2026-11-11T11:01:00.000Z'),
-            draft('revision_sel', 'selected')
-        ],
+        revisions: [draft('revision_old', 'discarded', '2026-11-11T11:01:00.000Z'), draft('revision_sel', 'selected')],
         findings: [],
         // T11/F1: an honest clean projection shows the review having RUNN. `runs` is required and uncapped
         // (`api.ts:StoryView`, `server/api/projections.ts`), so the shipped server carries these five
@@ -528,9 +533,7 @@ describe('story-contract — Phase ①\u2019s Accept gate names the waits the en
 
         // `rv-sum-a` is still `competing` in the fixtures, and phase ② keeps its own Editor-selection
         // rules (§16.8 supersedes them for phase ① only), so no phase-① line may leak in here.
-        expect(gate.reasons).toEqual([
-            'the Goal has not passed: C-8, C-11 still failing (4/7 · failing: C-8, C-11)'
-        ]);
+        expect(gate.reasons).toEqual(['the Goal has not passed: C-8, C-11 still failing (4/7 · failing: C-8, C-11)']);
     });
 
     it('splits the open-finding reason by what is owed: armed round, dial sweep, or the Author (D-34, D-35)', () => {
@@ -654,9 +657,9 @@ describe('story-contract — Phase ①\u2019s Accept gate names the waits the en
         // Refs that name no draft — the Summary row itself, a brief, a criterion, a chapter — are the
         // legacy whole-Story shape and keep their blocking weight.
         expect(findingRevisionScope(findingOn('f-unit', 'major', 'confirmed', ['sum1']), context)).toBe('artifact');
-        expect(
-            findingRevisionScope(findingOn('f-seed', 'major', 'confirmed', ['seed_brief_1', 'C-14']), context)
-        ).toBe('artifact');
+        expect(findingRevisionScope(findingOn('f-seed', 'major', 'confirmed', ['seed_brief_1', 'C-14']), context)).toBe(
+            'artifact'
+        );
         // Refs naming drafts decide between the winner and the set-aside.
         expect(findingRevisionScope(findingOn('f-win', 'major', 'confirmed', ['revision_sel']), context)).toBe(
             'selected'
@@ -679,7 +682,14 @@ describe('story-contract — Phase ①\u2019s Accept gate names the waits the en
             expect(gate.reasons).toEqual([
                 '1 critical/major finding on the selected Summary awaiting your approval — nothing is queued until the Author decides (D-34)'
             ]);
-            expect(findingAppliesToRevision(findingOn('f-whole', 'critical', 'confirmed', related), 'revision_sel', 'sum1', summaryScopeContext(gateView()))).toBe(true);
+            expect(
+                findingAppliesToRevision(
+                    findingOn('f-whole', 'critical', 'confirmed', related),
+                    'revision_sel',
+                    'sum1',
+                    summaryScopeContext(gateView())
+                )
+            ).toBe(true);
         }
     });
 
@@ -829,7 +839,10 @@ describe('story-contract — Phase ①\u2019s Accept gate names the waits the en
 
         // A review family of ANOTHER draft's rows says nothing about this one; the passes stay owed.
         expect(
-            deepReviewProgress(gateView({ story: { summary_critics: 5 }, runs: [reviewRun('revision_old', 1)] }), selected)
+            deepReviewProgress(
+                gateView({ story: { summary_critics: 5 }, runs: [reviewRun('revision_old', 1)] }),
+                selected
+            )
         ).toEqual({ closed: 0, live: 0, owed: 5 });
 
         // A suffixed or extra key is not a numbered pass and cannot substitute for one.
@@ -867,7 +880,10 @@ describe('story-contract — Phase ①\u2019s Accept gate names the waits the en
         // Complete: every pass has a closed run, so the round's evidence is in.
         expect(
             deepReviewProgress(
-                gateView({ story: { summary_critics: 2 }, runs: [reviewRun('revision_sel', 1), reviewRun('revision_sel', 2)] }),
+                gateView({
+                    story: { summary_critics: 2 },
+                    runs: [reviewRun('revision_sel', 1), reviewRun('revision_sel', 2)]
+                }),
                 selected
             )
         ).toEqual({ closed: 2, live: 0, owed: 0 });
@@ -882,9 +898,11 @@ describe('story-contract — Phase ①\u2019s Accept gate names the waits the en
 
         // THE ONE LEGACY BRANCH: a payload whose `runs` collection is absent (checked before iterating)
         // says nothing about the review, so nothing is claimed owed.
-        expect(
-            deepReviewProgress({ ...gateView(), runs: undefined } as unknown as StoryViewData, selected)
-        ).toEqual({ closed: 0, live: 0, owed: 0 });
+        expect(deepReviewProgress({ ...gateView(), runs: undefined } as unknown as StoryViewData, selected)).toEqual({
+            closed: 0,
+            live: 0,
+            owed: 0
+        });
     });
 
     it('owes no un-dispatchable passes for an Author override of an older-round revision (T11/F1)', () => {
@@ -959,7 +977,11 @@ describe('story-contract — Phase ①\u2019s Accept gate names the waits the en
         // chosen sample iff a selection COMPLETED (§6.6), so the fallback still retires the loser.
         const legacyPayload: StoryViewData = {
             ...withField,
-            sampling: { round: 1, history: [], selected: { revision_id: 'revision_sel', critical: 0, high: 0 } } as unknown as SamplingView
+            sampling: {
+                round: 1,
+                history: [],
+                selected: { revision_id: 'revision_sel', critical: 0, high: 0 }
+            } as unknown as SamplingView
         };
         const legacyContext = summaryScopeContext(legacyPayload);
 
@@ -1023,26 +1045,27 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
         // And the compiled arm's sentence survives unchanged — the card is partly shut, not blocked, and the
         // default arm is still the one the Author has to wait on (U-16 names the reason for the button that IS shut).
         expect(plotlinesHandoffRefusal(view, true)).toBe(
-            'There is no compiled Summary to start Phrase 2 from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
+            'There is no compiled Summary to start from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
         );
     });
 
-    it('shuts the custom arm only for the missing verb and a started phrase, the same words the compiled arm uses', () => {
+    it('shuts the custom arm only for the missing verb — a started KIND no longer refuses a start (S2)', () => {
         // U-16: no verb means the field could not be submitted, and the sentence names the shell, not the Summary.
         expect(plotlinesCustomStartRefusal(handoffView({ compiled: false }), false)).toBe(
             'The phrase start route is not available in this shell.'
         );
-        // D-72: one-way start. Both arms answer this state with ONE sentence, so the card cannot offer a button the
-        // route would refuse with a 409.
-        expect(plotlinesCustomStartRefusal(handoffView({ compiled: false, started: true }), true)).toBe(
-            STARTED_SENTENCE
+        // S2 (2026-11-29) — THE STARTED FLAG IS GONE FROM BOTH GATES. `phrase_started.plotlines` says some Plotlines
+        // instance exists; it never said the Author may not start the NEXT one, and since the start creates a new
+        // instance rather than moving a kind's single row, refusing here hid a spawn the route accepts. D-72 still
+        // guards the instance that EXISTS - its Seed is copied once - which is why the sentence is nowhere in this
+        // gate any more. The compiled arm keeps its own blocker, because the compiled Seed really is missing.
+        expect(plotlinesCustomStartRefusal(handoffView({ compiled: false, started: true }), true)).toBe('');
+        expect(plotlinesHandoffRefusal(handoffView({ compiled: false, started: true }), true)).toBe(
+            'There is no compiled Summary to start from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
         );
-        expect(plotlinesHandoffRefusal(handoffView({ compiled: false, started: true }), true)).toBe(STARTED_SENTENCE);
-        // A started phrase on a book that IS compiled: still the D-72 sentence, not the R5 one (the order of the
-        // clauses is the order the Author meets them).
-        expect(plotlinesCustomStartRefusal(handoffView({ compiled: true, started: true }), true)).toBe(
-            STARTED_SENTENCE
-        );
+        // A started kind on a book that IS compiled: live, and the press starts the next instance.
+        expect(plotlinesCustomStartRefusal(handoffView({ compiled: true, started: true }), true)).toBe('');
+        expect(plotlinesHandoffRefusal(handoffView({ compiled: true, started: true }), true)).toBe('');
     });
 
     it('explains the partly-shut card, and names the sign-off either press performs (T1 / R-T1b)', () => {
@@ -1052,15 +1075,13 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
         // the voided findings, the `wontfix` tasks) and then `killPhaseRuns` ends Phrase ①'s runs — so the sentence
         // names those writes, and names the two gates that deliberately do NOT gate this press (L-7a's tray,
         // U-16's Goal). L-33 is unchanged: this press writes the lock Phrase ② is entered with.
-        expect(
-            plotlinesCustomStartNotice(handoffView({ compiled: false, locked: false }), true)
-        ).toBe(
+        expect(plotlinesCustomStartNotice(handoffView({ compiled: false, locked: false }), true)).toBe(
             'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
                 'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
                 'The Summary is not signed off yet, so this press IS the sign-off: it locks Phase ①, empties its Ideas tray, voids the Summary phrase’s open ' +
-                'findings and closes its open tasks as wontfix, stops every run still working Phrase ①, and opens Phrase ② with it — the Accept’s writes ' +
+                'findings and closes its open tasks as wontfix, stops every run still working the Summary, and opens Plotlines with it — the Accept’s writes ' +
                 'without the Accept’s two gates, because L-7a’s tray and U-16’s Goal judge whether an artifact may be declared final, and this press is a ' +
-                'different decision (L-33: the lock Phrase ② is entered with is the one this press writes; D-76 / D-84).'
+                'different decision (L-33: the lock Plotlines is entered with is the one this press writes; D-76 / D-84).'
         );
         // SIGNED OFF — the write splits from the unsigned arm, and the sentence has to split with it:
         // `signOffPhase`'s idempotent arm returns `null` and writes no lock twice, while its crew sweep STILL runs,
@@ -1069,8 +1090,8 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
         expect(plotlinesCustomStartNotice(handoffView({ compiled: false }), true)).toBe(
             'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
                 'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
-                'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working Phrase ① — and the ' +
-                'book lands in Phrase ② either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84).'
+                'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working the Summary — and the ' +
+                'book lands in Plotlines either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84).'
         );
         // Nothing to explain when both arms are live…
         expect(plotlinesCustomStartNotice(handoffView({ compiled: true }), true)).toBe('');
@@ -1175,7 +1196,7 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
         // typed, and the natural reading of a highlighted suggestion in every other editor is "done". Here nothing
         // is done until the Start press, so the note has to say so in the same breath.
         expect(SEED_CLEANUP_PROPOSAL_NOTE).toBe(
-            'Nothing has changed yet. This is the Editor’s proofread of the brief above — grammar, spelling, punctuation and typos, nothing else — and the only act that records it is your next “Start Phrase 2 from this Seed” press, which copies the text now in the box (R7 / D-72).'
+            'Nothing has changed yet. This is the Editor’s proofread of the brief above — grammar, spelling, punctuation and typos, nothing else — and the only act that records it is your next “Start Plotlines from this Seed” press, which copies the text now in the box (R7 / D-72).'
         );
         // `changed: false` is an ANSWER, not a miss, and the Author needs to hear that the pass actually read it.
         expect(SEED_CLEANUP_NOTHING_TO_FIX).toBe(
@@ -1183,7 +1204,7 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
         );
         // AFTER "Use this text": the box changed on screen, so the line has to name what did NOT happen.
         expect(SEED_CLEANUP_APPLIED_NOTE).toBe(
-            'The box now holds the Editor’s version. Nothing has been recorded yet — the next “Start Phrase 2 from this Seed” press is the act that copies it into the phrase, and it copies exactly the text you can read here (R7 / D-72).'
+            'The box now holds the Editor’s version. Nothing has been recorded yet — the next “Start Plotlines from this Seed” press is the act that copies it into the phrase, and it copies exactly the text you can read here (R7 / D-72).'
         );
     });
 
@@ -1214,9 +1235,10 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
 
 describe('story-contract — the chapter contract as an ordered list (R5)', () => {
     it('cleans a list the way the route does: trimmed, blanks dropped, order kept', () => {
-        expect(
-            contractListOf(['  the crossing is attempted  ', '', '   ', "the mentor's price is paid"])
-        ).toEqual(['the crossing is attempted', "the mentor's price is paid"]);
+        expect(contractListOf(['  the crossing is attempted  ', '', '   ', "the mentor's price is paid"])).toEqual([
+            'the crossing is attempted',
+            "the mentor's price is paid"
+        ]);
         // A non-array is an empty contract, not a crash and not the value stringified.
         expect(contractListOf(undefined)).toEqual([]);
         expect(contractListOf('the crossing is attempted')).toEqual([]);
@@ -1255,10 +1277,11 @@ describe('story-contract — the chapter contract as an ordered list (R5)', () =
     });
 
     it('reads the dialogue with no legacy arm, because there is no legacy field for it (R5)', () => {
-        expect(plotlineDialogueOf({ dialogue: [' "That is my voice." ', '', 'and it is not in the catalogue'] } as Plotline)).toEqual([
-            '"That is my voice."',
-            'and it is not in the catalogue'
-        ]);
+        expect(
+            plotlineDialogueOf({
+                dialogue: [' "That is my voice." ', '', 'and it is not in the catalogue']
+            } as Plotline)
+        ).toEqual(['"That is my voice."', 'and it is not in the catalogue']);
         // ABSENT is the same fact as EMPTY — the chapter owes no lines — and both answer `[]`.
         expect(plotlineDialogueOf({ must_happen: 'the crossing is attempted' } as Plotline)).toEqual([]);
         expect(plotlineDialogueOf({ dialogue: [] } as unknown as Plotline)).toEqual([]);
@@ -1293,7 +1316,9 @@ describe('story-contract — the chapter contract as an ordered list (R5)', () =
                 beats: ['the crossing is attempted'],
                 dialogue: ['the road collects its own toll']
             })
-        ).toBe('Heading: The Salt Road\nBeats:\n- the crossing is attempted\nGuardrails:\n- the road collects its own toll');
+        ).toBe(
+            'Heading: The Salt Road\nBeats:\n- the crossing is attempted\nGuardrails:\n- the road collects its own toll'
+        );
         // BOTH KEYS, ONE ITEM SHARED: the current list first, then only the legacy items it does not already carry —
         // so a call that names the same line twice writes one bullet.
         expect(chapterEntryText({ beats: ['one'], guardrails: ['a', 'b'], dialogue: ['b', 'c'] })).toBe(
@@ -1341,9 +1366,12 @@ describe('story-contract — the chapter contract as an ordered list (R5)', () =
 
         // AN ENTRY CARRYING BOTH BLOCKS is the state a half-finished migration leaves: the section is the union in
         // DOCUMENT ORDER, deduplicated, and only the old block's items are reported as legacy.
-        expect(
-            chapterEntryDraft('Heading: H\nBeats:\n- b\nGuardrails:\n- a\nImportant dialogue:\n- c\n- a')
-        ).toEqual({ heading: 'H', beats: ['b'], guardrails: ['a', 'c'], dialogue: ['c', 'a'] });
+        expect(chapterEntryDraft('Heading: H\nBeats:\n- b\nGuardrails:\n- a\nImportant dialogue:\n- c\n- a')).toEqual({
+            heading: 'H',
+            beats: ['b'],
+            guardrails: ['a', 'c'],
+            dialogue: ['c', 'a']
+        });
 
         // NO GUARDRAIL BLOCK is an empty list, not an undefined field: the editor opens with the section closed.
         expect(chapterEntryDraft('Heading: The Salt Road\nBeats:\n- one')).toEqual({
@@ -1383,7 +1411,8 @@ describe('story-contract — the chapter contract as an ordered list (R5)', () =
         // THE LEGACY ROUND TRIP, the other half of the same property: text the OLD composer wrote comes back through
         // the new field, and composing what the editor holds writes the NEW label. That is the migration — a save
         // moves the block's name, and the items never move on their own.
-        const legacyText = 'Heading: Ghost Index\nBeats:\n- the index answers\nImportant dialogue:\n- "That is my voice."';
+        const legacyText =
+            'Heading: Ghost Index\nBeats:\n- the index answers\nImportant dialogue:\n- "That is my voice."';
 
         expect(chapterEntryDraft(legacyText).guardrails).toEqual(['"That is my voice."']);
         expect(chapterEntryText(chapterEntryDraft(legacyText))).toBe(
@@ -1393,10 +1422,11 @@ describe('story-contract — the chapter contract as an ordered list (R5)', () =
 
     it('reads the guardrails list whichever key the row carries, and never twice (T4)', () => {
         // THE CURRENT KEY, cleaned the way every contract list is cleaned: trim, drop blanks, keep the order.
-        expect(plotlineGuardrailsOf({ guardrails: [' "That is my voice." ', '', 'and it is not in the catalogue'] } as Plotline)).toEqual([
-            '"That is my voice."',
-            'and it is not in the catalogue'
-        ]);
+        expect(
+            plotlineGuardrailsOf({
+                guardrails: [' "That is my voice." ', '', 'and it is not in the catalogue']
+            } as Plotline)
+        ).toEqual(['"That is my voice."', 'and it is not in the catalogue']);
         // THE LEGACY KEY ALONE still answers — a §4.3 row written before the rename owes the same things, and a
         // renderer that read only `guardrails` would print nothing for it.
         expect(plotlineGuardrailsOf({ dialogue: ['the road collects its own toll'] } as Plotline)).toEqual([
@@ -1492,16 +1522,19 @@ describe('story-contract — the accept\u2019s receipt decides the landing and t
                 shut
             )
         ).toBe(
-            'The accept landed: the Summary is signed off, and Phrase 2 did not open — this Story has no compiled Summary ' +
+            'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary ' +
                 'to start the plotlines Phrase from, so the Summary is locked and Phrase ② is unchanged (R5, D-76). ' +
                 'It voided 3 open findings, closed 1 open task as wontfix and deleted 2 Ideas tray rows. ' +
-                '“Start Phrase 2 from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
+                '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
         );
     });
 
     it('states the receipt\u2019s counts as the receipt has them, and never invents a cause', () => {
         const shut = started(false);
-        const failed = { phrase_started: false, phrase_start_reason: 'the Plotlines Phrase is not an enabled catalog kind (R1).' };
+        const failed = {
+            phrase_started: false,
+            phrase_start_reason: 'the Plotlines Phrase is not an enabled catalog kind (R1).'
+        };
 
         // EVERY COUNT PRESENT: the three sets the accept swept, in the receipt's own numbers — which is the point of
         // printing them, because the confirm line PREDICTS those figures off the phrase read.
@@ -1526,13 +1559,13 @@ describe('story-contract — the accept\u2019s receipt decides the landing and t
         // THE ABSENT REASON IS THE ROUTE'S SILENCE. `phrase_start_reason` is `''` exactly when the phrase started, so
         // an empty one beside `phrase_started: false` is a body from a build that reports the outcome but not the
         // cause — the desk says it reported no cause, and never guesses one.
-        expect(
-            phaseLockReceiptNotice({ ...accept(failed), phrase_start_reason: '' }, shut)
-        ).toContain('Phrase 2 did not open — the route gave no reason.');
+        expect(phaseLockReceiptNotice({ ...accept(failed), phrase_start_reason: '' }, shut)).toContain(
+            'the Plotlines phrase did not open — the route gave no reason.'
+        );
         // A whitespace-only reason is the same silence.
-        expect(
-            phaseLockReceiptNotice({ ...accept(failed), phrase_start_reason: '   ' }, shut)
-        ).toContain('Phrase 2 did not open — the route gave no reason.');
+        expect(phaseLockReceiptNotice({ ...accept(failed), phrase_start_reason: '   ' }, shut)).toContain(
+            'the Plotlines phrase did not open — the route gave no reason.'
+        );
     });
 });
 
@@ -1567,8 +1600,7 @@ describe('story-contract — the chapter count is Author truth, in three states 
     });
 
     it('says which of the three states a book is in, and never reads the running count as a request', () => {
-        const running =
-            'The number the book counts against is 7, and C-0 fails on any other count (D-3b).';
+        const running = 'The number the book counts against is 7, and C-0 fails on any other count (D-3b).';
 
         // DECLARED.
         expect(chapterCountRequestLine({ chapter_count_request: 7 }, 7)).toBe(

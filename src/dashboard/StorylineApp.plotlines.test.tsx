@@ -21,6 +21,7 @@ import { act, screen } from '@testing-library/react';
 
 import { StorylineApp } from './StorylineApp';
 import { click, fakeHarness, phraseDetailView, renderWithStore, storyRow, storyView } from './testing/shell-fakes';
+import { railChildRows, railRowLabels } from './testing/rail-queries';
 import { groupedPhraseView } from './testing/shell-fakes';
 import type { DashboardStore } from './state';
 import type { PhraseDetailView, PhraseStartResult, StoryView } from './api';
@@ -112,7 +113,9 @@ vi.mock('./components/StoryView', () => {
             </button>
             <button
                 type="button"
-                onClick={() => props.actions?.startPhrase?.('plotlines', { source: 'custom', text: 'a road that collects' })}
+                onClick={() =>
+                    props.actions?.startPhrase?.('plotlines', { source: 'custom', text: 'a road that collects' })
+                }
             >
                 pane starts from a custom seed
             </button>
@@ -176,10 +179,14 @@ function plotlinesHarness(
         // row in the same frame and watch which pane each address opens.
         getPhrase: vi.fn(async (storyId: string) => groupedPhraseView(storyId)),
         getPhraseDetail: vi.fn(async (storyId: string) =>
-            typeof detail === 'function' ? detail(storyId) : detail ?? phraseDetailView(storyId)
+            typeof detail === 'function' ? detail(storyId) : (detail ?? phraseDetailView(storyId))
         ),
         startPhrase: vi.fn(
-            async (storyId: string, key: string, input?: { source?: string; text?: string }): Promise<PhraseStartResult> => {
+            async (
+                storyId: string,
+                key: string,
+                input?: { source?: string; text?: string }
+            ): Promise<PhraseStartResult> => {
                 startCalls += 1;
                 started = true;
 
@@ -417,15 +424,14 @@ describe('StorylineApp — the rail lists two phrases and keeps the two addresse
 
         const outline = screen.getByTestId('story-outline');
 
-        // The numbered rail is the pipeline, in order. Chapters is not on the rail at all, and Characters is no
-        // longer a numbered phrase. T6 (2026-11-28) adds PHRASE ③ — Narrative, the chapter PROSE that IS phase 3 —
-        // so the pipeline reads three rows deep; the two addresses this file exists to keep apart are unaffected.
-        expect(
-            Array.from(outline.querySelectorAll('.outline-item--phrase .outline-name')).map((row) => row.textContent)
-        ).toEqual(['Summary', 'Plotlines', 'Narrative']);
+        // The rail is the pipeline, in catalog order. Chapters is not on the rail at all, and Characters is no
+        // longer a phrase at all. S2 (2026-11-29) — the rows are INSTANCES: the fixture's book has one Summary and
+        // three Plotlines, and a KIND nobody started keeps one kind-level row, which is why `Narrative` still reads
+        // as a title. The numbers are the projection's, never a rail-made `Phrase N`.
+        expect(railRowLabels(outline)).toEqual(['Summary 1', 'Plotlines 1', 'Plotlines 2', 'Plotlines 3', 'Narrative']);
 
-        const characters = Array.from(outline.querySelectorAll<HTMLButtonElement>('button')).find(
-            (row) => row.textContent?.includes('Characters')
+        const characters = Array.from(outline.querySelectorAll<HTMLButtonElement>('button')).find((row) =>
+            row.textContent?.includes('Characters')
         );
 
         expect(characters ?? null).not.toBeNull();
@@ -470,17 +476,21 @@ describe('StorylineApp — the rail lists two phrases and keeps the two addresse
         await mountPlotlines({ mode: 'groups' });
 
         const outline = screen.getByTestId('story-outline');
-        const entries = Array.from(
-            outline.querySelectorAll<HTMLButtonElement>('#outline-children-plotlines button.outline-child')
-        );
+        // S2 — the list belongs to the ROW, and the row is the instance the frame is focused on (`Plotlines 1`,
+        // the lowest ordinal of the kind, since nothing has been clicked). `aria-controls` is the IDREF that names
+        // it, so three Plotlines rows can never be confused for one list.
+        const entries = railChildRows(outline, 'Plotlines 1');
 
         // The row's NAME is the entry's title (`StoryOutline.tsx`'s child row), and its address is the uuid — the
         // two things a rail must not get wrong about a chapter. U-25 puts the phrase's Seed row FIRST, so the
         // entries start at 1 — and the Seed's own address is the synthetic seed ref on the SAME panel, which is the
         // pair `StoryView` routes to that phrase's Seed pane.
-        expect(
-            entries.map((row) => row.querySelector('.outline-name')?.textContent)
-        ).toEqual(['Seed', 'Chapter 1 — The Salt Road', 'Chapter 2 — The Salt Road', 'Chapter 3 — The Salt Road']);
+        expect(entries.map((row) => row.querySelector('.outline-name')?.textContent)).toEqual([
+            'Seed',
+            'Chapter 1 — The Salt Road',
+            'Chapter 2 — The Salt Road',
+            'Chapter 3 — The Salt Road'
+        ]);
 
         await click(entries[0]!);
         expect(desk()).toContain('ref:phrase-seed');
@@ -488,9 +498,7 @@ describe('StorylineApp — the rail lists two phrases and keeps the two addresse
         await click(entries[2]!);
         expect(desk()).toContain('ref:plotlines-group:entry-chapter_2');
 
-        const groups = Array.from(
-            outline.querySelectorAll<HTMLButtonElement>('#outline-children-summary button.outline-child')
-        );
+        const groups = railChildRows(outline, 'Summary 1');
 
         // U-25 — six: the Summary's Seed row, then the five groups.
         expect(groups).toHaveLength(6);

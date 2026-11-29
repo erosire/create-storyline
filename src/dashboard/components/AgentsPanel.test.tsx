@@ -95,7 +95,9 @@ describe('AgentsPanel — the global employee roster', () => {
     });
 
     it('carries the loop’s ceiling in the header, to the right of the roster’s name (S-5)', () => {
-        render(<AgentsPanel agents={idle} loop={{ global_max_concurrent: 8, live_runs: 6 }} onSetLoopLimit={vi.fn()} />);
+        render(
+            <AgentsPanel agents={idle} loop={{ global_max_concurrent: 8, live_runs: 6 }} onSetLoopLimit={vi.fn()} />
+        );
 
         const panel = screen.getByTestId('agents-panel');
         const header = panel.querySelector<HTMLElement>('.sv-pane-head')!;
@@ -429,13 +431,9 @@ describe('AgentsPanel — the global employee roster', () => {
 
         // The placeholders are the rail's whole promise: all five kinds appear before `GET /agents`
         // answers, so a slow read cannot make the Researcher (or anyone) look absent.
-        expect(Array.from(document.querySelectorAll<HTMLElement>('.sv-agent-tile')).map((tile) => tile.dataset.agent)).toEqual([
-            'critic',
-            'editor',
-            'reader',
-            'researcher',
-            'writer'
-        ]);
+        expect(
+            Array.from(document.querySelectorAll<HTMLElement>('.sv-agent-tile')).map((tile) => tile.dataset.agent)
+        ).toEqual(['critic', 'editor', 'reader', 'researcher', 'writer']);
         expect(screen.getByText('reading the agent roster…')).toBeTruthy();
     });
 });

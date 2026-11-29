@@ -74,8 +74,8 @@ export function PlotlinesPane({ view, selectedRef }: PlotlinesPaneProps) {
                 // than a phrase number that moved. It still says what has to happen first — the Summary signs off
                 // before the plotline tools write a contract.
                 <p className="sv-chapters-none">
-                    No plotlines yet — the plotline tools lock one contract per chapter once the Summary is signed.
-                    Turn on the chapter-entry Setting (Settings, Phrase 2) to write chapter entries instead.
+                    No plotlines yet — the plotline tools lock one contract per chapter once the Summary is signed. Turn
+                    on the chapter-entry Setting (Settings, Plotlines) to write chapter entries instead.
                 </p>
             ) : (
                 <div className="plot-list">

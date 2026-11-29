@@ -23,13 +23,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createDashboardStore } from './state';
 import type { ApiClient, PhraseDetailView, PhraseGroupLockResult, PhraseView } from './api';
-import {
-    fakeHarness,
-    groupedPhraseView,
-    phraseDetailView,
-    storyRow,
-    storyView
-} from './testing/shell-fakes';
+import { fakeHarness, groupedPhraseView, phraseDetailView, storyRow, storyView } from './testing/shell-fakes';
 
 /**
  * Two books, `mode` the projected Phrase ② dial, and a lock fake that MOVES THE ROW in every later read.
@@ -96,52 +90,49 @@ function harness(
     });
 
     // Phrase ②'s read: three chapter entries, or the rows a test names.
-    const detail = vi.fn(
-        (async (storyId: string) =>
-            // The stale-cache case: while nothing exists yet, the read reports NO rows — which is the state a read
-            // that landed before the entry existed is really in, and the state the mis-slot came from.
-            options.emptyFirstRead === true && lockIds.size === 0
-                ? phraseDetailView(storyId, { groups: [] })
-                : phraseDetailView(storyId, {
-                      groups: phraseDetailView(storyId).groups.map((row) => ({ ...row, ...lockOf(row.id) }))
-                  }))
+    const detail = vi.fn(async (storyId: string) =>
+        // The stale-cache case: while nothing exists yet, the read reports NO rows — which is the state a read
+        // that landed before the entry existed is really in, and the state the mis-slot came from.
+        options.emptyFirstRead === true && lockIds.size === 0
+            ? phraseDetailView(storyId, { groups: [] })
+            : phraseDetailView(storyId, {
+                  groups: phraseDetailView(storyId).groups.map((row) => ({ ...row, ...lockOf(row.id) }))
+              })
     );
 
     // The route's answer: the lock receipt plus THAT phrase's refreshed read. The `key` is the witness the store
     // reads first — and a `'summary'` answer is the keyless `PhraseView`, exactly as `routes.ts` sends it.
-    const lockPhraseGroup = vi.fn(
-        async (storyId: string, groupId: string): Promise<PhraseGroupLockResult> => {
-            lockIds.add(groupId);
+    const lockPhraseGroup = vi.fn(async (storyId: string, groupId: string): Promise<PhraseGroupLockResult> => {
+        lockIds.add(groupId);
 
-            const view: PhraseView =
-                lockKey === 'plotlines'
-                    ? (phraseDetailView(storyId, {
-                          groups: phraseDetailView(storyId).groups.map((row) => ({ ...row, ...lockOf(row.id) }))
-                      }) as unknown as PhraseView)
-                    : lockKey === 'chapters'
-                      ? // A phrase this desk does not slot: keyed, so the store cannot call it the Summary, and
-                        // carrying a row id that lives in neither cache — the shape of a read that has not landed.
-                        ({
-                            ...phraseDetailView(storyId),
-                            key: 'chapters',
-                            groups: [{ ...phraseDetailView(storyId).groups[0], id: 'grp-orphan_9', key: 'orphan_9' }]
-                        } as unknown as PhraseView)
-                      : (groupedPhraseView(storyId, {
-                            groups: groupedPhraseView(storyId).groups.map((row) => ({ ...row, ...lockOf(row.id) }))
-                        }) as unknown as PhraseView);
+        const view: PhraseView =
+            lockKey === 'plotlines'
+                ? (phraseDetailView(storyId, {
+                      groups: phraseDetailView(storyId).groups.map((row) => ({ ...row, ...lockOf(row.id) }))
+                  }) as unknown as PhraseView)
+                : lockKey === 'chapters'
+                  ? // A phrase this desk does not slot: keyed, so the store cannot call it the Summary, and
+                    // carrying a row id that lives in neither cache — the shape of a read that has not landed.
+                    ({
+                        ...phraseDetailView(storyId),
+                        key: 'chapters',
+                        groups: [{ ...phraseDetailView(storyId).groups[0], id: 'grp-orphan_9', key: 'orphan_9' }]
+                    } as unknown as PhraseView)
+                  : (groupedPhraseView(storyId, {
+                        groups: groupedPhraseView(storyId).groups.map((row) => ({ ...row, ...lockOf(row.id) }))
+                    }) as unknown as PhraseView);
 
-            return {
-                story_id: storyId,
-                phrase_id: lockKey === 'plotlines' ? 'phrase_plotlines_1' : 'phrase_summary_1',
-                group_id: groupId,
-                locked: true,
-                locked_revision: 1,
-                locked_by: 'author',
-                locked_at: '2026-11-09T10:00:00.000Z',
-                view
-            };
-        }
-    );
+        return {
+            story_id: storyId,
+            phrase_id: lockKey === 'plotlines' ? 'phrase_plotlines_1' : 'phrase_summary_1',
+            group_id: groupId,
+            locked: true,
+            locked_revision: 1,
+            locked_by: 'author',
+            locked_at: '2026-11-09T10:00:00.000Z',
+            view
+        };
+    });
 
     const { client, store } = fakeHarness(rows, [], {
         getStory,
@@ -168,10 +159,9 @@ function detailCalls(client: ApiClient): string[] {
 function filedRows(store: ReturnType<typeof createDashboardStore>, storyId: string) {
     const snapshot = store.getSnapshot();
 
-    return [
-        ...(snapshot.phrases[storyId]?.groups ?? []),
-        ...(snapshot.phraseDetails[storyId]?.groups ?? [])
-    ].map((row) => ({ id: row.id, key: row.key, locked: row.locked === true }));
+    return [...(snapshot.phrases[storyId]?.groups ?? []), ...(snapshot.phraseDetails[storyId]?.groups ?? [])].map(
+        (row) => ({ id: row.id, key: row.key, locked: row.locked === true })
+    );
 }
 
 /**

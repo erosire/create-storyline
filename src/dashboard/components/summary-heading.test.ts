@@ -24,7 +24,7 @@ function row(overrides: Partial<SummaryHeadingRow> & { title: string }): Summary
 }
 
 describe('summary-heading — the section heading carries the revision and the score', () => {
-    it('decorates a `## <title>` line with `(v<revision>)` and `<pct>%`, in the user\'s format', () => {
+    it("decorates a `## <title>` line with `(v<revision>)` and `<pct>%`, in the user's format", () => {
         expect(decorateSummaryOverview('## Premise', [row({ title: 'Premise', revision: 7, score: 100 })])).toBe(
             '## Premise (v7) 100%'
         );
@@ -43,9 +43,7 @@ describe('summary-heading — the section heading carries the revision and the s
                 row({ title: 'Premise', revision: 7, score: 100 }),
                 row({ title: 'Ending', revision: 2, score: 62 })
             ])
-        ).toBe(
-            '## Ending (v2) 62%\nThe gate stays shut.\n\n## Premise (v7) 100%\nA keeper lies to the sea.'
-        );
+        ).toBe('## Ending (v2) 62%\nThe gate stays shut.\n\n## Premise (v7) 100%\nA keeper lies to the sea.');
     });
 
     it('decorates the whole producer payload, built by `composePhraseContent` rather than retyped', () => {
@@ -82,9 +80,9 @@ describe('summary-heading — the section heading carries the revision and the s
         expect(decorateSummaryOverview('## Premise', [row({ title: 'Premise', revision: null, score: 100 })])).toBe(
             '## Premise 100%'
         );
-        expect(decorateSummaryOverview('## Premise', [row({ title: 'Premise', revision: null, score: undefined })])).toBe(
-            '## Premise'
-        );
+        expect(
+            decorateSummaryOverview('## Premise', [row({ title: 'Premise', revision: null, score: undefined })])
+        ).toBe('## Premise');
         expect(decorateSummaryOverview('## Premise', [row({ title: 'Premise' })])).toBe('## Premise');
     });
 
@@ -113,7 +111,9 @@ describe('summary-heading — the section heading carries the revision and the s
             '## Premise (v7) 100%'
         );
         // A row with no title at all cannot address a section (`## ` is not a heading), so nothing is decorated.
-        expect(decorateSummaryOverview('## Premise', [row({ title: '   ', revision: 7, score: 100 })])).toBe('## Premise');
+        expect(decorateSummaryOverview('## Premise', [row({ title: '   ', revision: 7, score: 100 })])).toBe(
+            '## Premise'
+        );
     });
 
     it('lets the first row win when a payload repeats a title, rather than inventing a third number', () => {
@@ -168,15 +168,17 @@ describe('summary-heading — what is NOT a section heading', () => {
         expect(
             decorateSummaryOverview('    ## Premise\nBody', [row({ title: 'Premise', revision: 7, score: 100 })])
         ).toBe('    ## Premise\nBody');
+        expect(decorateSummaryOverview('##Premise\nBody', [row({ title: 'Premise', revision: 7, score: 100 })])).toBe(
+            '##Premise\nBody'
+        );
         expect(
-            decorateSummaryOverview('##Premise\nBody', [row({ title: 'Premise', revision: 7, score: 100 })])
-        ).toBe('##Premise\nBody');
-        expect(
-            decorateSummaryOverview('# Premise\n#### Premise\nBody', [row({ title: 'Premise', revision: 7, score: 100 })])
+            decorateSummaryOverview('# Premise\n#### Premise\nBody', [
+                row({ title: 'Premise', revision: 7, score: 100 })
+            ])
         ).toBe('# Premise\n#### Premise\nBody');
     });
 
-    it('matches a heading indented up to three spaces, and trims only the heading line\'s trailing spaces', () => {
+    it("matches a heading indented up to three spaces, and trims only the heading line's trailing spaces", () => {
         // ATX allows three spaces of indent and ignores trailing spaces, so both are still the section heading —
         // and the opener's bytes survive, because this rule appends to the line rather than rewriting it.
         expect(
@@ -187,7 +189,9 @@ describe('summary-heading — what is NOT a section heading', () => {
         ).toBe('## Premise (v7) 100%\nBody');
         // With nothing to append, even those trailing spaces are kept: the no-decoration output is the input.
         expect(
-            decorateSummaryOverview('## Premise   \nBody', [row({ title: 'Premise', revision: null, score: undefined })])
+            decorateSummaryOverview('## Premise   \nBody', [
+                row({ title: 'Premise', revision: null, score: undefined })
+            ])
         ).toBe('## Premise   \nBody');
     });
 
@@ -252,10 +256,9 @@ describe('summary-heading — what is NOT a section heading', () => {
         // A second line that is exactly `## Premise` is prose quoting the section (or a Writer echoing the
         // composer), and decorating both would put the same revision on two sections.
         expect(
-            decorateSummaryOverview(
-                '## Premise\nBody.\n\n## Premise\nA second line that repeats the heading.',
-                [row({ title: 'Premise', revision: 7, score: 100 })]
-            )
+            decorateSummaryOverview('## Premise\nBody.\n\n## Premise\nA second line that repeats the heading.', [
+                row({ title: 'Premise', revision: 7, score: 100 })
+            ])
         ).toBe('## Premise (v7) 100%\nBody.\n\n## Premise\nA second line that repeats the heading.');
     });
 });
@@ -265,21 +268,25 @@ describe('summary-heading — the output is the same document, once', () => {
         // The rule has to survive a pane that re-renders over text it already decorated (a re-read landing
         // twice, or a future caller that hands over a decorated Overview). The guard is the match itself: the
         // decorated text `Premise (v7) 100%` is no longer any group's title.
-        const rows = [row({ title: 'Premise', revision: 7, score: 100 }), row({ title: 'Tone', revision: 3, score: 88 })];
+        const rows = [
+            row({ title: 'Premise', revision: 7, score: 100 }),
+            row({ title: 'Tone', revision: 3, score: 88 })
+        ];
         const once = decorateSummaryOverview(
             ['## Premise', 'A keeper lies to the sea.', '', '## Tone', 'Salt in every image.'].join('\n'),
             rows
         );
 
-        expect(once).toBe(
-            '## Premise (v7) 100%\nA keeper lies to the sea.\n\n## Tone (v3) 88%\nSalt in every image.'
-        );
+        expect(once).toBe('## Premise (v7) 100%\nA keeper lies to the sea.\n\n## Tone (v3) 88%\nSalt in every image.');
         expect(decorateSummaryOverview(once, rows)).toBe(once);
         expect(decorateSummaryOverview(decorateSummaryOverview(once, rows), rows)).toBe(once);
     });
 
     it('changes no body byte, no blank line, no line ending, and no trailing newline', () => {
-        const rows = [row({ title: 'Premise', revision: 7, score: 100 }), row({ title: 'Tone', revision: 4, score: 61 })];
+        const rows = [
+            row({ title: 'Premise', revision: 7, score: 100 }),
+            row({ title: 'Tone', revision: 4, score: 61 })
+        ];
 
         // The producer's rule: no trailing newline. A `\n\n` in the middle is the entry separator.
         const noTrailingNewline = '## Premise\nLine one.\nLine two.\n\n## Tone\nVoice: spare';
@@ -308,7 +315,10 @@ describe('summary-heading — the output is the same document, once', () => {
         // Not a formatting pass: no normalised opener, no stripped indent, no added newline at EOF. Whatever
         // this function cannot decorate, it does not touch.
         const text = '## Premise\n\n   ## Tone\nVoice: spare\n';
-        const rows = [row({ title: 'Premise', revision: null, score: undefined }), row({ title: 'Tone', revision: null, score: undefined })];
+        const rows = [
+            row({ title: 'Premise', revision: null, score: undefined }),
+            row({ title: 'Tone', revision: null, score: undefined })
+        ];
 
         expect(decorateSummaryOverview(text, rows)).toBe(text);
     });

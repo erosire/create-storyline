@@ -42,12 +42,18 @@ import type {
     CreateTemplateInput,
     GoalCriterionOp,
     GoalPatch,
+    // S2 (2026-11-29) - the rail's instance rows: the frame that carries the tree is typed off the WIRE row, not off
+    // a second shape invented beside it.
+    PhraseInstanceRow,
     // T2 (2026-11-28) — the knowledge request body, so the tolerant binding below forwards the WIRE body
     // rather than a shape this file invents for it.
     KnowledgeRequestInput,
     PhraseDetailView,
     PhraseEntryReviseInput,
     PhraseGroupReviseInput,
+    // D-76 — the whole-Summary choose body, so the shell forwards the COMBINATION PICK (`vector_hash` +
+    // `phrase_id`) instead of only the note string it used to accept.
+    PhraseReviewedChooseInput,
     PhraseStartInput,
     PhraseView,
     // T4 — the accept's receipt. The lock verb's RESULT is a `PhaseLockResult` (the Story row the desk already
@@ -142,7 +148,15 @@ export function storyFrame(store: DashboardStore, storyId: string): ShellStoryVi
         snapshot.narrativeErrors[storyId],
         // T4 — and so does the last accept's receipt, for the same reason again: the landing decision runs after
         // `mutate`'s refetch, and the frame it reads has to carry the act the verb answered with.
-        snapshot.phaseLockReceipts[storyId]
+        snapshot.phaseLockReceipts[storyId],
+        // S2 (2026-11-29) - the rail's TREE rides the post-verb frame for the same reason the reads do: a Start adds a
+        // row, and the verb's continuation (which phrase to land on, which row to light) has to read the rows the
+        // server just answered, not the ones from before the click. The focus rides with them, because a landing that
+        // names an instance has to name the SAME one the frame is showing. They append after the receipt so every
+        // positional caller that stops at ten arguments keeps meaning what it always meant.
+        snapshot.phraseInstances[storyId],
+        snapshot.phraseInstanceErrors[storyId],
+        snapshot.activePhraseIds[storyId]
     );
 }
 
@@ -209,7 +223,16 @@ export function storyViewData(
     // T4 — the last phase lock's receipt, per Story (`state.ts:phaseLockReceipts`). Absent means no accept has
     // been answered with a receipt on this frame, which the Accept control reads as "nothing to report" rather
     // than as a failed accept — the same absent-is-not-a-verdict rule `reviewedError` carries.
-    phaseLockReceipt?: PhaseLockReceipt | null
+    phaseLockReceipt?: PhaseLockReceipt | null,
+    // S2 (2026-11-29) - THE RAIL'S TREE, its failure and the rail's FOCUS, appended for the same reason the three
+    // reads before them were: the rail lists ROWS, and a Story holds several instances of one kind, so the pane, the
+    // seed-source picker and every write body have to read ONE projection rather than three. They sit after the
+    // receipt so every existing positional caller keeps meaning what it always meant, and `absent is not empty` holds
+    // for all three: an absent list is the read not having landed (the rail keeps its kind rows), an absent focus is
+    // the server's default instance, and neither may be rendered as "this book has nothing".
+    phraseInstances?: PhraseInstanceRow[] | null,
+    phraseInstancesError?: string | null,
+    activePhraseId?: string | null
 ): ShellStoryView {
     return {
         ...view,
@@ -231,6 +254,11 @@ export function storyViewData(
         // T4 — the receipt rides the frame the same tolerant way: absent is "no receipt", `null` is what the
         // store wrote when a lock answered WITHOUT one, and both render nothing.
         ...(phaseLockReceipt === undefined ? {} : { phaseLockReceipt }),
+        // S2 - the tree rides the frame the same tolerant way: `[]` is a landed answer that says the book holds no
+        // instances, `null`/absent is the read not landing, and the rail renders a different line for each.
+        ...(phraseInstances === undefined ? {} : { phraseInstances }),
+        ...(phraseInstancesError === undefined ? {} : { phraseInstancesError }),
+        ...(activePhraseId === undefined ? {} : { activePhraseId }),
         templates: assignedTemplates(view, catalogue)
     };
 }
@@ -345,14 +373,24 @@ export interface ShellActions {
      * the Story is the shell's scope, exactly as with every other local call, and the tolerant shape means
      * a `(groupId, content)` call and the pinned `(storyId, groupId, input)` call both land.
      */
-    revisePhraseGroup?(storyIdOrGroupId?: string, groupIdOrInput?: string, input?: PhraseGroupReviseInput): Promise<unknown>;
+    revisePhraseGroup?(
+        storyIdOrGroupId?: string,
+        groupIdOrInput?: string,
+        input?: PhraseGroupReviseInput
+    ): Promise<unknown>;
     /**
      * D-68 — the Author takes the Reviewed Summary. One verb, no group: the choice is the whole Overview,
      * so the only argument the route needs is the Story. The pane calls it pinned `(storyId, note?)`; a
      * bare `(note)` call is the local shape every other verb here accepts, and the Story stays the shell's
      * scope (D-29's rule). The three 409s travel back as the store's cached refusal (`state.ts:reviewedErrors`).
+     *
+     * D-76 (2026-11-29) — the second argument is the note OR the whole choose body. A string is today's press;
+     * a `PhraseReviewedChooseInput` is the clean-combination pick, where `vector_hash` names WHICH certified
+     * Overview to install and `phrase_id` names the instance it installs onto (`routes.ts:3669` reads both). The
+     * widening lives here because the pane passes the body and the store's own verb already takes it: a shell that
+     * typed the note as the only shape would type-check the binding and silently drop the hash at this line.
      */
-    chooseReviewedSummary?(storyIdOrNote?: string, note?: string): Promise<unknown>;
+    chooseReviewedSummary?(storyIdOrNote?: string, note?: string | PhraseReviewedChooseInput): Promise<unknown>;
     /**
      * R1 — the Author locks ONE GROUP in (`POST …/phrases/groups/:groupId/lock`). Like every other verb here,
      * two call shapes arrive: the pinned `(storyId, groupId)` the group pane uses, and the local `(groupId)` with
@@ -380,7 +418,11 @@ export interface ShellActions {
      * Phrase ② — the only on-demand phrase this desk can start, since Phrase ①'s entry set comes from the catalog
      * and the loop writes it (R1: `starts_on_demand` is catalog data).
      */
-    startPhrase?(storyIdOrKey?: string, keyOrInput?: string | PhraseStartInput, input?: PhraseStartInput): Promise<unknown>;
+    startPhrase?(
+        storyIdOrKey?: string,
+        keyOrInput?: string | PhraseStartInput,
+        input?: PhraseStartInput
+    ): Promise<unknown>;
     /**
      * R7 / R6 (W2) — the Author asks the Editor to PROOFREAD the pending Seed
      * (`POST /stories/:id/phrases/:key/seed/cleanup`, body `{ seed }`).
@@ -447,7 +489,7 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
      * Author on Phrase ① — and now reads WHY, in the receipt line under the control it pressed
      * (`story-contract.phaseLockReceiptNotice`), rather than watching a desk that appears not to have answered.
      */
-    const phraseOpened = <T,>(result: T | null, phrase: StoryPhraseKey, receipt?: PhaseLockReceipt): T | null => {
+    const phraseOpened = <T>(result: T | null, phrase: StoryPhraseKey, receipt?: PhaseLockReceipt): T | null => {
         if (result !== null) hooks.onPhraseOpened?.(phrase, receipt);
 
         return result;
@@ -766,9 +808,7 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
             const view = store.selectedStory();
             const namesStory =
                 first !== undefined &&
-                (first === storyId ||
-                    first === store.getSnapshot().activeStoryId ||
-                    first === view?.goal.goal.id);
+                (first === storyId || first === store.getSnapshot().activeStoryId || first === view?.goal.goal.id);
 
             return store.chooseReviewedSummary(scopeOf(first), second ?? (namesStory ? undefined : first));
         },

@@ -81,7 +81,7 @@ function harness(
     return { ...client, stream };
 }
 
-describe('the store — the knowledge read is the workspace\'s, taken once (T2, R1)', () => {
+describe("the store — the knowledge read is the workspace's, taken once (T2, R1)", () => {
     it('starts UNREAD rather than empty, so no pane can claim an empty workspace on the first frame', () => {
         const { store } = fakeHarness([], []);
 
@@ -172,8 +172,8 @@ describe('the store — the knowledge read is the workspace\'s, taken once (T2, 
     // the slot as it looked WHEN ITS OWN READ ANSWERED is stale by the time `refresh` commits it one microtask
     // later — and the desk ends up showing a request list over an entry surface it never fetched (or the rows
     // with no list). Both orders are pinned, because the real network produces either one.
-    it('lets neither route erase the other\'s rows, whichever of the two answers first', async () => {
-        const slower = async <T,>(value: T, ms: number): Promise<T> => {
+    it("lets neither route erase the other's rows, whichever of the two answers first", async () => {
+        const slower = async <T>(value: T, ms: number): Promise<T> => {
             await new Promise((resolve) => setTimeout(resolve, ms));
 
             return value;
@@ -330,7 +330,7 @@ describe('the store — a knowledge request is a workspace write (T2, R6)', () =
 });
 
 describe('the store — a Story deletion leaves the workspace rows standing (T2, R1)', () => {
-    it('drops the deleted book\'s caches and none of the knowledge frame', async () => {
+    it("drops the deleted book's caches and none of the knowledge frame", async () => {
         const { client, store } = harness();
 
         store.start();

@@ -75,7 +75,9 @@ function frame(
         ...(overrides.narrativeDetail === undefined
             ? {}
             : { narrativeDetail: overrides.narrativeDetail === null ? undefined : overrides.narrativeDetail }),
-        ...(overrides.narrativeDetailError === undefined ? {} : { narrativeDetailError: overrides.narrativeDetailError }),
+        ...(overrides.narrativeDetailError === undefined
+            ? {}
+            : { narrativeDetailError: overrides.narrativeDetailError }),
         ...(overrides.started === undefined ? {} : { phrase_started: overrides.started })
     };
 }
@@ -137,7 +139,7 @@ describe('story-contract — PHRASE ③ is a phrase, and `chapters` is the phase
         expect(narrativeStarted(frame({ narrativeDetail: NARRATIVE, started: { narrative: false } }))).toBe(false);
     });
 
-    it('asks the wire which surface phase 3 is, in the wire\'s own order (no dial of its own)', () => {
+    it("asks the wire which surface phase 3 is, in the wire's own order (no dial of its own)", () => {
         // Neither witness: a book that has never been handed over, and one that has no prose phrase at all.
         expect(isNarrativeGroups(frame())).toBe(false);
         expect(isNarrativeGroups(classicFrame())).toBe(false);
@@ -145,7 +147,9 @@ describe('story-contract — PHRASE ③ is a phrase, and `chapters` is the phase
         expect(isNarrativeGroups(frame({ started: { narrative: true } }))).toBe(true);
         // A landed read answers with its OWN `mode`, and it outranks the flag in both directions.
         expect(isNarrativeGroups({ ...frame(), narrativeDetail: NARRATIVE })).toBe(true);
-        expect(isNarrativeGroups({ ...frame({ started: { narrative: true } }), narrativeDetail: NARRATIVE })).toBe(true);
+        expect(isNarrativeGroups({ ...frame({ started: { narrative: true } }), narrativeDetail: NARRATIVE })).toBe(
+            true
+        );
         expect(
             isNarrativeGroups({
                 ...frame({ started: { narrative: true } }),
@@ -161,7 +165,9 @@ describe('story-contract — PHRASE ③ is a phrase, and `chapters` is the phase
 
         expect(narrativeDetailReadError(frame())).toBeUndefined();
         expect(narrativeDetailReadError(frame({ narrativeDetailError: '' }))).toBe('');
-        expect(narrativeDetailReadError(frame({ narrativeDetailError: 'fetch failed: 503' }))).toBe('fetch failed: 503');
+        expect(narrativeDetailReadError(frame({ narrativeDetailError: 'fetch failed: 503' }))).toBe(
+            'fetch failed: 503'
+        );
     });
 });
 
@@ -177,11 +183,9 @@ describe('story-contract — the chapter PROSE entries are keyed by UUID and ord
         // and identity stays the row's own id.
         const shuffled = narrativeDetailView('s1', { groups: [...NARRATIVE.groups].reverse() });
 
-        expect(narrativeEntries(frame({ narrativeDetail: shuffled, started: { narrative: true } })).map((e) => e.id)).toEqual([
-            'entry-narrative_chapter_1',
-            'entry-narrative_chapter_2',
-            'entry-narrative_chapter_3'
-        ]);
+        expect(
+            narrativeEntries(frame({ narrativeDetail: shuffled, started: { narrative: true } })).map((e) => e.id)
+        ).toEqual(['entry-narrative_chapter_1', 'entry-narrative_chapter_2', 'entry-narrative_chapter_3']);
     });
 
     it('lists NO entries for a book whose phase 3 is not the prose loop — and says nothing about why', () => {
@@ -265,12 +269,14 @@ describe('story-contract — the four frames of phase ③, in one derivation the
         }
     });
 
-    it('refuses the verb with the contract\'s own sentence for each shut frame (U-16)', () => {
+    it("refuses the verb with the contract's own sentence for each shut frame (U-16)", () => {
         const hasAction = true;
 
-        expect(narrativeOpenRefusal(startedFrame(), hasAction)).toBe(
-            'Narrative is open on this Story already: one Narrative phrase per Story, and its chapter entries were written from the Seed its Plotlines sign-off composed — the accepted Summary and every chapter contract (D-72).'
-        );
+        // S2 (2026-11-29) — AN OPEN PHRASE IS NO LONGER A REFUSAL. The sentence this used to print ("one Narrative
+        // phrase per Story") was the pre-instance wire's truth; `POST /phrases/narrative/start` now creates the NEXT
+        // instance, so the state is a fact about which rows are on screen, not a limit on the press. The card still
+        // says out loud that a second phrase is what appears (`NarrativeOpenCard`'s own notice).
+        expect(narrativeOpenRefusal(startedFrame(), hasAction)).toBe('');
         expect(narrativeOpenRefusal(classicFrame(), hasAction)).toBe(
             'This Story signs its Plotlines on the classic lane, so phase 3 is the classic chapters pipeline — the accept promised no Narrative start, and the Chapters pane is that phase’s surface.'
         );
@@ -285,7 +291,7 @@ describe('story-contract — the four frames of phase ③, in one derivation the
         );
     });
 
-    it('says what the press does, including that there is no brief to type (T3\'s pin #5)', () => {
+    it("says what the press does, including that there is no brief to type (T3's pin #5)", () => {
         const head =
             'Opening Narrative composes this phrase’s Seed out of its Plotlines sign-off — the accepted Summary that sign-off froze, then every chapter’s contract, in chapter order — and writes one chapter entry per chapter the contracts declare, each expanded into full prose beat for beat, so the Seed the prose is written from carries the Overview AND the contracts; the Critic verifies every chapter against that whole Seed, so the prose has to hold the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). ';
         const tail = ' There is no brief of your own to type: this phrase has the compiled arm only.';
@@ -297,7 +303,7 @@ describe('story-contract — the four frames of phase ③, in one derivation the
         // THE SIGN-OFF CLAUSE (T1 / R-T1b): starting a phrase that ENTERS a phase also signs the unsigned phase
         // below it, so the sentence says so instead of promising a lock-free press.
         expect(narrativeOpenStatement(frame())).toBe(
-            `${head}The plotlines are not signed off yet, so this press signs them off in its own act as well: its lock, its emptied Ideas tray and the end of the runs still working Phrase 2 come with it (T1 / R-T1b).${tail}`
+            `${head}The plotlines are not signed off yet, so this press signs them off in its own act as well: its lock, its emptied Ideas tray and the end of the runs still working Plotlines come with it (T1 / R-T1b).${tail}`
         );
         // T10 RE-PINS THIS, AND THE PROPERTY MOVES. The sentence now names the accepted Summary, because the
         // server COMPOSES the Seed out of the frozen Summary PLUS the contracts (`narrativeSeedOf`) — the old
@@ -337,14 +343,18 @@ describe('story-contract — a phrase-③ proof names ITS OWN leg (T6)', () => {
         // 4. NEITHER: the summary accept's `phrase_started:true` is evidence about PHRASE ②, and treating it as
         //    evidence about Narrative is the two-proof rule going wrong in the direction that moves the desk onto a
         //    pane the server never opened.
-        expect(phraseThreeIsOpen(frame(), summaryReceipt({ phrase_started: true, phrase_start_reason: '' }))).toBe(false);
+        expect(phraseThreeIsOpen(frame(), summaryReceipt({ phrase_started: true, phrase_start_reason: '' }))).toBe(
+            false
+        );
         // 5. a plotlines receipt that says the start did NOT happen, with no other witness.
         expect(phraseThreeIsOpen(frame(), plotlinesReceipt())).toBe(false);
         // A started phrase is still open when a stale receipt says otherwise (the receipt predates the Author's verb).
         expect(phraseThreeIsOpen(frame({ started: { narrative: true } }), plotlinesReceipt())).toBe(true);
         // THE PHRASE-② QUESTION KEEPS ITS OWN LEG, and reads the summary receipt only.
         expect(phraseTwoIsOpen(frame(), summaryReceipt({ phrase_started: true, phrase_start_reason: '' }))).toBe(true);
-        expect(phraseTwoIsOpen(frame(), plotlinesReceipt({ phrase_started: true, phrase_start_reason: '' }))).toBe(false);
+        expect(phraseTwoIsOpen(frame(), plotlinesReceipt({ phrase_started: true, phrase_start_reason: '' }))).toBe(
+            false
+        );
     });
 
     it('answers WHICH phrase a lock opens, from the receipt first and the pre-click phase second', () => {
@@ -368,8 +378,8 @@ describe('story-contract — a phrase-③ proof names ITS OWN leg (T6)', () => {
     });
 });
 
-describe('story-contract — the phase-② accept\'s receipt, and the phase that has nothing to report', () => {
-    it('prints the phase-② leg in the accept\'s own words, with the route\'s reason verbatim and the verb that finishes it', () => {
+describe("story-contract — the phase-② accept's receipt, and the phase that has nothing to report", () => {
+    it("prints the phase-② leg in the accept's own words, with the route's reason verbatim and the verb that finishes it", () => {
         // THE CHAPTER-ENTRY LANE: the card is the verb that finishes the handoff, and the sentence names it.
         expect(phaseLockReceiptNotice(plotlinesReceipt(), readyFrame())).toBe(
             'The accept landed: the plotlines are signed off, and Narrative did not open — the Narrative phrase row already exists. ' +
@@ -383,9 +393,7 @@ describe('story-contract — the phase-② accept\'s receipt, and the phase that
         );
         // D-78b: a plotlines lock OMITS the Summary leg's leftover keys rather than zeroing them, and the honest
         // middle clause says nothing was swept. The counts that ARE on the wire print verbatim.
-        expect(
-            phaseLockReceiptNotice(plotlinesReceipt({ deleted_ideas: 0 }), classicFrame())
-        ).toBe(
+        expect(phaseLockReceiptNotice(plotlinesReceipt({ deleted_ideas: 0 }), classicFrame())).toBe(
             'The accept landed: the plotlines are signed off, and Narrative did not open — the Narrative phrase row already exists. ' +
                 'It voided no findings, closed no tasks and left the Ideas tray empty. This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and no Narrative start is owed (L-25a).'
         );
@@ -403,7 +411,13 @@ describe('story-contract — the phase-② accept\'s receipt, and the phase that
         //    own that answer.
         expect(
             phaseLockReceiptNotice(
-                { phase: 'chapters', deleted_ideas: 0, next_phase: null, phrase_started: false, phrase_start_reason: '' },
+                {
+                    phase: 'chapters',
+                    deleted_ideas: 0,
+                    next_phase: null,
+                    phrase_started: false,
+                    phrase_start_reason: ''
+                },
                 startedFrame()
             )
         ).toBe('');
@@ -418,14 +432,14 @@ describe('story-contract — the phase-② accept\'s receipt, and the phase that
         ).toBe('');
         // THE PHASE-① LEG IS UNTOUCHED by any of this: its sentence still names Phrase 2 and the handoff card.
         expect(phaseLockReceiptNotice(summaryReceipt(), frame())).toBe(
-            'The accept landed: the Summary is signed off, and Phrase 2 did not open — this Story has no compiled Summary to start the plotlines Phrase from (R5, D-76). ' +
+            'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary to start the plotlines Phrase from (R5, D-76). ' +
                 'It voided 3 open findings, closed 1 open task as wontfix and deleted 2 Ideas tray rows. ' +
-                '“Start Phrase 2 from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
+                '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
         );
     });
 });
 
-describe('story-contract — the phase-② accept\'s own line names Narrative, on the lane that has it (U-16)', () => {
+describe("story-contract — the phase-② accept's own line names Narrative, on the lane that has it (U-16)", () => {
     /** Phase ② with the Goal passing and the tray empty, so `lockCheck`'s reasons are not what is under test. */
     function phaseTwo(overrides: Partial<Story> = {}): StoryViewData {
         const view = frame({ story: { phase: 'plotlines', plotlines_locked: false, ...overrides } });
@@ -448,7 +462,7 @@ describe('story-contract — the phase-② accept\'s own line names Narrative, o
         expect(lockCheck(readSaysGroups).statement).toBe(gate.statement);
     });
 
-    it('promises NO start on the classic lane, and says which surface owns phase 3 instead (T3\'s pin #4)', () => {
+    it("promises NO start on the classic lane, and says which surface owns phase 3 instead (T3's pin #4)", () => {
         const gate = lockCheck(phaseTwo());
 
         expect(gate.statement).toBe(
@@ -456,7 +470,10 @@ describe('story-contract — the phase-② accept\'s own line names Narrative, o
         );
         // A `mode:'classic'` read says the same thing as an absent Setting — the two witnesses agree, and neither
         // one reads a row count.
-        const readSaysClassic = { ...phaseTwo({ plotlines_mode: 'groups' }), phraseDetail: phraseDetailView('s1', { mode: 'classic' }) };
+        const readSaysClassic = {
+            ...phaseTwo({ plotlines_mode: 'groups' }),
+            phraseDetail: phraseDetailView('s1', { mode: 'classic' })
+        };
 
         expect(lockCheck(readSaysClassic).statement).toBe(gate.statement);
     });

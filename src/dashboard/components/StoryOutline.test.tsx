@@ -104,9 +104,11 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
             <StoryOutline view={fixtureView()} selection={DEFAULT_STORY_SELECTION} onSelect={() => undefined} />
         );
 
-        expect(screen.getByText('Phrase 1')).toBeTruthy();
-        expect(screen.getByText('Phrase 2')).toBeTruthy();
+        // S2 (2026-11-29) — the rows wear the projection's labels (or the kind's title, which is what this
+        // fixture's rail prints while no instance rows exist). No row prints a `Phrase N` word any more.
         expect(screen.getAllByText('Summary').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('Plotlines').length).toBeGreaterThan(0);
+        expect(container.textContent).not.toContain('Phrase 1');
 
         // Plotlines is a rail row and Characters — which left the numbered rail — is a row of the KNOWLEDGE
         // section (T2: the workspace's three subdirectories), still one click and still the same
@@ -150,9 +152,11 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         // T6 (2026-11-28) — three phrases, three Seed rows: Phrase ③ inherits its row from the phrase list rather
         // than from a branch of its own, which is what this count pins.
         expect(seedRows).toHaveLength(3);
-        expect(
-            seedRows.map((row) => row.querySelector('.outline-name')?.textContent)
-        ).toEqual(['Seed', 'Seed', 'Seed']);
+        expect(seedRows.map((row) => row.querySelector('.outline-name')?.textContent)).toEqual([
+            'Seed',
+            'Seed',
+            'Seed'
+        ]);
         expect(container.querySelector('#outline-children-summary [data-testid="outline-seed"]')).toBeTruthy();
         expect(container.querySelector('#outline-children-plotlines [data-testid="outline-seed"]')).toBeTruthy();
         // The third one belongs to Phrase ③, and it is that list's FIRST child like every other phrase's.
@@ -257,40 +261,34 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         )!;
         fireEvent.click(digestFolder);
 
-        expect(selections).toEqual([
-            { panel: 'summary', ref: 'revision:rv-sum-a' },
-            { panel: 'digest' }
-        ]);
+        expect(selections).toEqual([{ panel: 'summary', ref: 'revision:rv-sum-a' }, { panel: 'digest' }]);
     });
 
     it('files each Writer round as a flat Revision 1…N entry with its outstanding-findings badge', () => {
         const view = fixtureView();
-        const rounds = ['rv-extra-1', 'rv-extra-2', 'rv-extra-3', 'rv-extra-4', 'rv-extra-5'].map(
-            (id, index) => ({
-                id,
-                rev: 1,
-                created_at: `2026-11-11T11:5${index}:00.000Z`,
-                updated_at: `2026-11-11T11:5${index}:00.000Z`,
-                story_id: 's1',
-                unit_kind: 'summary' as const,
-                unit_ref: 'sum1',
-                body: { fields: { premise: `revision ${index + 1}` } },
-                run_ref: `run_writer_${index + 1}`,
-                template_ref: 't-builtin',
-                state:
-                    index === 0
-                        ? ('selected' as const)
-                        : index === 1
-                          ? ('discarded' as const)
-                          : ('competing' as const),
-                verdict_refs: []
-            })
-        );
+        const rounds = ['rv-extra-1', 'rv-extra-2', 'rv-extra-3', 'rv-extra-4', 'rv-extra-5'].map((id, index) => ({
+            id,
+            rev: 1,
+            created_at: `2026-11-11T11:5${index}:00.000Z`,
+            updated_at: `2026-11-11T11:5${index}:00.000Z`,
+            story_id: 's1',
+            unit_kind: 'summary' as const,
+            unit_ref: 'sum1',
+            body: { fields: { premise: `revision ${index + 1}` } },
+            run_ref: `run_writer_${index + 1}`,
+            template_ref: 't-builtin',
+            state: index === 0 ? ('selected' as const) : index === 1 ? ('discarded' as const) : ('competing' as const),
+            verdict_refs: []
+        }));
         const sampleView = { ...view, revisions: rounds };
 
         const selections: StorySelection[] = [];
         const { container } = render(
-            <StoryOutline view={sampleView} selection={DEFAULT_STORY_SELECTION} onSelect={(next) => selections.push(next)} />
+            <StoryOutline
+                view={sampleView}
+                selection={DEFAULT_STORY_SELECTION}
+                onSelect={(next) => selections.push(next)}
+            />
         );
 
         const summary = Array.from(container.querySelectorAll<HTMLElement>('.outline-phase')).find((element) =>
@@ -392,7 +390,11 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         const grouped = { ...fixtureView(), story: { ...fixtureStory(), summary_mode: 'groups' as const } };
         const selections: StorySelection[] = [];
         const { container } = render(
-            <StoryOutline view={grouped} selection={DEFAULT_STORY_SELECTION} onSelect={(next) => selections.push(next)} />
+            <StoryOutline
+                view={grouped}
+                selection={DEFAULT_STORY_SELECTION}
+                onSelect={(next) => selections.push(next)}
+            />
         );
 
         const phrase = Array.from(container.querySelectorAll<HTMLElement>('.outline-phase')).find((element) =>
@@ -578,15 +580,11 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         expect(screen.getByRole('button', { name: 'Revision 2 Discarded' }).getAttribute('title')).toBe(
             'Revision 2 · discarded'
         );
-        expect(screen.getByRole('button', { name: 'Revision 3' }).getAttribute('title')).toBe(
-            'Revision 3 · selected'
-        );
+        expect(screen.getByRole('button', { name: 'Revision 3' }).getAttribute('title')).toBe('Revision 3 · selected');
     });
 
     it('marks a legacy discard that has no reason, and invents none (T4/R1)', () => {
-        render(
-            <StoryOutline view={discardRound()} selection={DEFAULT_STORY_SELECTION} onSelect={() => undefined} />
-        );
+        render(<StoryOutline view={discardRound()} selection={DEFAULT_STORY_SELECTION} onSelect={() => undefined} />);
 
         // Revision 2 is `discarded` with no `discard_reason` at all (a row from before the field landed).
         // It is still marked — the marker cannot depend on the reason existing…
@@ -648,9 +646,7 @@ describe('StoryOutline — the score column is styled as a column (T3)', () => {
     /** One rule's declarations from `app.css`: comments stripped, whitespace collapsed to one line. */
     function cssRule(selector: string): string | null {
         const css = readFileSync(`${import.meta.dirname}/../styles/app.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-        const rule = css.match(
-            new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`)
-        );
+        const rule = css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`));
 
         return rule === null ? null : (rule[1] ?? '').replace(/\s+/g, ' ').trim();
     }
@@ -795,9 +791,10 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
         expect(summary.getAttribute('aria-expanded')).toBe('true');
         expect(summary.getAttribute('aria-controls')).toBe('outline-children-summary');
 
-        const folderRows = () => Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).map(
-            (element) => element.textContent
-        );
+        const folderRows = () =>
+            Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).map(
+                (element) => element.textContent
+            );
         const foldersBefore = folderRows();
 
         // U-25 — every `.outline-item--seed` sits inside a phrase: which phrase owns each row is read off the DOM,
@@ -868,8 +865,9 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
 
         expect(summary.getAttribute('aria-expanded')).toBe('true');
         expect(summary.getAttribute('aria-controls')).toBe('outline-children-summary');
-        expect(container.querySelector('#outline-children-summary')?.querySelectorAll('.outline-child').length)
-            .toBeGreaterThan(0);
+        expect(
+            container.querySelector('#outline-children-summary')?.querySelectorAll('.outline-child').length
+        ).toBeGreaterThan(0);
     });
 
     // R6 / U1 + U2 — a group row is the pane's address, and the address is the row's id, not its position. The
@@ -902,10 +900,7 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
         // folded-and-reopened phrase never strands the content column on a group the Author left.
         fireEvent.click(phraseHeader(container, 'Summary'));
 
-        expect(selections).toEqual([
-            { panel: 'summary', ref: 'summary-group:grp-premise' },
-            { panel: 'summary' }
-        ]);
+        expect(selections).toEqual([{ panel: 'summary', ref: 'summary-group:grp-premise' }, { panel: 'summary' }]);
     });
 });
 
@@ -1001,10 +996,8 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
 
         expect(started.queryByTestId('outline-plotlines-start')).toBeNull();
         expect(started.getByTestId('outline-plotlines-state').textContent).toBe('started');
-        expect(
-            started.getByTestId('outline-plotlines-state').getAttribute('title')
-        ).toBe(
-            'Phrase 2 has started: its Seed is copied, and its chapter entries are the surface you revise.'
+        expect(started.getByTestId('outline-plotlines-state').getAttribute('title')).toBe(
+            'Plotlines has started: its Seed is copied, and its chapter entries are the surface you revise.'
         );
     });
 
@@ -1020,7 +1013,7 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
         // A classic book's Phrase ② row must say which surface the pane opens, because the SAME flag drives both
         // pipelines and only the dial decides whether the Author sees entries or §4.3 records.
         expect(container.querySelector('[data-testid="outline-plotlines-state"]')?.getAttribute('title')).toBe(
-            'Phrase 2 is running on the classic plotline tools: the pane shows the §4.3 records, not chapter entries.'
+            'Plotlines is running on the classic plotline tools: the pane shows the §4.3 records, not chapter entries.'
         );
         // And with the dial off, the phrase has no ENTRY rows: its records belong to the pane, not the rail. U-25
         // changes what "no rows" means — the phrase's own list exists, and it holds exactly the Seed row, because a
@@ -1185,7 +1178,9 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
         // And the numbered rail itself holds no Characters row to compete with it. T6 (2026-11-28) adds Phrase ③,
         // Narrative — a third phrase, and still no Characters row anywhere on the numbered rail.
         expect(
-            Array.from(container.querySelectorAll('.outline-item--phrase .outline-name')).map((name) => name.textContent)
+            Array.from(container.querySelectorAll('.outline-item--phrase .outline-name')).map(
+                (name) => name.textContent
+            )
         ).toEqual(['Summary', 'Plotlines', 'Narrative']);
     });
 });
@@ -1205,16 +1200,12 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
 // rows are the wire's kinds, never the rows themselves (the pane owns the entry list, and a rail that counted
 // entries beside a book would imply the per-story filter T2 forbids).
 // ---------------------------------------------------------------------------
-describe('StoryOutline — the rail\'s Knowledge section (T2, R1)', () => {
+describe("StoryOutline — the rail's Knowledge section (T2, R1)", () => {
     /** The section as the rail draws it, over any story frame the caller names. */
     function renderKnowledge(view: StoryViewData = fixtureView()) {
         const selections: StorySelection[] = [];
         const rendered = render(
-            <StoryOutline
-                view={view}
-                selection={DEFAULT_STORY_SELECTION}
-                onSelect={(next) => selections.push(next)}
-            />
+            <StoryOutline view={view} selection={DEFAULT_STORY_SELECTION} onSelect={(next) => selections.push(next)} />
         );
 
         return { ...rendered, selections };
@@ -1260,7 +1251,10 @@ describe('StoryOutline — the rail\'s Knowledge section (T2, R1)', () => {
     it('lists no entries and no counts under the section, in any book (the pane owns the rows)', () => {
         const books: Array<[string, StoryViewData]> = [
             ['the fixture book', fixtureView()],
-            ['a book with no rows of its own', { ...fixtureView(), plotlines: [], chapters: [], verdicts: [], ideas: [] }],
+            [
+                'a book with no rows of its own',
+                { ...fixtureView(), plotlines: [], chapters: [], verdicts: [], ideas: [] }
+            ],
             ['a book with no Summary yet', { ...fixtureView(), summary: null }]
         ];
 
@@ -1272,9 +1266,11 @@ describe('StoryOutline — the rail\'s Knowledge section (T2, R1)', () => {
             // No child rows of any kind (`outline-child` is what a phrase's entries are), and no count chip.
             expect(section.querySelectorAll('.outline-child, .outline-ready, .outline-start')).toHaveLength(0);
             // And the three rows are still exactly the three kinds, so an unread frame is not a hidden frame.
-            expect(
-                Array.from(section.querySelectorAll('.outline-name')).map((name) => name.textContent)
-            ).toEqual(['Characters', 'Locations', 'Items']);
+            expect(Array.from(section.querySelectorAll('.outline-name')).map((name) => name.textContent)).toEqual([
+                'Characters',
+                'Locations',
+                'Items'
+            ]);
 
             unmount();
         }
@@ -1354,9 +1350,7 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
     });
 
     it('names each group row by its title, current revision and state the wire reports (U6)', () => {
-        render(
-            <StoryOutline view={groupView()} selection={DEFAULT_STORY_SELECTION} onSelect={() => undefined} />
-        );
+        render(<StoryOutline view={groupView()} selection={DEFAULT_STORY_SELECTION} onSelect={() => undefined} />);
 
         // The accessible name is composed from the row's text (title, its current revision, then one state word,
         // then the badge's own label) — never an `aria-label`, which would replace the name and swallow the badge.
@@ -1485,19 +1479,13 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
         // U-25 — six rows: the Seed first, then the five groups. The promise of the test is unchanged for every row,
         // and the Seed row is held to it too (a leaf, one BUTTON, nothing interactive inside it).
         expect(rows).toHaveLength(6);
-        expect(rows.map((row) => row.tagName)).toEqual([
-            'BUTTON',
-            'BUTTON',
-            'BUTTON',
-            'BUTTON',
-            'BUTTON',
-            'BUTTON'
-        ]);
+        expect(rows.map((row) => row.tagName)).toEqual(['BUTTON', 'BUTTON', 'BUTTON', 'BUTTON', 'BUTTON', 'BUTTON']);
         // Nothing interactive hides inside any row — the four scored rows, the unscored one and the Seed alike.
         expect(
             rows.map((row) =>
-                Array.from(row.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"]'))
-                    .map((element) => element.tagName)
+                Array.from(
+                    row.querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"]')
+                ).map((element) => element.tagName)
             )
         ).toEqual([[], [], [], [], [], []]);
         // …and the score itself is a span, so its `aria-label` adds to the row's name rather than splitting it.
@@ -1580,8 +1568,12 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
 
         // Two phrases, two Seed rows, one per list — and each row still wears the rail's Seed class, so the
         // stylesheet's rule for a Seed row is the rule for this row (`app.css`'s `.outline-item--seed`).
-        const summarySeed = container.querySelector<HTMLElement>('#outline-children-summary [data-testid="outline-seed"]')!;
-        const plotlinesSeed = container.querySelector<HTMLElement>('#outline-children-plotlines [data-testid="outline-seed"]')!;
+        const summarySeed = container.querySelector<HTMLElement>(
+            '#outline-children-summary [data-testid="outline-seed"]'
+        )!;
+        const plotlinesSeed = container.querySelector<HTMLElement>(
+            '#outline-children-plotlines [data-testid="outline-seed"]'
+        )!;
 
         expect(summarySeed.querySelector('.outline-name')?.textContent).toBe('Seed');
         expect(plotlinesSeed.querySelector('.outline-name')?.textContent).toBe('Seed');

@@ -16,7 +16,8 @@ const settings = (overrides: Partial<LoopSettings> = {}): LoopSettings => ({
     ...overrides
 });
 
-const select = () => screen.getByRole('combobox', { name: /maximum threads the loop runs at once/i }) as HTMLSelectElement;
+const select = () =>
+    screen.getByRole('combobox', { name: /maximum threads the loop runs at once/i }) as HTMLSelectElement;
 
 describe('LoopLimitControl — S-5’s ceiling, edited', () => {
     it('shows the ceiling in effect, and offers the stance set around the shipped default', () => {

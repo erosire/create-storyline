@@ -85,9 +85,7 @@ describe('story-nav — the Seed is a synthetic child ref, not a panel (U-25)', 
             'narrative',
             'chapters'
         ]);
-        expect(
-            ALL_STORY_PHRASES.map((phrase) => phrase.title).includes('Seed')
-        ).toBe(false);
+        expect(ALL_STORY_PHRASES.map((phrase) => phrase.title).includes('Seed')).toBe(false);
     });
 });
 
@@ -112,10 +110,13 @@ describe('story-nav — the Seed ref survives routing on every phrase (U-25)', (
 
         expect(selectionExists(noRead, { panel: 'plotlines', ref: phraseSeedRef() })).toBe(true);
         expect(
-            selectionExists({ ...view, phraseDetail: null, phraseDetailError: 'the phrase read answered 503' }, {
-                panel: 'plotlines',
-                ref: phraseSeedRef()
-            })
+            selectionExists(
+                { ...view, phraseDetail: null, phraseDetailError: 'the phrase read answered 503' },
+                {
+                    panel: 'plotlines',
+                    ref: phraseSeedRef()
+                }
+            )
         ).toBe(true);
         // The default selection is untouched: no ref, the phrase's own Overview.
         expect(DEFAULT_STORY_SELECTION).toEqual({ panel: 'summary' });
@@ -139,16 +140,16 @@ describe('story-nav — the content area says WHICH phrase’s Seed is open (U-2
     it('titles each phrase’s Seed with the phrase label, and nothing else', () => {
         const view = phraseTwoStarted();
 
-        expect(phraseLabel(ALL_STORY_PHRASES[0]!)).toBe('Phrase 1 — Summary');
-        expect(phraseLabel(ALL_STORY_PHRASES[1]!)).toBe('Phrase 2 — Plotlines');
-        expect(selectionTitle(view, { panel: 'summary', ref: phraseSeedRef() })).toBe('Phrase 1 — Summary · Seed');
-        expect(selectionTitle(view, { panel: 'plotlines', ref: phraseSeedRef() })).toBe('Phrase 2 — Plotlines · Seed');
+        expect(phraseLabel(ALL_STORY_PHRASES[0]!)).toBe('Summary');
+        expect(phraseLabel(ALL_STORY_PHRASES[1]!)).toBe('Plotlines');
+        expect(selectionTitle(view, { panel: 'summary', ref: phraseSeedRef() })).toBe('Summary · Seed');
+        expect(selectionTitle(view, { panel: 'plotlines', ref: phraseSeedRef() })).toBe('Plotlines · Seed');
         // Phrase ③ inherits the row from the phrase list, and the title with it — nothing about the naming is
         // hard-coded to the two phrases the rail renders today.
-        expect(selectionTitle(view, { panel: 'chapters', ref: phraseSeedRef() })).toBe('Phrase 3 — Chapters · Seed');
+        expect(selectionTitle(view, { panel: 'chapters', ref: phraseSeedRef() })).toBe('Chapters · Seed');
         // The phrase header itself still titles as the Overview, so the two rows are distinguishable.
-        expect(selectionTitle(view, { panel: 'summary' })).toBe('Phrase 1 — Summary');
-        expect(selectionTitle(view, { panel: 'plotlines' })).toBe('Phrase 2 — Plotlines');
+        expect(selectionTitle(view, { panel: 'summary' })).toBe('Summary');
+        expect(selectionTitle(view, { panel: 'plotlines' })).toBe('Plotlines');
     });
 
     it('marks nothing, because a Seed is pinned truth rather than work (P5)', () => {
@@ -196,12 +197,12 @@ describe('story-nav — the directive bar addresses the Seed the Author is stand
         expect(directiveFocus(groupedSummary(), { panel: 'plotlines', ref: phraseSeedRef() }).refs).toEqual([]);
         // A chapter entry on the same panel still addresses ITSELF, so the seed branch did not displace the entry
         // branch it sits above.
-        expect(
-            directiveFocus(view, { panel: 'plotlines', ref: 'plotlines-group:entry-chapter_1' }).refs
-        ).toEqual(['entry-chapter_1']);
+        expect(directiveFocus(view, { panel: 'plotlines', ref: 'plotlines-group:entry-chapter_1' }).refs).toEqual([
+            'entry-chapter_1'
+        ]);
         // Phrase ①'s group ref still addresses its group, for the same reason.
-        expect(
-            directiveFocus(groupedSummary(), { panel: 'summary', ref: 'summary-group:grp-theme' }).refs
-        ).toEqual(['grp-theme']);
+        expect(directiveFocus(groupedSummary(), { panel: 'summary', ref: 'summary-group:grp-theme' }).refs).toEqual([
+            'grp-theme'
+        ]);
     });
 });

@@ -30,13 +30,18 @@ import { WORKSPACE_KNOWLEDGE_CATEGORIES } from '../../types';
 // R11 (2026-11-29) — the PHRASE CATALOG ROW. Custom phrases are workspace data (`GET /phrases` answers
 // `custom: true` for the ones an Author added), and the rail, the pane titles and the crew's attribution
 // all read the desk's own spec list off those rows, so the row shape is imported rather than re-typed.
-import type { PhraseCatalogEntry, WorkspaceKnowledgeFrame } from '../api';
+import type { PhraseCatalogEntry, PhraseInstanceRow, WorkspaceKnowledgeFrame } from '../api';
 import type { PhraseGroupRow, PhraseLockActor } from './story-contract';
 import {
     buildRevisionUnits,
     findingAppliesToRevision,
     findingGroups,
     findingRevisionScope,
+    // U4 (2026-11-29) — the rail's per-phrase "N findings to approve" count is cut to the focused instance by the
+    // SAME filter the panes use, so a mark on `Summary 2` counts Summary 2's rows (see `StoryOutline.tsx:1102`:
+    // attention rides the focused row only). One rule, cited at its definition in `story-contract.ts`.
+    findingsForPhraseInstance,
+    focusedPhraseInstanceId,
     groupBlockingFindings,
     // R1 — the lock selectors, shared with the group pane's badge (`SummaryGroupPane`) so the rail's mark and
     // the pane's badge are two readings of one rule rather than two rules.
@@ -83,11 +88,17 @@ import {
     summaryIsCompiled,
     phraseGroupById,
     phraseGroups,
+    // D-76 — the ONE instance-row sort (see `railPhraseTree`); the rail must order instances exactly as the
+    // panes list them, including a payload with no catalog `order`.
+    phraseInstancesInOrder,
     phraseReadLanded,
     selectedSummaryRevision,
     summaryBlockingFindings,
     summaryScopeContext
 } from './story-contract';
+// U2 - `phraseInstanceLabel` is the ONE place an instance row becomes a word, so a pane heading spells the
+// instance exactly as the rail row does. story-contract imports nothing from here, so this is a one-way edge.
+import { phraseInstanceLabel } from './story-contract';
 import type { FindingRevisionScope, PhaseLockReceipt, RevisionUnit, StoryViewData } from './story-contract';
 // R10 — the CREW's phrase vocabulary. The projection ships a phrase KEY (`api.ts:RunPhraseKey`) and the row shape
 // that carries it (`api.ts:ProjectedRun`); the WORDS stay here, in the rail's own list, so a rail that renumbers
@@ -161,10 +172,25 @@ export type StoryPanelKey = StoryPhraseKey | StoryFolderKey | StoryKnowledgeKey;
 /**
  * What the content area is showing. `ref` names one entry inside a phrase (the phrase's Seed, a cast member, a
  * plotline, a chapter); absent means the phrase's own overview. A folder never carries a ref.
+ *
+ * S2 (2026-11-29) — TWO INSTANCE FIELDS, and both are needed because the rail now points at ROWS.
+ *
+ * `phrase` is the instance this selection ADDRESSES: the rail's row id, which is what the frame's `?phrase=` carries
+ * and what every write body the pane sends addresses. It is not folded into `ref` because `ref` already means "a row
+ * INSIDE the phrase" (a group, a chapter entry), and one token carrying two addresses is how a selection resolves to
+ * the wrong record. Absent means the server's default instance — the frame every book had before instances existed.
+ *
+ * `seedFrom` is a one-shot: the instance whose Seed a NEW phrase being started should come from. The rail's
+ * "start a phrase from this Seed" press writes it on the child phrase's Seed selection, and the Seed pane reads it
+ * once to preselect its seed-source picker. It is deliberately NOT part of identity (see the note on the identity
+ * helpers below): two presses of the same row's spawn button are the same destination with a different Seed picked,
+ * and treating the field as identity would re-mount a pane the Author is still typing in.
  */
 export interface StorySelection {
     panel: StoryPanelKey;
     ref?: string;
+    phrase?: string;
+    seedFrom?: string;
 }
 
 export const DEFAULT_STORY_SELECTION: StorySelection = { panel: 'summary' };
@@ -259,6 +285,28 @@ export interface StoryPhraseSpec {
     custom?: boolean;
     /** What the phrase means, in its own words — the create form's hint and the pane's one-line blurb. */
     description?: string;
+    // -------------------------------------------------------------------------
+    // S2 (2026-11-29) — THE SPEC MAY NOW BE AN INSTANCE. The rail used to list KINDS (one row per key, `number`
+    // being its rung in the preset pipeline). It lists ROWS now, and a row carries an id, an ordinal, a projected
+    // name and the lineage edge that says where in the tree it hangs. All five are OPTIONAL, and that is the
+    // compatibility seam: a spec built off the catalog (`railPhraseSpecs`, the pre-instance list the rail still
+    // shows while the instance read is out) simply has none of them, and every surface that renders one of these
+    // fields renders nothing when it is absent.
+    // -------------------------------------------------------------------------
+    /** THE row id — the address every read's `?phrase=` and every start body's `phrase_id` carries. */
+    id?: string;
+    /** THE name the rail prints: the projection's `label`, verbatim. Never rebuilt here. */
+    label?: string;
+    /** The per-Story, per-kind ordinal ("Summary 2"). Display only — `(key, instance)` is not an address. */
+    instance?: number;
+    /** The instance this one was seeded FROM; absent means top-level (seeded from outside the tree). */
+    parentId?: string;
+    /** This instance's own sign-off — the per-instance half of what the Accept writes. */
+    signedOff?: boolean;
+    /** This instance's Seed provenance, when the row records one. */
+    seedSource?: 'custom' | 'compiled';
+    /** Which compiled combination of the parent this Seed was composed from. */
+    seedFromVectorHash?: string;
 }
 
 /**
@@ -379,17 +427,22 @@ export const STORY_FOLDERS: readonly StoryFolderSpec[] = [
 ];
 
 /**
- * The rail's label for a phrase: "Phrase 1 — Summary", or just the title for a phrase with no number.
- *
- * R11 — THE NUMBER IS ONLY PRINTED WHEN THERE IS ONE. A custom phrase is a loop the Author added, not a
- * rung of the preset pipeline, so numbering it ①/②/③ would claim a place in a sequence the catalog never
- * assigned it. `number: 0` is how {@link phraseSpecFor} spells that, and this function is the ONE place
- * that turns a spec into words — the rail's row, a pane's heading, the Seed child's title and the crew's
- * attribution line all call it, so the fallback is uniform by construction rather than four copies of the
- * same ternary.
+ * The rail's label for a phrase: its OWN name — the projection's `label` for an instance ("Summary 1"), the
+ * kind's title for a catalog row ("Summary"), or the catalog key for a custom the Author named. The old
+ * `Phrase N — Title` spelling is gone (S2); see the body for the rule.
  */
 export function phraseLabel(spec: StoryPhraseSpec): string {
-    return spec.number > 0 ? `Phrase ${spec.number} — ${spec.title}` : spec.title;
+    // S2 (2026-11-29) RETIRES THE `Phrase N — Title` FORM. The number was a rung in a three-step pipeline, and the
+    // pipeline is a family tree now: "Phrase 1, Phrase 2, Phrase 3 labelling here is not quite right. There could be
+    // Summary 1, Summary 2, and then from Summary 1, Summary 2, users can sample out Plotline 1, Plotline 2." The
+    // server projects the name (`api.ts:PhraseInstanceRow.label`) and the desk prints it VERBATIM, so this function
+    // is still the ONE place that turns a spec into words — the rail's row, a pane's heading, the Seed child's title
+    // and the crew's attribution line all call it — and it never invents a number the wire did not send. A spec with
+    // no label (a kind-level row off `railPhraseSpecs`, or a custom phrase) prints its title, which is the honest
+    // word it printed before; `number` survives only as sort data for the fallback list, never as a printed label.
+    const label = (spec.label ?? '').trim();
+
+    return label.length > 0 ? label : spec.title;
 }
 
 /**
@@ -434,6 +487,175 @@ export function railPhraseSpecs(catalog: PhraseCatalogEntry[] | null | undefined
     return [...STORY_PHRASES, ...customs.filter((row) => !presetKeys.has(row.key))];
 }
 
+// ---------------------------------------------------------------------------
+// S2 (2026-11-29) — THE RAIL IS A TREE OF INSTANCES
+//
+// WHAT CHANGED, IN THE Author's words: "Phrase 2 is displaying under Phrase 1. This is incorrect. In term of
+// logic, There is no linkage … It is like a family tree, where any version of compiled summary 1 can be used to
+// generate out plotline 1, plotline 2, plotline 3." So the rail no longer lists KINDS with a fixed rung (①②③,
+// Plotlines always under Summary); it lists ROWS, names each by the server's `label`, and nests a row under the
+// instance ITS SEED CAME FROM (`parent_phrase_id`) — or leaves it at the top level when its Seed came from
+// somewhere outside the tree, which is exactly the case the fixed nesting used to get wrong.
+//
+// WHY THE TREE BUILDS HERE AND NOT IN THE COMPONENT: the ordering rules are data, not layout — roots in catalog
+// `order` then creation order, children under their parent in the same order, and a parent the read does not carry
+// treated as no parent at all. Pinning that as a pure function means the rail cannot silently renumber the tree on
+// a refetch, and a test can assert the shape without a DOM.
+//
+// WHY `number` SURVIVES ON THE SPEC: the fallback list (`railPhraseSpecs`) is what the rail shows while the
+// instance read is out, and the preset pipeline's numbers still ORDER that list. They are sort data now. Nothing
+// prints them — `phraseLabel` stopped, and the rail's index chip is gone.
+// ---------------------------------------------------------------------------
+
+/**
+ * THE RAIL ROW FOR ONE INSTANCE ROW. `title` is the kind's word (a pane that talks about the PHRASE says
+ * "Plotlines"); `label` is the row's name (a rail that points at ONE row says "Plotlines 2"), and both come off
+ * the wire — this function derives nothing the server did not send.
+ */
+export function phraseInstanceSpec(row: PhraseInstanceRow): StoryPhraseSpec {
+    // The KIND's word comes from the desk's own vocabulary (`phraseTitleFor`), which for a custom key answers the
+    // key itself — and a row carries the title the catalog had AT CREATION, which is the better word for a lane the
+    // desk has no list entry for. So: preset → the preset's title, custom → the row's own title, or the key.
+    const kindTitle = phraseTitleFor(row.key);
+    const rowTitle = (row.title ?? '').trim();
+
+    return {
+        key: row.key,
+        // The preset's rung, kept as sort data for the fallback list; a custom kind has none, and 0 says so.
+        number: STORY_PHRASES.find((preset) => preset.key === row.key)?.number ?? 0,
+        title: kindTitle === row.key && rowTitle.length > 0 ? rowTitle : kindTitle,
+        label: row.label,
+        instance: row.instance,
+        id: row.id,
+        parentId: row.parent_phrase_id ?? undefined,
+        signedOff: row.signed_off === true,
+        ...(row.seed_source === 'custom' || row.seed_source === 'compiled' ? { seedSource: row.seed_source } : {}),
+        ...(row.seed_from_vector_hash ? { seedFromVectorHash: row.seed_from_vector_hash } : {}),
+        // A row whose kind is not one of the desk's presets is a phrase the Author added — the same flag the
+        // catalog carries, read off the row rather than guessed from its key.
+        ...(phraseSpecFor(row.key) === undefined ? { custom: true } : {})
+    };
+}
+
+/** One rail row plus the instances seeded FROM it — the fold the rail renders. */
+export interface StoryPhraseNode {
+    spec: StoryPhraseSpec;
+    children: StoryPhraseNode[];
+}
+
+/**
+ * THE RAIL'S TREE: instances nested by `parent_phrase_id`, roots in catalog order then creation order.
+ *
+ * THE THREE RULES THAT MATTER, and each is a defect the fixed rail had:
+ *   - A CHILD ROW IS UNDER ITS OWN PARENT, not under its kind's ancestor. `parent_phrase_id` is the Seed's origin
+ *     ("Summary 1 → Plotlines 1, Plotlines 2" and "Summary 2 → Plotlines 3"), and an instance with NO parent sits
+ *     at the top level even when its kind is Plotlines — the old "Plotlines always under Summary" nesting is the
+ *     claim the Author called incorrect.
+ *   - A PARENT THE READ DOES NOT CARRY IS NO PARENT. A row whose `parent_phrase_id` names a deleted or unfetched
+ *     instance would otherwise vanish from the rail (no parent to hang on, and a child list nobody can reach), so
+ *     it is filed as a root. Losing a row is worse than a flat list.
+ *   - THE ORDER IS THE SERVER'S, not the tree's. Catalog `order`, then the per-kind ordinal, then the row id —
+ *     the same order `story-contract.phraseInstancesInOrder` gives the picker, so the rail and the picker cannot
+ *     number the same book two ways. Children keep that order inside their parent.
+ *
+ * `instances === null`/absent means the read has not landed, and the answer is the KIND list (`railPhraseSpecs`)
+ * as unchilded roots — the rail the desk showed before instances existed, never an empty rail. Customs with no
+ * instance row keep their top-level position off the catalog for the same reason.
+ */
+export function railPhraseTree(
+    catalog: PhraseCatalogEntry[] | null | undefined,
+    instances: PhraseInstanceRow[] | null | undefined
+): StoryPhraseNode[] {
+    const rows = instances ?? null;
+
+    if (rows === null) {
+        return railPhraseSpecs(catalog).map((spec) => ({ spec, children: [] }));
+    }
+
+    // D-76 — the sort is the CONTRACT's, not a second copy: `phraseInstancesInOrder` is total even when the
+    // instance read carries no catalog `order` (it falls back to first-appearance rank), and the rail's rows are
+    // the same rows the panes list. Two sorts that disagree on an order-less payload put the rail's lit row and
+    // the pane's body on different instances, which is exactly the D-71 bug this feature is fixing.
+    const ordered = phraseInstancesInOrder(rows);
+    const nodes = new Map<string, StoryPhraseNode>(
+        ordered.map((row) => [row.id, { spec: phraseInstanceSpec(row), children: [] }])
+    );
+    const roots: StoryPhraseNode[] = [];
+
+    for (const row of ordered) {
+        const node = nodes.get(row.id) as StoryPhraseNode;
+        const parentId = row.parent_phrase_id ?? undefined;
+        const parent = parentId === undefined ? undefined : nodes.get(parentId);
+
+        // A row that is its own parent (a write the server would not make, but the rail must not loop) is a root.
+        if (parent === undefined || parentId === row.id) roots.push(node);
+        else parent.children.push(node);
+    }
+
+    // A KIND with no instance row is still a rail row (U2). Started kinds render as their instances above, so a
+    // kind nobody started yet — an unstarted Narrative, or a phrase the Author added through `POST /phrases` and
+    // never opened — keeps its kind-level row below them, in the rail's own order. Dropping it would make the add
+    // look like it had not taken, and would leave the Author no row to press "+ phrase" from.
+    const listedKeys = new Set<string>(ordered.map((row) => row.key));
+
+    for (const spec of railPhraseSpecs(catalog)) {
+        if (!listedKeys.has(spec.key)) roots.push({ spec, children: [] });
+    }
+
+    return roots;
+}
+
+/**
+ * THE FLAT WALK of {@link railPhraseTree}: every row, parent first, at the depth it renders.
+ *
+ * The rail's `<ol>` is recursive markup, and a flattened list is what the keyboard, the fold state and a test all
+ * want: one array in visual order, so "Plotlines 2 sits under Summary 1 at depth 1" is an assertion about an index
+ * and a number rather than about nested DOM.
+ */
+export interface StoryPhraseFlatRow {
+    node: StoryPhraseNode;
+    /** 0 for a top-level row; 1 for a row nested under one parent, and so on. */
+    depth: number;
+}
+
+export function flattenPhraseTree(tree: StoryPhraseNode[]): StoryPhraseFlatRow[] {
+    const rows: StoryPhraseFlatRow[] = [];
+
+    const walk = (nodes: StoryPhraseNode[], depth: number): void => {
+        for (const node of nodes) {
+            rows.push({ node, depth });
+            walk(node.children, depth + 1);
+        }
+    };
+
+    walk(tree, 0);
+
+    return rows;
+}
+
+/**
+ * The kind the rail's "start a child from this Seed" press opens: the NEXT kind in catalog order, or the same kind
+ * when the row is already the last one (the Author starting a second Narrative has no downstream phrase to open).
+ *
+ * WHY CATALOG ORDER AND NOT A HARDCODED summary→plotlines→narrative chain: the same reason the picker's candidates
+ * use it — the order is the server's data, and a kind the server adds gets the rule with no desk branch (P15).
+ */
+export function railSpawnTarget(
+    spec: StoryPhraseSpec,
+    catalog: PhraseCatalogEntry[] | null | undefined
+): StoryPhraseKey {
+    const order = (catalog ?? [])
+        .filter((row) => row.enabled !== false)
+        .sort((left, right) => left.order - right.order);
+    const own = order.find((row) => row.key === spec.key);
+
+    if (own === undefined) return spec.key;
+
+    const next = order.find((row) => row.order > own.order);
+
+    return next === undefined ? spec.key : next.key;
+}
+
 /**
  * The spec a PANEL addresses — preset, custom, or nothing the desk has words for.
  *
@@ -467,10 +689,7 @@ export function phraseSpecFor(
  * behind it → the key itself. A key is always better than a blank, and always better than guessing "the
  * Summary" — guessing is the default R4 retired.
  */
-export function phraseTitleFor(
-    key: string,
-    catalog?: PhraseCatalogEntry[] | null | undefined
-): string {
+export function phraseTitleFor(key: string, catalog?: PhraseCatalogEntry[] | null | undefined): string {
     const spec = phraseSpecFor(key, catalog);
 
     if (spec !== undefined) return spec.title;
@@ -506,7 +725,7 @@ export const phraseSeedRef = (): string => PHRASE_SEED_REF;
 export const isPhraseSeedRef = (ref: string | undefined): boolean => ref === PHRASE_SEED_REF;
 
 /**
- * THE ONE TITLE A PHRASE'S SEED CARRIES: `Phrase 1 — Summary · Seed`, the phrase label and the row's own name.
+ * THE ONE TITLE A PHRASE'S SEED CARRIES: `Summary 1 · Seed`, the instance label and the row's own name.
  *
  * U-25 — WHY IT IS EXPORTED. Three surfaces used to compose this string by hand: `selectionTitle` below (the content
  * area's title), `story-folders.tsx`'s Phrase ① Seed pane, and `PhraseSeedPane.tsx`'s heading for every other
@@ -517,6 +736,32 @@ export const isPhraseSeedRef = (ref: string | undefined): boolean => ref === PHR
  */
 export function phraseSeedTitle(phrase: StoryPhraseSpec): string {
     return `${phraseLabel(phrase)} · Seed`;
+}
+
+/**
+ * THE heading a phrase pane prints: the INSTANCE the rail focused, or the kind's title when it focused none.
+ *
+ * WHY NOT A NUMBER. U2 turned each kind into a family of instances ("Summary 1, Summary 2, and from Summary 1 a
+ * Plotlines"), so `Phrase 3 — Narrative` is wrong twice over: it numbers a rung of a pipeline that is a tree, and it
+ * names one instance while the frame may be showing another. The word is the PROJECTION's
+ * (`api.ts:PhraseInstanceRow.label`), printed verbatim through the same rule the rail row uses, so a pane heading
+ * and the rail row above it cannot say two things about one click.
+ *
+ * WHY THE FOCUSED ROW AND NOTHING ELSE. `view.activePhraseId` is the instance the Author's last rail press addressed
+ * (`state.ts:setActivePhrase`). With no focus the pane is showing the kind's default rows and the honest word is the
+ * kind's title ("Narrative") — never an ordinal the desk invented. A surface whose own records are named differently
+ * from its rail row (the §4.6 chapters under the Narrative row) passes that word as `fallback`.
+ */
+export function phrasePaneTitle(
+    view: Pick<StoryViewData, 'phraseInstances' | 'activePhraseId'>,
+    key: StoryPhraseKey,
+    fallback?: string
+): string {
+    const row = (view.phraseInstances ?? []).find((candidate) => candidate.id === view.activePhraseId);
+
+    if (row !== undefined && row.key === key) return phraseInstanceLabel(row);
+
+    return fallback ?? phraseTitleFor(key);
 }
 
 // ---------------------------------------------------------------------------
@@ -824,10 +1069,7 @@ export function parseSummaryRevisionRef(ref: string | undefined): string | undef
 }
 
 /** The rail's revision selection, resolved against the live rows. */
-export function summaryRevisionFocus(
-    view: StoryViewData,
-    selection: StorySelection
-): SummaryRevisionEntry | undefined {
+export function summaryRevisionFocus(view: StoryViewData, selection: StorySelection): SummaryRevisionEntry | undefined {
     if (selection.panel !== 'summary') return undefined;
 
     const id = parseSummaryRevisionRef(selection.ref);
@@ -959,10 +1201,7 @@ export function parseSummaryGroupRef(ref: string | undefined): string | undefine
 export const phraseLoaded = phraseReadLanded;
 
 /** The rail's group selection, resolved against the live rows; `undefined` names no live group. */
-export function summaryGroupFocus(
-    view: StoryViewData,
-    selection: StorySelection
-): PhraseGroupRow | undefined {
+export function summaryGroupFocus(view: StoryViewData, selection: StorySelection): PhraseGroupRow | undefined {
     if (selection.panel !== 'summary') return undefined;
 
     const id = parseSummaryGroupRef(selection.ref);
@@ -1029,9 +1268,7 @@ export function summaryGroupEntries(view: StoryViewData): SummaryGroupEntry[] {
         written: isGroupWritten(group),
         // T3 — read through the contract's selectors, so the rail's number is the SAME read the group pane
         // prints and neither sorts `scores` or rounds it its own way.
-        ...(groupScorePercent(group) === undefined
-            ? {}
-            : { score: groupScorePercent(group) as number }),
+        ...(groupScorePercent(group) === undefined ? {} : { score: groupScorePercent(group) as number }),
         ...(groupPreviousScorePercent(group) === undefined
             ? {}
             : { previousScore: groupPreviousScorePercent(group) as number }),
@@ -1041,7 +1278,9 @@ export function summaryGroupEntries(view: StoryViewData): SummaryGroupEntry[] {
         ...(isGroupLocked(group)
             ? {
                   locked: true as const,
-                  ...(groupLockActor(group) === undefined ? {} : { lockedBy: groupLockActor(group) as PhraseLockActor }),
+                  ...(groupLockActor(group) === undefined
+                      ? {}
+                      : { lockedBy: groupLockActor(group) as PhraseLockActor }),
                   ...(groupLockRevision(group) === undefined
                       ? {}
                       : { lockedRevision: groupLockRevision(group) as number })
@@ -1091,10 +1330,7 @@ export function parsePlotlineGroupRef(ref: string | undefined): string | undefin
 }
 
 /** The rail's chapter-entry selection, resolved against the live rows; `undefined` names no live entry. */
-export function plotlineGroupFocus(
-    view: StoryViewData,
-    selection: StorySelection
-): PhraseGroupRow | undefined {
+export function plotlineGroupFocus(view: StoryViewData, selection: StorySelection): PhraseGroupRow | undefined {
     if (selection.panel !== 'plotlines') return undefined;
 
     const id = parsePlotlineGroupRef(selection.ref);
@@ -1186,7 +1422,6 @@ export function plotlineRailEntries(view: StoryViewData): PlotlineRailEntry[] {
     }));
 }
 
-
 /**
  * T6 (2026-11-28) — PHRASE ③'s rail children: the chapter PROSE entries, spelled exactly like Phrase ②'s above.
  *
@@ -1211,10 +1446,7 @@ export function parseNarrativeGroupRef(ref: string | undefined): string | undefi
 }
 
 /** The rail's Phrase ③ entry selection, resolved against the live rows; `undefined` names no live entry. */
-export function narrativeGroupFocus(
-    view: StoryViewData,
-    selection: StorySelection
-): PhraseGroupRow | undefined {
+export function narrativeGroupFocus(view: StoryViewData, selection: StorySelection): PhraseGroupRow | undefined {
     if (selection.panel !== 'narrative') return undefined;
 
     const id = parseNarrativeGroupRef(selection.ref);
@@ -1305,12 +1537,9 @@ export function narrativeRailEntries(view: StoryViewData): NarrativeRailEntry[] 
             : {}),
         // The score is the Reader's mark on the PROSE, which is the number T3's Critic/Reader pass exists to move;
         // the key is added only when a pass has produced one, so an unscored chapter keeps the row it had.
-        ...(groupScorePercent(entry) === undefined
-            ? {}
-            : { score: groupScorePercent(entry) as number })
+        ...(groupScorePercent(entry) === undefined ? {} : { score: groupScorePercent(entry) as number })
     }));
 }
-
 
 /**
  * True while a Summary round has not settled: drafts are still `drafted`/`competing`, or a Writer is
@@ -1866,10 +2095,24 @@ export function storyAttention(view: StoryViewData): StoryAttention[] {
         // their phrase panes, an Author scanning the rail needs to know WHICH loop is waiting, and a
         // finding that names no phrase lands on the phase the loop is in (`findingsPanel`) rather than on a
         // panel nobody can click.
+        // U4 — and THAT PHRASE means the ROW the mark is drawn on, not the kind: the count below is cut to the
+        // focused instance by `story-contract.findingsForPhraseInstance`, the one filter every findings surface
+        // reads. The per-CHAPTER marks under it stay chapter-addressed on purpose: a chapter row is a record of
+        // this Story, not of one instance, and the pane it opens does the instance cut itself.
         for (const [panel, rows] of findingsByPanel(view, findings)) {
+            // U4 (2026-11-29) — THE COUNT IS THE FOCUSED INSTANCE'S, not the kind's. `StoryOutline.tsx:1102` paints
+            // this mark on the FOCUSED row only ("attention is a read of THIS frame's rows"), and since U2 a kind
+            // has several live rows — so a mark reading "3 findings to approve" on `Summary 2` while two of them
+            // are Summary 1's is a number over a list the Author cannot open. `focusedPhraseInstanceId` answers the
+            // row this very mark is drawn on, and `findingsForPhraseInstance` keeps every row that names no
+            // instance, which is the whole pre-instance list on a book that has never had a second Summary.
+            const scoped = findingsForPhraseInstance(rows, focusedPhraseInstanceId(view, panel));
+
+            if (scoped.length === 0) continue;
+
             add({
                 panel,
-                label: `${rows.length} finding${rows.length === 1 ? '' : 's'} to approve`,
+                label: `${scoped.length} finding${scoped.length === 1 ? '' : 's'} to approve`,
                 tone: 'awaiting'
             });
         }

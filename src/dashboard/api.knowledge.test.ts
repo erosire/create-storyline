@@ -51,7 +51,7 @@ describe('api — the workspace knowledge surface (T2, R1)', () => {
     // THE NEAR-MISS THIS PIN EXISTS FOR. `getStoryKnowledge` is `/stories/:id/knowledge` and answers a
     // completely different shape (harness articles, nine sections). Both are called "knowledge", so the
     // difference lives in the path and nowhere else.
-    it('keeps the workspace read apart from the Story\'s 9-section knowledge tree', async () => {
+    it("keeps the workspace read apart from the Story's 9-section knowledge tree", async () => {
         respondWith({ characters: [], locations: [], items: [] });
         await api.getWorkspaceKnowledge();
         const workspace = lastFetch();
@@ -92,11 +92,13 @@ describe('api — the workspace knowledge surface (T2, R1)', () => {
         // THE ANSWER IS THE REQUEST, NOT AN ENTRY AND NOT THE ENVELOPE. A client typed to return an entry
         // would let the pane claim research landed the moment the Author pressed the button; a client that
         // returned the envelope would make the pane read `.subject` off the wrong object.
-        expect(await api.createKnowledgeRequest({
-            kind: 'items',
-            subject: 'the harbour tide bell',
-            brief: 'what it signals, and when it lies'
-        })).toEqual(created);
+        expect(
+            await api.createKnowledgeRequest({
+                kind: 'items',
+                subject: 'the harbour tide bell',
+                brief: 'what it signals, and when it lies'
+            })
+        ).toEqual(created);
         expect(lastFetch()).toEqual({
             url: `${API_ROOT}/knowledge/requests`,
             method: 'POST',
@@ -119,7 +121,7 @@ describe('api — the workspace knowledge surface (T2, R1)', () => {
         });
     });
 
-    it('lists every request from GET /knowledge/requests, in the server\'s order and paging like the other lists', async () => {
+    it("lists every request from GET /knowledge/requests, in the server's order and paging like the other lists", async () => {
         const rows = [
             { id: 'kreq-bell', kind: 'items', subject: 'the harbour tide bell', status: 'fulfilled' },
             { id: 'kreq-ledger', kind: 'items', subject: 'the sealed ledger', status: 'pending' }
@@ -154,7 +156,12 @@ describe('api — the workspace knowledge surface (T2, R1)', () => {
     it('offers no Story-scoped knowledge read or write, so no caller can scope a request to a book', () => {
         const names = Object.keys(api).filter((name) => /knowledge/i.test(name));
 
-        expect(names).toEqual(['getStoryKnowledge', 'getWorkspaceKnowledge', 'createKnowledgeRequest', 'listKnowledgeRequests']);
+        expect(names).toEqual([
+            'getStoryKnowledge',
+            'getWorkspaceKnowledge',
+            'createKnowledgeRequest',
+            'listKnowledgeRequests'
+        ]);
         // Arity is the proof: 0, 1 (the body) and 0/1 (page options) — never a leading story id.
         expect([
             api.getWorkspaceKnowledge.length,

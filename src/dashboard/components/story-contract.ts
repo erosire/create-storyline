@@ -32,9 +32,17 @@ import type {
     PhraseFindingRow,
     PhraseGroupRow,
     PhraseGroupScore,
+    // S2 (2026-11-29) — ONE PHRASE INSTANCE ROW (`GET /stories/:id/phrases`): the rail lists instances, the seed-source
+    // picker lists instances, and every start body carries an instance id, so the row comes from the wire layer and
+    // is re-exported below with the rest of the desk's phrase vocabulary.
+    PhraseInstanceRow,
     PhrasePlotpointsInput,
     PhraseReviewedGroup,
     PhraseReviewedSummary,
+    // D-76 (2026-11-29) — the choose body the combination pick sends, and the clean-combination row the pick-list
+    // renders. Both are wire shapes: the pane adds sentences, never a verdict of its own.
+    PhraseReviewedChooseInput,
+    PhraseVectorRow,
     PhraseRevisionRow,
     PhraseReviewState,
     PhraseStartInput,
@@ -54,7 +62,7 @@ import type {
 // R1 — the store's own cache key for a group's lock refusal, imported as a VALUE (see the re-export below):
 // `state.ts:groupLockWrite` writes `groupLockErrors[groupLockKey(story, group)]`, and the group pane reads it
 // through this module, so both sides cannot hold their own spelling of the key.
-import { groupLockKey } from '../api';
+import { groupLockKey, signoffAdvisoriesOf } from '../api';
 import type {
     Cost,
     Criterion,
@@ -90,6 +98,7 @@ export type {
     PhraseFindingRow,
     PhraseGroupRow,
     PhraseGroupScore,
+    PhraseInstanceRow,
     PhrasePlotpointsInput,
     PhraseReviewedGroup,
     PhraseReviewedSummary,
@@ -202,6 +211,29 @@ export type StoryViewData = Omit<StoryView, 'templates'> & {
      * the slot empty, and the desk says nothing rather than inventing an accounting.
      */
     phaseLockReceipt?: PhaseLockReceipt | null;
+    /**
+     * S2 (2026-11-29) — THE STORY'S PHRASE INSTANCES (`GET /stories/:id/phrases`).
+     *
+     * WHY THE FRAME CARRIES THEM. The rail, the seed-source picker and every start body need the SAME list, and a
+     * prop per surface is three sources of truth about one read: the rail's rows, the picker's options and the
+     * `from_phrase_id` a press sends must be three readings of one projection. It travels like `phrase` and
+     * `phraseDetail` do — a second read on its own route, merged into the frame by `shell-binding.storyViewData`.
+     *
+     * `null`/absent is "the read has not landed", and the rail then shows the KIND list it showed before instances
+     * existed (unknown is not empty — the standing `phraseCatalog: null` rule). An empty array is a Story with no
+     * phrase rows, which is a different sentence.
+     */
+    phraseInstances?: PhraseInstanceRow[] | null;
+    /** S2 — the instance read's own refusal, the server's sentence (L-13), kept apart from every other read's. */
+    phraseInstancesError?: string | null;
+    /**
+     * S2 — THE INSTANCE THE FRAME IS FOCUSED ON (`?phrase=<rowId>`), or null/absent for the default instance.
+     *
+     * It is the desk's answer to "which Summary am I looking at?", and it decides which instance's row the record
+     * children under a rail row belong to: the frame holds ONE instance's groups/entries, so an instance that is
+     * not the focused one lists no record rows until the Author clicks it.
+     */
+    activePhraseId?: string | null;
 };
 
 /**
@@ -375,16 +407,23 @@ export interface StoryActions {
      * compiled Overview exists to make.
      *
      * `input` names the arm: `{source:'compiled'}` copies this Story's compiled Summary — the SAME text
-     * `StoryView.summary_compiled` is computed from, so the enabled button and the route cannot disagree — and
-     * `{source:'custom', text}` starts from the Author's own brief instead. The verb is not repeatable (D-72): the
-     * copied Seed is what every entry, revision and claim key is written against, so a second start is 409 and the
-     * pane shows the started state rather than a dead button.
+     * `StoryView.summary_compiled` is computed from, so the enabled button and the route cannot disagree —
+     * `{source:'custom', text}` starts on the Author's own brief, and since S2 `{source:'phrase', from_phrase_id}`
+     * starts on the compiled result of ONE instance the Author picked in the seed-source picker.
+     *
+     * D-72 STILL HOLDS, ONE LEVEL DOWN: an INSTANCE's copied Seed is what its entries, revisions and claim keys are
+     * written against, so a started instance is never re-seeded. What changed is that a second start is no longer a
+     * refusal — it is a second INSTANCE, which is the whole point of the family tree the Author asked for.
      */
-    startPhrase?: (
-        storyId: string,
-        phraseKey: string,
-        input?: { source?: 'compiled' | 'custom'; text?: string }
-    ) => Promise<unknown> | unknown;
+    /**
+     * S2 (2026-11-29) — the body is the wire's own `api.ts:PhraseStartInput`, imported rather than re-typed here so
+     * the seed-source picker's third arm (`{source:'phrase', from_phrase_id}`) is one shape in one place.
+     *
+     * THE START IS NO LONGER ONE-PER-PHRASE. `POST …/phrases/:key/start` always creates a NEW INSTANCE of that kind
+     * — a Story can run dozens of Summaries and as many Plotlines under them — so "this kind already started" is no
+     * longer a refusal the desk may state, and a `summary` start with a pasted Seed is a press, not a new book.
+     */
+    startPhrase?: (storyId: string, phraseKey: string, input?: PhraseStartInput) => Promise<unknown> | unknown;
     /**
      * R7 / R6 (W2) — the Author asks the Editor to PROOFREAD the Seed they are about to start on
      * (`POST /stories/:id/phrases/:key/seed/cleanup`, body `{ seed }`), and gets a PROPOSAL.
@@ -430,12 +469,17 @@ export interface StoryActions {
      * D-68 — the Author takes the REVIEWED Summary: the clean selection becomes the book in one commit
      * (five installs, every revision it passed over `discarded`, the choice recorded on the Phrase row).
      * This is the ONLY whole-Summary Author verb the group rail offers, and unlike `revisePhraseGroup` it
-     * addresses no group — the choice is the Overview, so its only argument is the Story.
+     * addresses no group — the choice is the Overview, so its first argument is the Story.
      *
      * The pane disables it off `reviewed.writer_busy` (the same read the route's 409 refuses with, R4) and
      * prints the refusal verbatim; `note` is the optional reason the route writes into the attribution line.
+     *
+     * D-76 (2026-11-29) — THE SECOND ARGUMENT IS THE NOTE OR THE WHOLE BODY. A string is today's press; a
+     * `PhraseReviewedChooseInput` is the combination pick, where `vector_hash` names WHICH certified Overview to
+     * install and `phrase_id` names the instance to install it onto. The store fills `phrase_id` from the focused
+     * phrase read when a caller sends none, so the pane may pass just the hash and still address the right row.
      */
-    chooseReviewedSummary?: (storyId: string, note?: string) => Promise<unknown> | unknown;
+    chooseReviewedSummary?: (storyId: string, input?: string | PhraseReviewedChooseInput) => Promise<unknown> | unknown;
     /** L-31/L-32 — the only way a lock opens; deletes every later phase's artifacts. */
     backtrack?: (storyId: string, phase: BacktrackTarget) => Promise<unknown> | unknown;
     /** D-37 / D-20a — a direct Author write, refused while the Story runs (naming D-37). */
@@ -588,9 +632,20 @@ export function backtrackStatement(story: Story, target: BacktrackTarget, view: 
  * made by silence"). The disabled state must SAY WHY, and the enabled state must state in one line
  * what becomes read-only.
  */
+/**
+ * What `lockCheck` answers: the CREW's bar for this phase, read line by line.
+ *
+ * U1 (2026-11-29) — WHAT `canLock` IS NOW. It is no longer "may the Author press Accept" (nothing on the
+ * Author's side is gated — see `signOffAdvisory` below); it is "does the crew have nothing outstanding",
+ * which is what the rail's "ready for review" tick still reads (`story-nav.ts:summaryReadyForReview`) and
+ * what the sweep's auto-approve/dispatch clauses really enforce (D-33, D-34, D-35's dial, D-78's
+ * two-fact route). The field keeps its name so that tick, and every pin on it, means exactly what it meant.
+ */
 export interface LockCheck {
     phase: StoryPhase;
+    /** The crew's bar is clear: no Goal failure, no undecided Idea, no open stage of the round. */
     canLock: boolean;
+    /** One line per crew requirement, in the round's own order. Advice for the Author, a wait for the crew. */
     reasons: string[];
     statement: string;
 }
@@ -827,11 +882,9 @@ export function findingAppliesToRevision(
     unitRef: string,
     context: SummaryScopeContext
 ): boolean {
-    return (
-        findingRevisionScope(finding, context) === 'artifact'
-            ? finding.target_ref === unitRef
-            : (finding.related_refs ?? []).includes(revisionId)
-    );
+    return findingRevisionScope(finding, context) === 'artifact'
+        ? finding.target_ref === unitRef
+        : (finding.related_refs ?? []).includes(revisionId);
 }
 
 /**
@@ -851,9 +904,7 @@ export function selectedSummaryRevision(view: StoryViewData): Revision | undefin
     return view.revisions
         .filter(
             (revision) =>
-                revision.unit_kind === 'summary' &&
-                revision.unit_ref === summary.id &&
-                revision.state === 'selected'
+                revision.unit_kind === 'summary' && revision.unit_ref === summary.id && revision.state === 'selected'
         )
         .sort((left, right) => left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id))
         .slice(-1)[0];
@@ -914,8 +965,7 @@ export function unconfirmedBlockingFindings(view: StoryViewData): Finding[] {
             // `&&` binds tighter than `||`, exactly as the server's filter reads: outside phase ① every
             // cost counts, inside phase ① only a blocking cost that is not superseded does.
             (story.phase !== 'summary' ||
-                (summaryBlockingCost(story, finding.cost) &&
-                    findingRevisionScope(finding, context) !== 'superseded'))
+                (summaryBlockingCost(story, finding.cost) && findingRevisionScope(finding, context) !== 'superseded'))
     );
 }
 
@@ -1249,7 +1299,133 @@ export function lockCheck(view: StoryViewData): LockCheck {
         reasons,
         // ① and ② recompute their line while the phase is unsigned; ③ keeps its own sentence, because its lock is
         // completion and the completion surfaces already carry the counts (L-25b).
-        statement: phase === 'summary' ? summaryStatement : phase === 'plotlines' ? plotlinesStatement : statements.chapters
+        statement:
+            phase === 'summary' ? summaryStatement : phase === 'plotlines' ? plotlinesStatement : statements.chapters
+    };
+}
+
+/**
+ * U1 (2026-11-29) — THE AUTHOR'S SIGN-OFF IS NEVER HELD, so `lockCheck`'s reasons are ADVICE, not a wait.
+ *
+ * WHY `lockCheck` STANDS AND THIS SITS ON TOP OF IT. Those reasons are the crew's bar — the Goal, the
+ * phase's Ideas tray, the round's open stages — and every one of them is a real wait FOR THE CREW: the
+ * sweep auto-approves and dispatches only over a clean bar (D-33, D-34, D-35's dial), the rail's
+ * "ready for review" tick reads the same call (`story-nav.ts:summaryReadyForReview`), and the route still
+ * refuses on the Goal and the tray (D-78 keeps those two facts, and only those two). The Author was never
+ * inside that set. L-36 states the doctrine for findings — "a `confirmed` finding sitting in the queue is a
+ * pending decision, not a blocked Story" — and U1 applies it to the sign-off itself: Accept installs the
+ * phase whatever the bar says, so a greyed button was a false report about the verb, and it sat under a rail
+ * tick that promised the click was possible.
+ *
+ * WHAT THE BLOCK STILL OWES THE AUTHOR, and why the sentence lives HERE rather than in the pane: a click
+ * made blind is worse than a wait, so the crew's reasons print verbatim (they are the same lines the rail
+ * reads the other way), and the override is said once so the block is never mistaken for a wait a later
+ * sweep will lift by itself. `story-phase-controls.tsx` renders these three fields and invents no copy; a
+ * rule that is a function of the view stays pinnable without a DOM, which is this module's standing reason.
+ *
+ * THE SAFETY MECHANISM THAT REPLACED THE DISABLE is the ConfirmButton's two-step (arm, then read the
+ * sentence, then confirm) — `story-phase-controls.tsx:ConfirmButton`.
+ */
+export interface SignOffAdvisory {
+    /** The phase whose sign-off this control offers — `lockCheck`'s, read off the record. */
+    phase: StoryPhase;
+    /** True when the crew has nothing outstanding: the same fact the rail's ready tick draws. */
+    crewReady: boolean;
+    /** The crew's requirement lines, verbatim from `lockCheck.reasons`; empty when the bar is clear. */
+    reasons: string[];
+    /** The block's heading, `''` when there is nothing to advise (an empty heading would read as a wait). */
+    notice: string;
+    /** The line making the override explicit, `''` when there is nothing to override. */
+    override: string;
+    /** The statement under the control — `lockCheck`'s, unchanged (it is the click's own sentence). */
+    statement: string;
+    /**
+     * D-6 (2026-11-29) — WHOSE LINES THESE ARE. `'route'` means the strings came from
+     * `lock_receipt.signoff_advisories`, the accept route's own answer; `'local'` means the receipt carried none and
+     * these are the desk's `lockCheck` reasons, which is the pre-D-6 frame. The pane marks the value on the block
+     * (`data-source`) so a test can pin WHICH implementation is speaking, and so the Author's screen and this file
+     * can never disagree about who said what: this package's doctrine is that the desk does not recompute a server
+     * verdict (`api.ts:18-20` — "a second implementation would drift").
+     */
+    source: 'route' | 'local';
+}
+
+/**
+ * The advisory reading of a sign-off gate.
+ *
+ * IT TAKES THE GATE, NOT THE VIEW: `StoryView` derives `lockCheck` once per frame and hands the same object
+ * to every `PhaseControls` it renders (`StoryView.tsx:227` → `:158/:161/:453/:534`), so a second derivation
+ * here would be two reads of one frame — the drift this module exists to remove, and one more place where
+ * the button and the tick could disagree.
+ *
+ * D-6 (2026-11-29) — THE ROUTE SPEAKS WHEN THE ROUTE HAS SPOKEN. `routeAdvisories` is
+ * `api.ts:signoffAdvisoriesOf`'s tolerant read of the receipt, and its three answers decide the frame:
+ *   - `undefined` (no receipt, or a build that predates the key) → the desk's own `lockCheck` lines, exactly as
+ *     before, because there is no server statement to print and silence would be its own lie;
+ *   - `[]` → NOTHING. The route read the Goal and the tray and found neither worth reporting, and a local list
+ *     printed over that answer would be the desk contradicting the accept it is standing beside. This is the case
+ *     the two implementations were observed to disagree on: `lockCheck` still counts the group blockers the accept
+ *     no longer refuses on, while the route names the tray and the Goal — so on a book with a full Ideas tray and
+ *     five written groups, the local list is empty and the route's is not, and vice versa;
+ *   - lines → the route's strings, verbatim, joined once. The desk adds no reason and removes none.
+ *
+ * WHAT IS STILL LOCAL, AND MAY STAY SO: `lockCheck` itself, which the rail's "ready for review" tick reads
+ * (`story-nav.ts:summaryReadyForReview`). That is a CREW-readiness signal — "the sweep has nothing outstanding" —
+ * which is not a verdict the accept route ever answered, so there is nothing to consume there.
+ */
+export function signOffAdvisory(gate: LockCheck, routeAdvisories?: string[]): SignOffAdvisory {
+    // THE ROUTE'S ANSWER WINS, INCLUDING WHEN IT IS EMPTY. `[]` is a statement, not an absence, so the clean-frame
+    // branch below is reached for a clear bar either way — the only difference is whose words printed it.
+    if (routeAdvisories !== undefined) {
+        if (routeAdvisories.length === 0) {
+            return {
+                phase: gate.phase,
+                crewReady: true,
+                reasons: [],
+                notice: '',
+                override: '',
+                statement: gate.statement,
+                source: 'route'
+            };
+        }
+
+        return {
+            phase: gate.phase,
+            crewReady: false,
+            reasons: routeAdvisories,
+            // The route's sentences are complete on their own (`routes.ts:signoffAdvisories`), so they ride
+            // verbatim under a heading that attributes them; the desk never re-conjugates a route's copy.
+            notice: `Before you accept, the route's own lines: ${routeAdvisories.join(' · ')}`,
+            override: 'You can accept anyway — these requirements gate the crew\u2019s auto-approval, not you.',
+            statement: gate.statement,
+            source: 'route'
+        };
+    }
+
+    // The clean frame: no heading, no override, and nothing rendered at all. A "nothing to warn you about"
+    // line would be a paragraph about an absence, which is the invention this desk refuses elsewhere.
+    if (gate.canLock) {
+        return {
+            phase: gate.phase,
+            crewReady: true,
+            reasons: [],
+            notice: '',
+            override: '',
+            statement: gate.statement,
+            source: 'local'
+        };
+    }
+
+    return {
+        phase: gate.phase,
+        crewReady: false,
+        reasons: gate.reasons,
+        // The reasons ride verbatim, joined the way the disabled control used to join them, so the words the
+        // Author read as a refusal are the words they now read as advice — same list, different status.
+        notice: `Before you accept: ${gate.reasons.join(' · ')}`,
+        override: 'You can accept anyway — these requirements gate the crew\u2019s auto-approval, not you.',
+        statement: gate.statement,
+        source: 'local'
     };
 }
 
@@ -1336,7 +1512,8 @@ export function plotlinesEntries(view: Pick<StoryViewData, 'phraseDetail' | 'sto
     if (!isPlotlinesGroups(view)) return [];
 
     return [...(view.phraseDetail?.groups ?? [])].sort(
-        (left, right) => left.order - right.order || left.key.localeCompare(right.key) || left.id.localeCompare(right.id)
+        (left, right) =>
+            left.order - right.order || left.key.localeCompare(right.key) || left.id.localeCompare(right.id)
     );
 }
 
@@ -1363,15 +1540,223 @@ export const plotlinesBrief = (view: Pick<StoryViewData, 'phraseDetail'>): Phras
  * EXIST, and saying "0 of 3 chapter entries written" without naming them would read like an empty phrase rather
  * than a queue the loop has not started work on.
  */
-export function unwrittenPlotlinesEntries(
-    view: Pick<StoryViewData, 'phraseDetail' | 'story'>
-): PhraseGroupRow[] {
+export function unwrittenPlotlinesEntries(view: Pick<StoryViewData, 'phraseDetail' | 'story'>): PhraseGroupRow[] {
     return plotlinesEntries(view).filter((entry) => !isGroupWritten(entry));
 }
 
 /** Has Phrase ② been started? `story.phrase_started.plotlines`, the projection's read of the phrase row. */
 export const plotlinesStarted = (view: Pick<StoryViewData, 'phrase_started'>): boolean =>
     view.phrase_started?.plotlines === true;
+
+// ---------------------------------------------------------------------------
+// S2 (2026-11-29) — PHRASE INSTANCES: the rail's rows, and the seed-source picker's candidates
+//
+// WHY A KIND IS NO LONGER A QUESTION THE DESK MAY ASK ALONE. `story.phrase_started.plotlines` answers "has SOME
+// Plotlines instance started", which is the right question for routing the frame (the default instance's rows are
+// the surface) and the WRONG question for the Author's next press ("may I start another one"). Since S2 the answer
+// to the second is always yes, so every helper below is about a ROW, not a kind, and the row's `id` is the address
+// — "the desk addresses a phrase instance by its row id, never by kind alone".
+//
+// WHY THE LABEL IS NEVER REBUILT HERE. The projection ships `label` ("Summary 1"), and the server deliberately
+// never spells "Phrase 2". A desk that recomputed the name from `key` + `instance` would be a second authority
+// over the one string the Author reads, and the two would drift the first time the server renamed a kind. The
+// fallback below covers only a row that carries NO label at all (a build behind the contract), and it says what
+// the wire itself asserts — the kind's title and its ordinal — rather than inventing a phrase number.
+// ---------------------------------------------------------------------------
+
+/** True once the instance read has LANDED. `null`/absent is unread, and the rail keeps its kind list. */
+export const phraseInstancesRead = (view: Pick<StoryViewData, 'phraseInstances'>): boolean =>
+    Array.isArray(view.phraseInstances);
+
+/** THE rail's display name for one instance: the projection's `label`, verbatim, or the row's own words. */
+export function phraseInstanceLabel(row: PhraseInstanceRow): string {
+    const projected = (row.label ?? '').trim();
+
+    if (projected.length > 0) return projected;
+
+    // A custom kind has no ordinal to print (the server gives it no number either); its title alone is the name.
+    const ordinal = row.instance > 0 ? ` ${row.instance}` : '';
+
+    return `${(row.title ?? '').trim() || row.key}${ordinal}`;
+}
+
+/**
+ * The instances in the order the Author reads them: catalog `order`, then the per-kind ordinal, then the id.
+ *
+ * D-3 / U4 (2026-11-29) — THE COMPARISON IS TOTAL WITHOUT `order`, AND IT HAS TO BE.
+ * `projections.ts:phraseInstanceRows` answers `order` at line 1872 and `started` at line 1873, and
+ * `storyline-server.swagger.yaml:4713-4714` lists both as REQUIRED on `PhraseInstanceRow` — so today's wire does
+ * carry the field, contrary to what this docblock used to claim. What has NOT changed is the mirror's optionality
+ * (`api.ts:PhraseInstanceRow.order`), and while that key is optional the guard below is NOT dead code: a desk
+ * bundle meets whatever server is deployed, and an older payload answers without the key. The old comparator was
+ * `left.order - right.order`, which over an absent field is `NaN`, and a comparator that returns `NaN` orders the
+ * array UNSTABLY — the rail would shuffle "Summary 1" and "Summary 2" between two renders of the same payload,
+ * and the seed-source picker would offer the two in an order that changes under the Author's cursor. That is a
+ * worse bug than a wrong fixed order, because it is invisible in a fixture that always supplies the field.
+ *
+ * THE FALLBACK IS THE WIRE'S OWN ORDER, NOT A GUESS. The route answers the list in rail order already
+ * (`projections.ts:phraseInstanceRows` maps `storyPhraseInstances`, which is definition-order then ordinal), so a
+ * row with no `order` is placed by the position it arrived in — the first such row keeps rank 0, the next rank 1 —
+ * which is the server's answer read rather than a second authority over it. A row that DOES carry `order` sorts by
+ * it, which is every row on a current server, so the sort is the catalog's and the rank map never speaks.
+ */
+export function phraseInstancesInOrder(instances: PhraseInstanceRow[] | null | undefined): PhraseInstanceRow[] {
+    const rows = [...(instances ?? [])];
+    // Position-of-first-appearance, used ONLY for a row with no catalog order. Built off the input, so it is a
+    // property of the payload rather than of any comparison the sort happens to make. `Array.prototype.sort` is
+    // stable in every engine this desk ships on, but a documented rank is what makes the answer the same one a
+    // reader can predict — and it keeps the tie-break from depending on which comparisons the sort happened to run.
+    const rank = new Map<string, number>();
+
+    rows.forEach((row) => {
+        if (!Number.isFinite(row.order) && !rank.has(row.id)) rank.set(row.id, rank.size);
+    });
+
+    // `Number.isFinite` guards both holes: `undefined` and `NaN` land in the rank arm, a real number does not.
+    const rankOf = (row: PhraseInstanceRow): number =>
+        Number.isFinite(row.order) ? (row.order as number) : (rank.get(row.id) ?? 0);
+
+    return rows.sort(
+        (left, right) =>
+            rankOf(left) - rankOf(right) ||
+            (left.instance ?? 0) - (right.instance ?? 0) ||
+            left.id.localeCompare(right.id)
+    );
+}
+
+/** One instance by its ROW ID — the only address a phrase read or a start body takes. */
+export function phraseInstanceById(
+    instances: PhraseInstanceRow[] | null | undefined,
+    phraseId: string | undefined
+): PhraseInstanceRow | undefined {
+    if (phraseId === undefined || phraseId === '') return undefined;
+
+    return (instances ?? []).find((row) => row.id === phraseId);
+}
+
+/**
+ * D-3 / U4 (2026-11-29) — HAS THIS INSTANCE BEEN STARTED, read off whatever the row actually carries.
+ *
+ * `PhraseInstanceRow.started` is the field that answers the question directly, and it is on the wire:
+ * `projections.ts:1873` sends `started: true` on every row the list can carry (a `phrases` row IS the start), and
+ * `storyline-server.swagger.yaml:4714` makes it required. The mirror keeps it optional for the standing R6 reason
+ * (`api.ts:PhraseInstanceRow.started`), so the desk reads the state off the three fields an OLDER row does carry
+ * rather than treating `undefined` as "no". Guessing wrong here is visible to the Author: a started
+ * instance drawn as unstarted hides a whole branch of the family tree, and an unstarted one drawn as started
+ * promises entries the phrase read will not have.
+ *
+ * THE FOUR PROOFS, any one of which is a row the Author started: the explicit flag; an entry count above zero (the
+ * field the route sends today); a recorded Seed provenance, which only the start verb ever writes; and a sign-off,
+ * which nothing can sign that was never started.
+ */
+export const phraseInstanceStarted = (row: PhraseInstanceRow): boolean =>
+    row.started === true ||
+    (row.entries ?? 0) > 0 ||
+    row.seed_source === 'custom' ||
+    row.seed_source === 'compiled' ||
+    row.signed_off === true;
+
+/**
+ * THE server's compiled rule, stated once: an instance's compiled result is a Seed the Author may hand on when the
+ * instance is signed off, or when its own Seed came from a compiled result. Anything else — a fresh instance with a
+ * pasted brief, a row whose provenance was never recorded — has nothing to hand on yet.
+ */
+export const isPhraseInstanceSeedable = (row: PhraseInstanceRow): boolean =>
+    row.signed_off === true || row.seed_source === 'compiled';
+
+/**
+ * THE seed-source picker's options for one kind: the UPSTREAM instances whose compiled result may become this
+ * phrase's Seed.
+ *
+ * WHY "upstream" IS CATALOG DATA AND NOT A PHRASE-NAME SWITCH: the pipeline order is the catalog's `order`, which
+ * every row carries, so a kind the server adds gets its candidates from the same rule with no desk branch (P15).
+ * `target` is the kind being started — an absent target (a key neither the catalog nor the rows name) offers
+ * nothing rather than guessing that everything upstream is fair game.
+ *
+ * THE ORDER IS THE AUTHOR'S: catalog order, then ordinal, so "Summary 1, Summary 2" reads down the list in the
+ * order the tree draws them. A candidate is excluded when it IS the instance being seeded (an instance seeds
+ * children, never itself) — which is what a re-start of the same instance would otherwise allow.
+ */
+export function phraseSeedCandidates(
+    instances: PhraseInstanceRow[] | null | undefined,
+    target: { key: string; order: number } | undefined,
+    excludeId?: string
+): PhraseInstanceRow[] {
+    if (target === undefined) return [];
+
+    // D-3 / U4 (2026-11-29) — `order` IS OPTIONAL ON THE MIRROR, so the comparison may not read it raw:
+    // `undefined < 2` is `false`, and every candidate would quietly drop out of the picker on a payload that has
+    // not carried the field (the wire DOES send it today — `projections.ts:1872`, required at
+    // `storyline-server.swagger.yaml:4713` — and the mirror keeps the key for an older build, `api.ts:1243`). A row
+    // therefore borrows the order the SAME KIND carries on another row — the order is a property
+    // of the catalog definition, not of the instance, so that is a read rather than a guess — and a kind no row of
+    // it ever carries an order for stays UNKNOWN, which excludes it. Unknown is not "rank 0": offering an upstream
+    // candidate the catalog has not placed is the desk inventing a lineage edge, and the whole point of the picker
+    // is that the edge is the server's.
+    const orderByKind = new Map<string, number>();
+
+    for (const row of instances ?? []) {
+        if (Number.isFinite(row.order) && !orderByKind.has(row.key)) orderByKind.set(row.key, row.order as number);
+    }
+
+    const orderOf = (row: PhraseInstanceRow): number | undefined =>
+        Number.isFinite(row.order) ? (row.order as number) : orderByKind.get(row.key);
+
+    return phraseInstancesInOrder(instances).filter((row) => {
+        const order = orderOf(row);
+
+        return order !== undefined && order < target.order && row.id !== excludeId && isPhraseInstanceSeedable(row);
+    });
+}
+
+/**
+ * THE option text: the instance's own label, plus the seed identity that tells two compiled results of ONE
+ * instance apart. `(parent_phrase_id, seed_from_vector_hash)` is what names a combination server-side, and the
+ * Author sees the same short hash the handoff receipt already prints.
+ */
+export function phraseSeedCandidateLabel(row: PhraseInstanceRow): string {
+    const label = phraseInstanceLabel(row);
+    const hash = (row.seed_from_vector_hash ?? '').trim();
+
+    if (hash.length === 0) return label;
+
+    return `${label} — seed ${hash.slice(0, 7)}`;
+}
+
+/**
+ * The instance the frame is focused on: `?phrase=<rowId>` when the Author picked one, and otherwise the default
+ * instance of the kind the frame is showing — the row the pre-instance reads returned, which is the lowest ordinal.
+ *
+ * WHY A KIND FALLBACK AT ALL: with the instance read not landed (or no `?phrase=` sent), the frame's rows still
+ * belong to SOME instance, and the rail must not draw them under a row it invented. Absent means the desk cannot
+ * say, and a caller that gets `undefined` lists no record rows rather than guessing the first one.
+ */
+export function focusedPhraseInstanceId(
+    view: Pick<StoryViewData, 'phraseInstances' | 'activePhraseId'>,
+    phraseKey?: string
+): string | undefined {
+    const rows = phraseInstancesInOrder(view.phraseInstances).filter(
+        (row) => phraseKey === undefined || row.key === phraseKey
+    );
+    const active = (view.activePhraseId ?? '').trim();
+
+    if (active.length > 0) {
+        // THE FOCUS BELONGS TO THE KIND ITS ROW BELONGS TO. `activePhraseId` is one row per Story — the row the
+        // Author's last rail press addressed — while a frame carries the rows of EVERY kind at once (the Summary's
+        // five groups beside the chapter entries). A focus that names a Plotlines row says nothing about which
+        // Summary the groups came from, so it may not move the Summary's rows: that would empty the row the Author
+        // is not looking at, and a reader would conclude the book has no Summary. The focus wins when it is a row
+        // of the kind asked about (or when the caller asked about no kind at all); a focus that names no row the
+        // desk has is stale, and the default row of the kind is the honest answer.
+        const focused = (view.phraseInstances ?? []).find((row) => row.id === active);
+
+        if (phraseKey === undefined) return active;
+
+        if (focused !== undefined && focused.key === phraseKey) return active;
+    }
+
+    return rows.length === 0 ? undefined : rows[0].id;
+}
 
 // ---------------------------------------------------------------------------
 // PHRASE ③ — the NARRATIVE surface's reads (T6, 2026-11-28)
@@ -1434,7 +1819,8 @@ export function narrativeEntries(view: Pick<StoryViewData, 'narrativeDetail'>): 
     if (!isNarrativeGroups(view)) return [];
 
     return [...(view.narrativeDetail?.groups ?? [])].sort(
-        (left, right) => left.order - right.order || left.key.localeCompare(right.key) || left.id.localeCompare(right.id)
+        (left, right) =>
+            left.order - right.order || left.key.localeCompare(right.key) || left.id.localeCompare(right.id)
     );
 }
 
@@ -1515,8 +1901,14 @@ export function narrativeOpenState(view: StoryViewData): NarrativeOpenState {
  */
 export function narrativeOpenRefusal(view: StoryViewData, hasAction: boolean): string {
     switch (narrativeOpenState(view)) {
+        // S2 — `'started'` IS NOT A REFUSAL. It says the Story has a Narrative instance whose entries are the
+        // surface; it does not say the Author may not start ANOTHER one from a signed-off Plotlines instance, which
+        // is the press the seed-source picker exists for. Refusing here was the desk hiding a spawn control the
+        // server accepts, on the strength of a kind-level flag that stopped meaning "one per Story".
         case 'started':
-            return 'Narrative is open on this Story already: one Narrative phrase per Story, and its chapter entries were written from the Seed its Plotlines sign-off composed — the accepted Summary and every chapter contract (D-72).';
+            return hasAction
+                ? ''
+                : 'The phrase start route is not available in this shell, so Narrative cannot be opened from here.';
         case 'classic':
             return 'This Story signs its Plotlines on the classic lane, so phase 3 is the classic chapters pipeline — the accept promised no Narrative start, and the Chapters pane is that phase\u2019s surface.';
         case 'waiting':
@@ -1562,7 +1954,7 @@ export function narrativeOpenStatement(view: StoryViewData): string {
         'and the active-voice story format (L-25a, D-72). ' +
         (signed
             ? 'The plotlines are signed off, so this press only opens the phrase and moves the loop\u2019s pointer into phase 3.'
-            : 'The plotlines are not signed off yet, so this press signs them off in its own act as well: its lock, its emptied Ideas tray and the end of the runs still working Phrase 2 come with it (T1 / R-T1b).') +
+            : 'The plotlines are not signed off yet, so this press signs them off in its own act as well: its lock, its emptied Ideas tray and the end of the runs still working Plotlines come with it (T1 / R-T1b).') +
         ' There is no brief of your own to type: this phrase has the compiled arm only.'
     );
 }
@@ -1947,24 +2339,18 @@ export const summaryIsCompiled = (view: Pick<StoryViewData, 'summary_compiled'>)
     view.summary_compiled === true;
 
 /**
- * Why the "start Phrase ② from the compiled Summary" control is shut, `''` when it is not.
+ * Why the "start the next phrase from the compiled Summary" control is shut, `''` when it is not.
  *
- * THREE STATES, IN THE ORDER THE AUTHOR MEETS THEM, and every one is a projected fact rather than a guess:
- *   1. the phrase already started — the copied Seed is what every entry and claim key was written against, so the
- *      verb is not repeatable (D-72). The pane shows the started state rather than a dead button;
- *   2. there is no compiled Summary yet — the route would 409, and the sentence says what to do instead;
- *   3. the shell has no verb bound — a pane rendered without a store.
- * The empty string means enabled, which is the same convention `reviewedChooseRefusal` uses.
+ * S2 (2026-11-29) — TWO STATES, AND "already started" IS NOT ONE OF THEM. The old middle clause refused the press
+ * because a Story had one row per kind ("Phrase 2 has already started … a new Seed means a new Story"). A kind now
+ * holds any number of INSTANCES, and the start verb creates one rather than re-seeding the row it always had, so a
+ * started kind is a Story with Plotlines 1 on it — not a Story that may not have Plotlines 2. What still shuts the
+ * compiled arm is the two facts the route really refuses on: no shell verb, and nothing compiled to copy.
  */
-export function plotlinesHandoffRefusal(
-    view: StoryViewData,
-    hasAction: boolean
-): string {
+export function plotlinesHandoffRefusal(view: StoryViewData, hasAction: boolean): string {
     if (!hasAction) return 'The phrase start route is not available in this shell.';
-    if (plotlinesStarted(view))
-        return 'Phrase 2 has already started on this Story: its copied Seed is the text every chapter entry, revision and claim key was written against, so a new Seed means a new Story rather than a re-start (D-72).';
     if (!summaryIsCompiled(view))
-        return 'There is no compiled Summary to start Phrase 2 from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).';
+        return 'There is no compiled Summary to start from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).';
 
     return '';
 }
@@ -1979,17 +2365,12 @@ export function plotlinesHandoffRefusal(
  * `custom` start is accepted on a book whose Summary was never written. Pinning that arm to
  * `summary_compiled` was the desk blocking a move the server allows: an Author with a summary ready of their
  * own had to run Phrase ① to start Phrase ②. Only two facts gate it, and both are still projected rather
- * than guessed: the shell must have the verb (U-16), and the phrase must not already have started (D-72 —
- * the copied Seed is what every entry, revision and claim key was written against, so a second start is the
- * 409 no control should offer).
+ * than guessed: the shell must have the verb (U-16). Since S2 that is the ONLY fact that gates it — "this kind
+ * already started" stopped being a fact about a press, because the start creates the NEXT instance, and D-72
+ * guards the Seed of the instance that already exists — never the kind's one row.
  */
-export function plotlinesCustomStartRefusal(
-    view: Pick<StoryViewData, 'phrase_started'>,
-    hasAction: boolean
-): string {
+export function plotlinesCustomStartRefusal(view: Pick<StoryViewData, 'phrase_started'>, hasAction: boolean): string {
     if (!hasAction) return 'The phrase start route is not available in this shell.';
-    if (plotlinesStarted(view))
-        return 'Phrase 2 has already started on this Story: its copied Seed is the text every chapter entry, revision and claim key was written against, so a new Seed means a new Story rather than a re-start (D-72).';
 
     return '';
 }
@@ -2044,11 +2425,11 @@ export function plotlinesCustomStartNotice(
               // the lock's leftovers (the tray, the voided findings, the `wontfix` tasks) and the end of Phrase ①'s
               // crew. The two accept gates are named because the Author sees this notice under a card whose Accept
               // button may well be shut, and the difference between the two controls is exactly the gates.
-              'The Summary is not signed off yet, so this press IS the sign-off: it locks Phase ①, empties its Ideas tray, voids the Summary phrase’s open findings and closes its open tasks as wontfix, stops every run still working Phrase ①, and opens Phrase ② with it — the Accept’s writes without the Accept’s two gates, because L-7a’s tray and U-16’s Goal judge whether an artifact may be declared final, and this press is a different decision (L-33: the lock Phrase ② is entered with is the one this press writes; D-76 / D-84)'
+              'The Summary is not signed off yet, so this press IS the sign-off: it locks Phase ①, empties its Ideas tray, voids the Summary phrase’s open findings and closes its open tasks as wontfix, stops every run still working the Summary, and opens Plotlines with it — the Accept’s writes without the Accept’s two gates, because L-7a’s tray and U-16’s Goal judge whether an artifact may be declared final, and this press is a different decision (L-33: the lock Plotlines is entered with is the one this press writes; D-76 / D-84)'
             : // SIGNED OFF — `signOffPhase` writes no lock twice (`:null` for an already-locked phase) but its crew
               // sweep still runs, and the pointer is either already in Phase ② (the accept moved it) or moves with
               // this press; the route’s `phase_opened` says which, and this sentence does not guess.
-              'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working Phrase ① — and the book lands in Phrase ② either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84)';
+              'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working the Summary — and the book lands in Plotlines either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84)';
 
     return (
         'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
@@ -2066,7 +2447,7 @@ export function plotlinesCustomStartNotice(
  */
 export const customSeedRefusal = (text: string): string =>
     text.trim().length === 0
-        ? 'Write the Seed first — a custom start copies what you type into the phrase, and an empty Seed leaves Phrase 2 with nothing to write from (the route refuses it).'
+        ? 'Write the Seed first — a custom start copies what you type into the phrase, and an empty Seed leaves the phrase with nothing to write from (the route refuses it).'
         : '';
 
 // ---------------------------------------------------------------------------
@@ -2150,7 +2531,7 @@ export function seedCleanupRefusalNotice(refusal: SeedCleanupRefusal, blocker?: 
  * copies whatever is in the box (R7 / D-72).
  */
 export const SEED_CLEANUP_PROPOSAL_NOTE =
-    'Nothing has changed yet. This is the Editor’s proofread of the brief above — grammar, spelling, punctuation and typos, nothing else — and the only act that records it is your next “Start Phrase 2 from this Seed” press, which copies the text now in the box (R7 / D-72).';
+    'Nothing has changed yet. This is the Editor’s proofread of the brief above — grammar, spelling, punctuation and typos, nothing else — and the only act that records it is your next “Start Plotlines from this Seed” press, which copies the text now in the box (R7 / D-72).';
 
 /** The `changed: false` answer: the pass read the draft and had nothing to correct. Not a failure, and no confirm needed. */
 export const SEED_CLEANUP_NOTHING_TO_FIX =
@@ -2162,7 +2543,7 @@ export const SEED_CLEANUP_NOTHING_TO_FIX =
  * recording (R7 / D-72).
  */
 export const SEED_CLEANUP_APPLIED_NOTE =
-    'The box now holds the Editor’s version. Nothing has been recorded yet — the next “Start Phrase 2 from this Seed” press is the act that copies it into the phrase, and it copies exactly the text you can read here (R7 / D-72).';
+    'The box now holds the Editor’s version. Nothing has been recorded yet — the next “Start Plotlines from this Seed” press is the act that copies it into the phrase, and it copies exactly the text you can read here (R7 / D-72).';
 
 /**
  * R12 — WHAT THE STARTED RECEIPT CALLS THE COPIED SEED, in the three words that are true for each provenance.
@@ -2212,11 +2593,11 @@ export function plotlinesSurfaceView(view: StoryViewData): StoryViewData {
 }
 
 /** The Plotlines dial's own words on the Settings pane (T-W4), next to the Editor-locking switch (R2). */
-export const PLOTLINE_MODE_LABEL = 'Phrase 2 — chapter entries (the grouped Plotlines pipeline)';
+export const PLOTLINE_MODE_LABEL = 'Plotlines — chapter entries (the grouped Plotlines pipeline)';
 
 /** What the Phrase ② dial does, and what closing it means, in the two sentences the Author needs. */
 export const PLOTLINE_MODE_NOTE =
-    "On, the Plotlines phrase writes one chapter entry per chapter its brief declares, and those entries are the surface you revise. Off (the default, and every Story written before Phrase 2), the classic §4.3 plotline tools own the contracts and the Plotlines pane shows their records. The dial closes the moment the phrase starts: the entries and the brief were written against the mode that produced them, so switching it afterwards would leave rows the new mode cannot explain.";
+    'On, the Plotlines phrase writes one chapter entry per chapter its brief declares, and those entries are the surface you revise. Off (the default, and every Story written before the Plotlines phrase), the classic §4.3 plotline tools own the contracts and the Plotlines pane shows their records. The dial closes the moment the phrase starts: the entries and the brief were written against the mode that produced them, so switching it afterwards would leave rows the new mode cannot explain.';
 
 /**
  * The Phrase ② dial's reason for being shut, `''` when it is live.
@@ -2229,7 +2610,7 @@ export const PLOTLINE_MODE_NOTE =
 export function plotlinesModeRefusal(view: StoryViewData, hasAction: boolean): string {
     if (!hasAction) return 'The Story settings route is not available in this shell, so the Setting cannot be changed.';
     if (plotlinesStarted(view))
-        return 'Phrase 2 has started on this Story: its Seed, its brief and its chapter entries were written against the mode that produced them, so the dial closed with the start — switching it now would leave rows the new mode cannot explain.';
+        return 'Plotlines has started on this Story: its Seed, its brief and its chapter entries were written against the mode that produced them, so the dial closed with the start — switching it now would leave rows the new mode cannot explain.';
 
     return '';
 }
@@ -2242,8 +2623,8 @@ export function plotlinesModeTitle(story: Story, refusal: string, nextOn: boolea
     if (refusal !== '') return refusal;
 
     return nextOn
-        ? 'Turn Phrase 2 onto the chapter-entry pipeline: the Plotlines phrase writes one entry per chapter its brief declares, and those entries are what you revise.'
-        : `Turn Phrase 2 back to the classic plotline tools: the Plotlines pane goes back to the §4.3 records, and no chapter entries are written for this Story.`;
+        ? 'Turn Plotlines onto the chapter-entry pipeline: the Plotlines phrase writes one entry per chapter its brief declares, and those entries are what you revise.'
+        : `Turn Plotlines back to the classic plotline tools: the Plotlines pane goes back to the §4.3 records, and no chapter entries are written for this Story.`;
 }
 
 /** Is the Phrase ② dial on? `story.plotlines_mode`, where absent means classic (the projection's own default). */
@@ -2265,9 +2646,85 @@ export const phraseReadLanded = (view: Pick<StoryViewData, 'phrase'>): boolean =
 export const phraseReadError = (view: Pick<StoryViewData, 'phraseError'>): string | undefined =>
     view.phraseError ?? undefined;
 
-/** The phrase read's finding rows, or `[]` when the read has not landed. */
+// ---------------------------------------------------------------------------
+// U4 (2026-11-29) — THE INSTANCE SCOPE every findings surface shares (D-33, D-6)
+//
+// WHY ONE HELPER AND NOT FIVE FILTERS. U2/S1 turned each kind into a family of instances, and every live
+// instance of one kind shares a `phrase_key` — so the KIND filter (`story-nav.phraseFindings`, the server's
+// `projections.ts:2602` `finding.phrase_key === phraseKey`, which is what a `?phrase=` read still answers by)
+// returns BOTH Summary 1's claims and Summary 2's claims inside Summary 2's read. The desk has to make the
+// second cut, and it has to make it ONE way: the per-phrase panel, the entry rows, the chapter rows and the
+// rail's badges each filter their own list today, and five copies of "row.phrase_id === focus" is five ways
+// to drift — the §4.10 pane showing 3 rows while the badge beside it says 5 is this package's oldest defect
+// class. Every surface that lists findings calls THIS.
+//
+// THE FALLBACK IS THE DOCTRINE, NOT A HOLE. A row that names NO instance — raised before the instance model
+// (`shared/types.ts:997` is optional for exactly that reason), or filed by a crew whose lane resolves to no
+// row — is nobody's instance's claim, and hiding it would strand it unanswerable: the Author could never
+// approve it from any pane. So absence means KEEP, which is also byte-for-byte the pre-U4 answer for every
+// legacy book and every fixture that never heard of `phrase_id`. Only a row that names a DIFFERENT live
+// instance is a row the Author is not looking at, and that is the one case this filter removes.
+// ---------------------------------------------------------------------------
+
+/**
+ * ONE finding row, of EITHER read, narrowed to the keys the instance filter reads.
+ *
+ * WHY A STRUCTURAL PARAMETER AND NOT `PhraseFindingRow`. The surfaces list findings off TWO routes with two row
+ * shapes: the phrase read's `PhraseFindingRow` (`api.ts:751`, whose `phrase_id` mirrors the server's field —
+ * declared at `projections.ts:1603`, emitted at `projections.ts:2635`) and the Story-level `Finding[]`
+ * (`types.ts:688`), which the story route ships as `{...finding}` (`projections.ts:796`) so the key rides it at
+ * runtime whether or not the desk's record mirror names it. A pane may not cast past a mirror it does not own,
+ * and it may not drop the Story-level surfaces out of the scope either — the per-phrase panel and the chapter
+ * rows read THAT list. A structural parameter takes both, and a row carrying no such key answers "names no
+ * instance", which is the fallback above rather than a cast away.
+ *
+ * WHY `id` AND `state` SIT BESIDE THE OPTIONAL KEY. TypeScript's weak-type rule refuses a source that shares NO
+ * property with an all-optional target, and the desk's `Finding` mirror does not name `phrase_id` yet (the
+ * follow-up this task reports). Naming two keys BOTH row shapes carry — `types.ts:688` and `api.ts:751` agree on
+ * `id` and `state` — is what lets one filter accept either row; the generic on `findingsForPhraseInstance` is
+ * what hands every caller back its OWN row type, so a pane keeps a `Finding[]` or a `PhraseFindingRow[]` and
+ * casts nothing.
+ */
+export type PhraseScopedFindingRow = Pick<Finding, 'id' | 'state'> & { phrase_id?: string | null };
+
+/** THE instance one claim names; `undefined` when the row names none (a legacy or crew-unscoped row). */
+export function phraseFindingInstanceId(finding: PhraseScopedFindingRow): string | undefined {
+    const id = typeof finding.phrase_id === 'string' ? finding.phrase_id.trim() : '';
+
+    return id.length === 0 ? undefined : id;
+}
+
+/**
+ * THE ONE instance filter: the rows of the instance the Author is standing on, in the order they arrived.
+ *
+ * `phraseId` is the instance the CALLER'S frame is scoped to, and the caller picks it from its own read —
+ * `phrase.phrase_id` for a phrase read's rows, `focusedPhraseInstanceId(view, key)` for the Story-level ones.
+ * An absent/blank focus means the desk cannot say which instance this is (no instance read has landed, a
+ * custom kind with no rows, the classic lane), and the answer is the whole list: today's behavior, unchanged.
+ */
+export function findingsForPhraseInstance<T extends PhraseScopedFindingRow>(
+    rows: readonly T[],
+    phraseId: string | null | undefined
+): T[] {
+    const focus = typeof phraseId === 'string' ? phraseId.trim() : '';
+
+    if (focus.length === 0) return [...rows];
+
+    return rows.filter((row) => {
+        const owner = phraseFindingInstanceId(row);
+
+        // No owner on the row ⇒ every instance's row (the fallback above); an owner ⇒ this instance's or nothing.
+        return owner === undefined || owner === focus;
+    });
+}
+
+/**
+ * The phrase read's finding rows, or `[]` when the read has not landed — SCOPED to the instance the read is
+ * about (`phrase.phrase_id`, the row `?phrase=` named), so every pane, badge and count downstream of this one
+ * selector reads the same list the Author is looking at. U4's whole per-instance correctness hangs here.
+ */
 export function phraseFindings(view: Pick<StoryViewData, 'phrase'>): PhraseFindingRow[] {
-    return view.phrase?.findings ?? [];
+    return findingsForPhraseInstance(view.phrase?.findings ?? [], view.phrase?.phrase_id);
 }
 
 /** The composed Overview the server reads off the group rows (R2) — `''` when nothing is written. */
@@ -2284,7 +2741,8 @@ export function phraseGroups(view: Pick<StoryViewData, 'phrase' | 'story'>): Phr
     if (!isGroupSummary(view)) return [];
 
     return [...(view.phrase?.groups ?? [])].sort(
-        (left, right) => left.order - right.order || left.key.localeCompare(right.key) || left.id.localeCompare(right.id)
+        (left, right) =>
+            left.order - right.order || left.key.localeCompare(right.key) || left.id.localeCompare(right.id)
     );
 }
 
@@ -3034,7 +3492,7 @@ const summaryAcceptStatement = (leftovers: { findings: number; tasks: number; bl
     (leftovers.blocked > 0
         ? `, leaves ${reasonCount(leftovers.blocked, 'blocked task', 'blocked tasks')} for you`
         : '') +
-    ', and starts Phrase 2 from the compiled Summary (D-72).';
+    ', and starts Plotlines from the compiled Summary (D-72).';
 
 // ---------------------------------------------------------------------------
 // T4 (2026-11-28) — THE ACCEPT'S RECEIPT, PRINTED
@@ -3093,7 +3551,7 @@ export function isPlotlinesLockReceipt(receipt: PhaseLockReceipt | null | undefi
 export const phraseTwoIsOpen = (
     view: Pick<StoryViewData, 'phrase_started'>,
     receipt?: PhaseLockReceipt | null
-): boolean => plotlinesStarted(view) || isSummaryLockReceipt(receipt) === true && receipt?.phrase_started === true;
+): boolean => plotlinesStarted(view) || (isSummaryLockReceipt(receipt) === true && receipt?.phrase_started === true);
 
 /**
  * T6 — Does the frame show PHRASE ③ (NARRATIVE) OPEN, by either proof? The twin of `phraseTwoIsOpen` above, with the
@@ -3241,7 +3699,8 @@ export function phaseLockReceiptNotice(
     const accounting = acceptAccounting(receipt);
 
     if (!summaryLeg) {
-        const classicLane = view.story !== undefined && !isPlotlinesGroups({ story: view.story, phraseDetail: view.phraseDetail });
+        const classicLane =
+            view.story !== undefined && !isPlotlinesGroups({ story: view.story, phraseDetail: view.phraseDetail });
 
         return (
             `The accept landed: the plotlines are signed off, and Narrative did not open — ${receiptStartReason(receipt)}. ` +
@@ -3253,9 +3712,9 @@ export function phaseLockReceiptNotice(
     }
 
     return (
-        `The accept landed: the Summary is signed off, and Phrase 2 did not open — ${receiptStartReason(receipt)}. ` +
+        `The accept landed: the Summary is signed off, and the Plotlines phrase did not open — ${receiptStartReason(receipt)}. ` +
         `${accounting} ` +
-        '“Start Phrase 2 from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
+        '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
     );
 }
 
@@ -3414,7 +3873,9 @@ export function reviewedGapReason(row: PhraseReviewedGroup): string {
 }
 
 /** Every group the reviewed Overview is missing, with its reason — the waiting state's list (never the live text). */
-export function reviewedGaps(view: Pick<StoryViewData, 'phrase' | 'story'>): Array<ReviewedGroupRow & { reason: string }> {
+export function reviewedGaps(
+    view: Pick<StoryViewData, 'phrase' | 'story'>
+): Array<ReviewedGroupRow & { reason: string }> {
     return reviewedGroupRows(view)
         .map((row) => ({ ...row, reason: reviewedGapReason(row.reviewed) }))
         .filter((row) => row.reason !== '');
@@ -3507,10 +3968,7 @@ export function reviewedBlockingIssues(
 }
 
 /** The scores that judged the CHOSEN text for one group — keyed by GROUP UUID on the wire, never by key. */
-export function chosenGroupScores(
-    view: Pick<StoryViewData, 'phrase'>,
-    groupId: string
-): PhraseGroupScore[] {
+export function chosenGroupScores(view: Pick<StoryViewData, 'phrase'>, groupId: string): PhraseGroupScore[] {
     return phraseReviewed(view).chosen?.scores?.[groupId] ?? [];
 }
 
@@ -3533,10 +3991,7 @@ export function chosenGroupRevision(view: Pick<StoryViewData, 'phrase'>, groupId
  * would strand a book whose Author has already chosen once: they could never take newer reviewed text.
  * The pane therefore LABELS the action when stale (and its refusal list stays the wire's two).
  */
-export function reviewedChooseRefusal(
-    view: Pick<StoryViewData, 'phrase'>,
-    hasAction: boolean
-): string {
+export function reviewedChooseRefusal(view: Pick<StoryViewData, 'phrase'>, hasAction: boolean): string {
     if (!hasAction) return 'The reviewed-Summary choose route is not available in this shell.';
 
     if (phraseReviewed(view).writer_busy) {
@@ -3547,15 +4002,124 @@ export function reviewedChooseRefusal(
 }
 
 /** Every group whose newest text the choice will pass over — the drop the confirmation step names. */
-export function reviewedSupersededGroups(
-    view: Pick<StoryViewData, 'phrase' | 'story'>
-): ReviewedGroupRow[] {
+export function reviewedSupersededGroups(view: Pick<StoryViewData, 'phrase' | 'story'>): ReviewedGroupRow[] {
     return reviewedGroupRows(view).filter((row) => row.reviewed.superseded);
 }
 
 /** The choose's refusal sentence, verbatim from the server, or `undefined` when no refusal is on the frame. */
 export const reviewedChooseError = (view: Pick<StoryViewData, 'reviewedError'>): string | undefined =>
     view.reviewedError ?? undefined;
+
+// ---------------------------------------------------------------------------
+// D-76 / S3 — THE CLEAN COMBINATIONS, and the Author's pick among them
+//
+// WHY A SECTION OF ITS OWN RATHER THAN MORE FIELDS ON `phraseReviewed`. `reviewed` answers ONE question — which
+// Overview is CURRENT for review — and the wire changed under it (S3) so that a choose can install a DIFFERENT
+// recorded combination and `reviewed.complete` flips back to true a moment later. A helper that inferred "what can
+// the Author take" from that block would be wrong the instant the Author took the older of three Overviews. The
+// list below is the wire's own enumeration (`PhraseView.vectors`), and the only rule added here is which press is
+// live — a rule the Author's doctrine settles, not the pipeline's.
+//
+// WHAT IS NEVER DECIDED HERE: the order (newest first, capped — the server's), the label (server-composed from the
+// group titles and revision numbers in composition order), `scored`, `issues_open`, `selectable` and
+// `unselectable_reason`. Every one is read off the row. The desk adds sentences, never verdicts.
+// ---------------------------------------------------------------------------
+
+/** The empty combination list: what a payload from before D-76, or a book with nothing certified, amounts to. */
+const EMPTY_VECTORS: PhraseVectorRow[] = [];
+
+/**
+ * EVERY CLEAN COMBINATION this instance has produced, in the order the server answered them (newest first).
+ *
+ * Absent means the build predates the key — NOT "this book has certified nothing", which is an empty list the
+ * route sends. The pane cannot tell those apart from the frame, so the rail prints the same list either way and
+ * says nothing about the difference; inventing a "nothing has been certified yet" line over an unread field would
+ * be the desk claiming a fact it never got.
+ */
+export function phraseVectors(view: Pick<StoryViewData, 'phrase'>): PhraseVectorRow[] {
+    return view.phrase?.vectors ?? EMPTY_VECTORS;
+}
+
+/** The one row the Author took, or `undefined` when no recorded combination is the current choice. */
+export function chosenVector(view: Pick<StoryViewData, 'phrase'>): PhraseVectorRow | undefined {
+    return phraseVectors(view).find((row) => row.chosen === true);
+}
+
+/**
+ * WHY A COMBINATION ROW CANNOT BE TAKEN, `''` when it can (U-16: a shut control states its reason).
+ *
+ * DELIBERATELY NOT `reviewedChooseRefusal`. That ladder answers the press that installs the CURRENT selection, and
+ * its two rungs are a missing shell binding and `reviewed.writer_busy`. The combination list has one more rung and
+ * one fewer:
+ *   - `selectable: false` is the wire's own "this one is gone" — a group it names was discarded, so the book no
+ *     longer stands behind that text — and it is the ONLY reason that may grey a row. Its
+ *     `unselectable_reason` is printed as the explanation, verbatim.
+ *   - `reviewed.state === 'ready'` is NOT a rung here. It is a crew-readiness token ("the pipeline has a complete
+ *     selection the Author has not taken"), and the Author's doctrine is explicit: "The 'Accept Final Plot' should
+ *     never greyed out for User… all those requirements are for crew." A combination the server says is choosable
+ *     is choosable whether or not the pipeline currently calls the newest text ready — that is the whole of
+ *     "allowing User/Author to choose whichever he liked", including the one they picked three Overviews ago.
+ *
+ * So the only refusals this list states are the shell's missing binding and the row's own `unselectable_reason`.
+ */
+export function vectorChooseRefusal(row: PhraseVectorRow, hasAction: boolean): string {
+    if (!hasAction) return 'The reviewed-Summary choose route is not available in this shell.';
+    if (row.selectable === false) return row.unselectable_reason ?? 'this combination is no longer choosable';
+
+    return '';
+}
+
+/**
+ * THE BODY a combination press sends: `{vector_hash, phrase_id}`, the two keys the route reads
+ * (`routes.ts:3683` reads `note`, `phrase_id` and `vector_hash`).
+ *
+ * `phrase_id` is the instance the rail is standing on, and the caller passes it rather than having this helper
+ * invent one: `view.phrase.phrase_id` is the row the READ was scoped to, which is the only instance whose
+ * combination list this is. Naming no row would install "Summary 2's" combination onto the book's DEFAULT Summary,
+ * and with two Summaries running that is a different book's decision.
+ */
+export function vectorChooseInput(
+    row: PhraseVectorRow,
+    phraseId: string | null | undefined
+): PhraseReviewedChooseInput {
+    return {
+        vector_hash: row.vector_hash,
+        ...(phraseId === null || phraseId === undefined || phraseId === '' ? {} : { phrase_id: phraseId })
+    };
+}
+
+/**
+ * THE FAMILY-TREE LINE for one started instance: which recorded combination its Seed was composed from.
+ *
+ * The Author asked for the tree to be legible, and this is the edge that was invisible: `PhraseInstanceRow` carries
+ * `seed_from_vector_hash` — the hash of the parent's combination the Start verb copied — and until D-76 there was
+ * nothing on the frame to resolve it against, so the desk could say "seeded from Summary 1" but not WHICH of
+ * Summary 1's Overviews. Now the parent's `vectors` list names every one, by the same server-composed label the
+ * Summary's pick-list prints, so parent and child are shown in one vocabulary.
+ *
+ * THREE ANSWERS, and a pane that printed only the first would be the common bug:
+ *   - a labelled combination, when the hash matches a row the parent's list carries;
+ *   - a bare hash, when the row is a CHILD of a combination the list no longer carries (the parent's list is capped
+ *     at 50 and newest-first, and an old book's Seed can predate the window) — the Seed's provenance is still a
+ *     FACT, so the desk says so with the bytes rather than dropping the line;
+ *   - no line at all when there is no hash, which is the honest answer for a Seed that came from the Author's paste
+ *     or from before the lineage was recorded (the field is absent, not empty).
+ */
+export function phraseSeedCombination(
+    row: PhraseInstanceRow,
+    parentVectors: PhraseVectorRow[] | null | undefined
+): { label: string; hash: string; exact: boolean } | undefined {
+    const hash = (row.seed_from_vector_hash ?? '').trim();
+
+    if (hash === '') return undefined;
+
+    const named = (parentVectors ?? []).find((candidate) => candidate.vector_hash === hash);
+
+    if (named === undefined)
+        return { label: `a combination no longer listed (${hash.slice(0, 8)}…)`, hash, exact: false };
+
+    return { label: named.label, hash, exact: true };
+}
 
 // ---------------------------------------------------------------------------
 // Findings and Ideas (D-33/D-34, D-27/D-32)
@@ -3566,6 +4130,69 @@ export const OPEN_FINDING_STATES: FindingState[] = ['unconfirmed', 'confirmed', 
 
 export function isOpenFinding(finding: Finding): boolean {
     return OPEN_FINDING_STATES.includes(finding.state);
+}
+
+/**
+ * U1 (2026-11-29) — PENDING: the two states in which a row is still the Author's to answer.
+ *
+ * `approved` is deliberately NOT here. Once somebody has approved, the row has an answer on it and the crew
+ * has armed the Writer work that goes with it (D-34); it is open (it awaits its revision) but it is not
+ * undecided. The Author's Approve/Discard pair therefore shows on `unconfirmed` and `confirmed` rows in
+ * every surface that lists findings — the per-phrase list, the entry pane, the chapter rows and the queue —
+ * and the server accepts the Author's verdict at those two states (S2 makes the 409 for a crew-approved row
+ * the only state refusal on the approve route).
+ */
+export const PENDING_FINDING_STATES: FindingState[] = ['unconfirmed', 'confirmed'];
+
+export function isPendingFinding(finding: Pick<Finding, 'state'>): boolean {
+    return PENDING_FINDING_STATES.includes(finding.state);
+}
+
+/**
+ * D-35 — the value the engine writes into `approved_by` when the sweep approves a row on the Author's
+ * behalf (`AUTO_APPROVED_BY`, `loop/engine.ts:655`). An Author's own approval names the Author.
+ */
+export const AUTO_APPROVED_BY = 'auto';
+
+/**
+ * U1 — THE FINAL VERDICT: a row the crew accepted on the Author's behalf.
+ *
+ * `approved` + `approved_by:'auto'` is the one finding state the Author may no longer move: the crew applied
+ * the requirements and armed the Writer, and the desk expresses the finality by rendering NO Author control
+ * and the sentence below — not by a greyed button, and not by an undo verb, because nothing server-side
+ * reverses an approval (a backtrack re-opens the phase, L-31; that is a different act, with its own delete).
+ *
+ * WHY `state` IS PART OF THE TEST. `approved_by` is a stamp of WHO acted, and a row can carry `auto` while it
+ * is still `confirmed` (the dial's stamp precedes the sweep's write in some payloads), which would otherwise
+ * hide the verdict buttons on the exact rows the doctrine says the Author still owns.
+ */
+export function isCrewAcceptedFinding(finding: Pick<Finding, 'state' | 'approved_by'>): boolean {
+    return finding.state === 'approved' && finding.approved_by === AUTO_APPROVED_BY;
+}
+
+/** What a crew-accepted row prints in place of the Author's verdict pair (U1). */
+export const CREW_ACCEPTED_NOTICE = 'accepted by the crew — this cannot be undone';
+
+/**
+ * U1 — WHO APPROVED a phrase-read row, so the entry pane can tell a crew-accepted row from the Author's own.
+ *
+ * `PhraseFindingRow` carries `approved_by` only once the phrase projection sends it (the desk mirrors the
+ * server's `Finding.approved_by`, `shared/types.ts:901`), so an older payload is answered from the OTHER read
+ * of the same record: `view.findings` is the story-level mirror of the identical rows, and it has carried the
+ * field all along. Joining by id rather than picking one read is what keeps the finality marker from
+ * depending on which of the two reads happens to be fresher — the two are the same record, and a pane that
+ * disagreed with itself about that is this package's oldest defect class.
+ *
+ * `undefined` means the desk cannot say, and it reads as "not the crew": a row the desk cannot place gets the
+ * Author's controls (a verdict the route can refuse) rather than a finality the wire never stated.
+ */
+export function phraseFindingApprovedBy(
+    view: Pick<StoryViewData, 'findings'>,
+    finding: PhraseFindingRow
+): string | null | undefined {
+    if (finding.approved_by !== undefined) return finding.approved_by;
+
+    return view.findings.find((row) => row.id === finding.id)?.approved_by;
 }
 
 /** D-32/D-36 — the Author's decisions, which are the memory that stops the next Critic re-arguing. */

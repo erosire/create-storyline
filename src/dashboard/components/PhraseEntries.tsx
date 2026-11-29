@@ -70,6 +70,13 @@ import {
     // `editor` branch wrong: the Narrative entries are PROSE, so this surface shares Phrase ①'s editor and must not
     // inherit Phrase ①'s dial.
     isNarrativeGroups,
+    // U1 (2026-11-29) — the Author's finding verdicts. `isPendingFinding` is the "still the Author's to answer"
+    // test, `isCrewAcceptedFinding` + `CREW_ACCEPTED_NOTICE` are the final marker the crew's own approval earns,
+    // and `phraseFindingApprovedBy` resolves WHO approved a phrase-read row from either read of the record.
+    isCrewAcceptedFinding,
+    isPendingFinding,
+    CREW_ACCEPTED_NOTICE,
+    phraseFindingApprovedBy,
     phraseGroupById,
     phraseGroups,
     phraseReadError
@@ -215,18 +222,18 @@ export const PLOTLINE_SURFACE: PhraseSurface = {
     entries: 'chapter entries',
     // T6 — Phrase ②'s model question, verbatim the one the entry pane used to hardcode for the contract editor.
     isEntryModel: isPlotlinesGroups,
-    legacyLine: "This Story's Plotlines are still written by the classic plotline tools, so it has no chapter entries to open.",
+    legacyLine:
+        "This Story's Plotlines are still written by the classic plotline tools, so it has no chapter entries to open.",
     emptyWriteLine:
         'Write at least one beat first — the route composes this chapter entry’s text and its plotlines contract from the beats IN THE ORDER you list them, and an entry with no beat is refused (P4).',
     // R5 — the beat rows open PREFILLED from the contract the entry carries today, so the first press is not a
     // write and must not read like one.
     openWriteLine:
         'Open this chapter entry’s beats — the rows start as the contract the entry carries now, in the order they happen, and nothing is sent until you press again (R5).',
-    pendingLine:
-        'This Plotlines phrase is written as chapter entries. Their contracts arrive with the phrase read.',
+    pendingLine: 'This Plotlines phrase is written as chapter entries. Their contracts arrive with the phrase read.',
     failureLine: 'The Plotlines chapter entries could not be read:',
     failureNotice:
-        'This Story has started Phrase 2 on the chapter-entry pipeline, so its entries exist — the read that lists them failed. Nothing here is a verdict about the contracts; reload the Story to read the entries again.',
+        'This Story has started Plotlines on the chapter-entry pipeline, so its entries exist — the read that lists them failed. Nothing here is a verdict about the contracts; reload the Story to read the entries again.',
     staleLine: 'This chapter entry is no longer part of the phrase.',
     staleAction: 'Open Plotlines'
 };
@@ -268,7 +275,7 @@ export const NARRATIVE_SURFACE: PhraseSurface = {
         'This Narrative phrase is written as one chapter entry per chapter of the Plotlines seed. Their prose arrives with the phrase read.',
     failureLine: 'The Narrative chapter rows could not be read:',
     failureNotice:
-        'This Story has started Phrase 3 on the chapter-prose pipeline, so its chapters exist — the read that lists them failed. Nothing here is a verdict about the prose; reload the Story to read the chapters again.',
+        'This Story has started Narrative on the chapter-prose pipeline, so its chapters exist — the read that lists them failed. Nothing here is a verdict about the prose; reload the Story to read the chapters again.',
     staleLine: 'This chapter is no longer part of the Narrative phrase.',
     staleAction: 'Open Narrative'
 };
@@ -389,17 +396,12 @@ export function PhraseEntryRow({
                     `gap` is not text, so without these separators the row announces
                     "Promiseblocking3 open findings". A whitespace-only text node is not a flex item, so the layout
                     is untouched. The busy span is last, so its separator is guarded; the state span and the
-                    findings/quiet span always render. */}
-                {' '}
+                    findings/quiet span always render. */}{' '}
                 <span className="sv-group-row-state" data-tone={state.tone}>
                     {state.label}
-                </span>
-                {' '}
+                </span>{' '}
                 {open.length > 0 ? (
-                    <span
-                        className="sv-group-row-findings"
-                        data-testid={`${surface.rowId(entry.key)}-findings`}
-                    >
+                    <span className="sv-group-row-findings" data-testid={`${surface.rowId(entry.key)}-findings`}>
                         {`${open.length} open finding${open.length === 1 ? '' : 's'}` +
                             // D-78 — the clause names the COST BAND the number counts, never a wait. The old
                             // ` · holds the sign-off` promised the Accept would stay shut over these rows; it
@@ -539,22 +541,47 @@ export function PhraseReadState({
 // ---------------------------------------------------------------------------
 
 /**
- * One open finding, with the other entries it spans (U4's cross-group chips).
+ * One open finding, with the other entries it spans (U4's cross-group chips) and the Author's verdict pair (U1).
  *
  * The wire gives a finding a cost, a state, a title and its scope (`targeted`, plus `unscoped` when the record
  * named no entry at all). It carries no evidence or detail fields — those live in the agent transcript — so the row
  * is one line: cost, the claim type, the title the engine wrote, how many times the Reviewer had to raise it, and a
  * chip for every OTHER entry the same finding aims at. The chips are what make a cross-entry finding legible: the
  * Author sees that the row also stands in another pane, and that its fix has to land on more than one row.
+ *
+ * U1 (2026-11-29) — THE ROW IS ALSO AN ANSWER FIELD. Every PENDING row (`unconfirmed`/`confirmed`) in this pane
+ * carries the Author's Approve/Discard pair, exactly as the per-phrase list, the chapter rows and the queue do:
+ * the Author may accept or reject a claim at any time while it is still pending, and a pane that listed the claim
+ * without the verb stranded it (the entry pane used to print chips only, so a Summary-group defect could be read
+ * here and decided nowhere). A row the CREW accepted on the Author's behalf (`approved_by:'auto'`, D-35) is the one
+ * finding with no control here and a sentence saying it cannot be undone — finality by absence, since no undo verb
+ * exists server-side; a backtrack re-opens the phase, which is a different act (L-31). An `approved` row the
+ * Author signed themselves keeps its "awaiting its revision" line and gets no pair: it has an answer on it (D-34).
+ *
+ * THE PAIR IS BOUND OR ABSENT, never greyed: every `StoryActions` verb is optional, and a shell that wires no
+ * verdict route prints the row as plain text, which is what every other findings surface does (a dead button is a
+ * worse report than no button).
  */
 function FindingRow({
     finding,
     entries,
-    of
+    of,
+    storyId,
+    actions,
+    approvedBy
 }: {
     finding: PhraseFindingRow;
     entries: readonly PhraseGroupRow[];
     of: PhraseGroupRow;
+    /** The Story the row belongs to — the first argument of both verdict routes (`view.story.id`). */
+    storyId: string;
+    /** The pinned action surface; an absent verb means no button, never a disabled one. */
+    actions: StoryActions;
+    /**
+     * Who approved this row, resolved by `story-contract.phraseFindingApprovedBy` (the phrase row's own field, or
+     * the Story-level mirror of the same record when the phrase read predates it).
+     */
+    approvedBy: string | null | undefined;
 }) {
     // The other entries this finding is aimed at, resolved by the contract's rule (`targeted`, and an unscoped
     // legacy row meaning every entry) — so the chips can never claim a scope the server did not record.
@@ -562,9 +589,25 @@ function FindingRow({
     // R3: the entries whose text has NOT yet answered this finding. When that is more than this one, the fix is
     // still waiting on another pane's revision — the one fact a flat finding list otherwise hides.
     const missing = (finding.missing ?? []).filter((id) => id !== of.id);
+    // U1 — the row's status, read through the contract's one rule per question.
+    const pending = isPendingFinding(finding);
+    const crewAccepted = isCrewAcceptedFinding({ state: finding.state, approved_by: approvedBy });
+    // The verdict pair, in the call shape the shell binds: (storyId, findingId, why) — `shell-binding.ts:634`
+    // folds the pane's local 2-arg press onto the open Story, so the ids here are the pinned pair.
+    const approve = actions.approveFinding
+        ? (findingId: string) => void actions.approveFinding?.(storyId, findingId, 'approved by the Author')
+        : undefined;
+    const discard = actions.discardFinding
+        ? (findingId: string) => void actions.discardFinding?.(storyId, findingId, 'discarded by the Author')
+        : undefined;
 
     return (
-        <li className="sv-group-finding" data-cost={finding.cost} data-state={finding.state} data-testid={`finding-${finding.id}`}>
+        <li
+            className="sv-group-finding"
+            data-cost={finding.cost}
+            data-state={finding.state}
+            data-testid={`finding-${finding.id}`}
+        >
             {/* The cost word and the sentence the Reviewer wrote are two spans, and an accessible/linear read
                 concatenates spans: the separator keeps them two words instead of "criticalthe promise…". */}
             {/* T3 — WHAT the row claims, said before what repairing it costs. `cost` is the repair bill; this is
@@ -578,10 +621,8 @@ function FindingRow({
                 data-testid={`finding-${finding.id}-kind`}
             >
                 {findingKindLabel(finding.kind)}
-            </span>
-            {' '}
-            <span className={`sv-cost-${finding.cost}`}>{finding.cost}</span>
-            {' '}
+            </span>{' '}
+            <span className={`sv-cost-${finding.cost}`}>{finding.cost}</span>{' '}
             <span className="sv-group-finding-title">{finding.title}</span>
             {/* Every following span needs the same boundary: the re-raise count, the cross-entry chips and the two
                 status sentences all ride this one row. */}
@@ -610,7 +651,16 @@ function FindingRow({
             {finding.state === 'approved' ? (
                 <>
                     {' '}
-                    <span className="sv-group-finding-count">approved — awaiting its revision</span>
+                    {/* U1 — the SAME slot says one of two opposite things. The Author's own approval is a wait on
+                        the Writer; the crew's approval on the Author's behalf (D-35's `approved_by:'auto'`) is a
+                        DECISION THAT IS CLOSED, and the row says so in those words, because there is no undo verb
+                        to point at. Both readings stay text, never a greyed control. */}
+                    <span
+                        className={crewAccepted ? 'sv-group-finding-final' : 'sv-group-finding-count'}
+                        data-testid={`entry-finding-${finding.id}-state`}
+                    >
+                        {crewAccepted ? CREW_ACCEPTED_NOTICE : 'approved — awaiting its revision'}
+                    </span>
                 </>
             ) : null}
             {missing.length > 0 && others.length > 0 ? (
@@ -620,6 +670,43 @@ function FindingRow({
                         {`still missing on ${missing
                             .map((id) => entries.find((entry) => entry.id === id)?.title ?? id)
                             .join(', ')}`}
+                    </span>
+                </>
+            ) : null}
+            {/* U1 — THE AUTHOR'S VERDICT, on every pending row in this pane. It sits last because the row reads
+                claim → scope → debt → answer, and the pair is only offered while the row is still the Author's to
+                answer (`isPendingFinding`): an `approved` row already has a decision on it, and a crew-accepted row
+                has one the Author cannot take back. No button at all when the shell binds no verb. */}
+            {pending && (approve !== undefined || discard !== undefined) ? (
+                <>
+                    {' '}
+                    {/* The ids are namespaced `entry-finding-*` on purpose: the per-phrase findings panel
+                        (`story-folders.tsx:PhraseFindings`) prints the SAME claims out of the Story-level rows,
+                        and both panes are mounted at once on a grouped Summary — one id per control per surface
+                        is what keeps a verdict query pointing at the pane the Author is standing on. */}
+                    <span className="sv-group-finding-actions" data-testid={`entry-finding-${finding.id}-actions`}>
+                        {approve ? (
+                            <button
+                                type="button"
+                                className="button button--ghost sv-group-finding-approve"
+                                data-testid={`entry-finding-${finding.id}-approve`}
+                                onClick={() => approve(finding.id)}
+                            >
+                                Approve
+                            </button>
+                        ) : null}
+                        {/* The word boundary is for the reader: an accessible name is built from TEXT, so the pair
+                            has to announce "Approve Discard" rather than "ApproveDiscard". */}{' '}
+                        {discard ? (
+                            <button
+                                type="button"
+                                className="button button--ghost sv-group-finding-discard"
+                                data-testid={`entry-finding-${finding.id}-discard`}
+                                onClick={() => discard(finding.id)}
+                            >
+                                Discard
+                            </button>
+                        ) : null}
                     </span>
                 </>
             ) : null}
@@ -681,8 +768,7 @@ const openEntryDraft = (content: string | undefined): ChapterEntryDraft => {
 };
 
 /** Trims a contract list and drops the blanks, KEEPING THE ORDER — the desk's half of `contractListOf`. */
-const cleanRows = (rows: string[]): string[] =>
-    rows.map((row) => row.trim()).filter((row) => row !== '');
+const cleanRows = (rows: string[]): string[] => rows.map((row) => row.trim()).filter((row) => row !== '');
 
 /** Moves one row to `to`, the one rule every reorder button shares; out-of-range indexes leave the list alone. */
 const moveRow = (rows: string[], from: number, to: number): string[] => {
@@ -766,7 +852,11 @@ function ContractRows({ label, noun, testId, rows, onChange, disabled, minRows, 
                         data-testid={`${testId}-up-${index}`}
                         disabled={disabled || index === 0}
                         aria-label={`Move ${noun} ${index + 1} earlier`}
-                        title={index === 0 ? 'This is already the first one.' : `Move this ${noun} one place earlier (the order is the contract).`}
+                        title={
+                            index === 0
+                                ? 'This is already the first one.'
+                                : `Move this ${noun} one place earlier (the order is the contract).`
+                        }
                         onClick={() => onChange(moveRow(rows, index, index - 1))}
                     >
                         Up
@@ -931,6 +1021,13 @@ export function PhraseEntryDetail({
     }
 
     const entries = phraseGroups(view);
+    // U4 (2026-11-29) — THESE ROWS ARE ALREADY THE FOCUSED INSTANCE'S, and that is worth saying because nothing here
+    // filters: `groupOpenFindings`/`groupBlockingFindings` (`story-contract.ts:2799`/`2814`) read their rows off
+    // `story-contract.phraseFindings` (`story-contract.ts:2726`), which since U4 cuts the phrase read's rows to the
+    // instance that read is ABOUT (`phrase.phrase_id`, `api.ts:937`). So this pane's finding list, its
+    // `group-findings-count` badge and the blocking chip below all answer for `Summary 2` when the Author is standing
+    // on `Summary 2` — and a row that names no instance is still here, per the one fallback rule at
+    // `story-contract.ts:2705`. No second filter may be added in this file: one scope, one place (AC1).
     const open = groupOpenFindings(view, entry.id);
     const blocking = groupBlockingFindings(view, entry.id);
     const archived = groupArchivedRevisions(entry);
@@ -1143,7 +1240,11 @@ export function PhraseEntryDetail({
                     are the request: the revision the lock stands on and WHO made it, the fact that explains why the
                     write below is shut and why the desk's only way out is the Author's unlock. */}
                 {locked ? (
-                    <span className="sv-badge sv-badge-locked" data-testid="group-locked" title={groupLockTooltip(entry)}>
+                    <span
+                        className="sv-badge sv-badge-locked"
+                        data-testid="group-locked"
+                        title={groupLockTooltip(entry)}
+                    >
                         {groupLockBadge(entry)}
                     </span>
                 ) : null}
@@ -1203,8 +1304,7 @@ export function PhraseEntryDetail({
                             {`Score ${score}%`}
                         </span>
                         {/* The same word boundary the rail's rows pin: an accessible/linear read concatenates spans,
-                            so without it the pane announces "Score 84%(up 6 from 78%)". The WORDS are the carrier. */}
-                        {' '}
+                            so without it the pane announces "Score 84%(up 6 from 78%)". The WORDS are the carrier. */}{' '}
                         {delta === undefined ? null : (
                             <span
                                 className={`sv-group-score-delta sv-group-score-delta--${delta.tone}`}
@@ -1232,11 +1332,13 @@ export function PhraseEntryDetail({
                                 data-testid={`group-score-mark-${mark.role}`}
                                 title={`run ${mark.pass.run_ref} · vector ${mark.pass.vector_hash}`}
                             >
-                                <span className="sv-group-score-mark-label" data-testid={`group-score-mark-${mark.role}-label`}>
+                                <span
+                                    className="sv-group-score-mark-label"
+                                    data-testid={`group-score-mark-${mark.role}-label`}
+                                >
                                     {mark.label}
                                 </span>
-                                {/* The word boundary again: without it the row reads "Current clean revision84%". */}
-                                {' '}
+                                {/* The word boundary again: without it the row reads "Current clean revision84%". */}{' '}
                                 <span className="sv-group-score-mark-value">{`${mark.percent}%`}</span>
                                 {mark.rationale ? (
                                     <>
@@ -1286,8 +1388,7 @@ export function PhraseEntryDetail({
                     <p className="sv-summary-text sv-group-content sv-group-diff" data-testid="group-content">
                         <RevisionDiff previous={previous} current={entry.content} />
                     </p>
-                ) : (
-                    /* R-T2/F6 — the ONE reading copy of the row's text. It is prose, not a control, so a screen
+                ) : /* R-T2/F6 — the ONE reading copy of the row's text. It is prose, not a control, so a screen
                        reader reads the paragraph once; the editor below is an empty edit, not a second copy. For a
                        chapter entry this is the prose the server COMPOSED from the contract fields, which is why the
                        editor under it edits the fields and never this text.
@@ -1310,22 +1411,21 @@ export function PhraseEntryDetail({
                        carried (`sv-summary-text` is the pane's sizing rule, `sv-group-content` is the reading copy),
                        so the sizing contract at `styles/story.css:1040-1048` and the R-T2/F6 pin still address it.
                        Raw HTML in agent prose stays escaped (`MarkdownText` has no `rehype-raw`). */
-                    /* R5 (W2) — WHILE THE CONTRACT EDITOR IS OPEN, THE ROWS BELOW ARE THE READING COPY. The composed
+                /* R5 (W2) — WHILE THE CONTRACT EDITOR IS OPEN, THE ROWS BELOW ARE THE READING COPY. The composed
                        text and the prefilled rows are the same words in two shapes, and printing both reads one
                        contract twice — the duplication R-T2/F6 exists to prevent. So the composed prose steps aside
                        for the duration and says where its text went; closing the editor (or landing a revision)
                        brings it back. The Summary's prose editor has no open step, so this branch never fires for it
                        and its reading copy is byte-identical to what it printed before — which is what that
                        surface's pinned tests hold. */
-                    editor === 'plotpoints' && contract !== null ? (
-                        <p className="sv-group-quiet" data-testid="group-content-rows">
-                            {`${entry.title}’s contract is in the rows below — its heading, its beats in the order they happen, and the guardrails it holds. Send them and the text here is composed from the new ones (P4).`}
-                        </p>
-                    ) : (
-                        <MarkdownText className="sv-summary-text sv-group-content" testId="group-content">
-                            {entry.content}
-                        </MarkdownText>
-                    )
+                editor === 'plotpoints' && contract !== null ? (
+                    <p className="sv-group-quiet" data-testid="group-content-rows">
+                        {`${entry.title}’s contract is in the rows below — its heading, its beats in the order they happen, and the guardrails it holds. Send them and the text here is composed from the new ones (P4).`}
+                    </p>
+                ) : (
+                    <MarkdownText className="sv-summary-text sv-group-content" testId="group-content">
+                        {entry.content}
+                    </MarkdownText>
                 )
             ) : (
                 /* U4's purposeful empty state: why it is empty and what fills it. */
@@ -1366,8 +1466,8 @@ export function PhraseEntryDetail({
                                 data-testid="group-clean"
                                 title={
                                     latest.clean_run_ref
-                                      ? `A cross-group Critic pass closed clean on this revision (run ${latest.clean_run_ref}) — it is the revision the reviewed Summary can stand behind.`
-                                      : 'A cross-group Critic pass closed clean on this revision, so it is selectable into the reviewed Summary.'
+                                        ? `A cross-group Critic pass closed clean on this revision (run ${latest.clean_run_ref}) — it is the revision the reviewed Summary can stand behind.`
+                                        : 'A cross-group Critic pass closed clean on this revision, so it is selectable into the reviewed Summary.'
                                 }
                             >
                                 Clean
@@ -1406,7 +1506,18 @@ export function PhraseEntryDetail({
             {open.length > 0 ? (
                 <ul className="sv-group-findings" data-testid="group-findings">
                     {open.map((finding) => (
-                        <FindingRow key={finding.id} finding={finding} entries={entries} of={entry} />
+                        // U1 — `storyId` and `approvedBy` come from the PANE, not the row: the verdict routes are
+                        // addressed by Story, and the approver is a fact about the record that both reads carry
+                        // (`phraseFindingApprovedBy` joins the phrase row to the Story-level mirror by id).
+                        <FindingRow
+                            key={finding.id}
+                            finding={finding}
+                            entries={entries}
+                            of={entry}
+                            storyId={view.story.id}
+                            actions={actions}
+                            approvedBy={phraseFindingApprovedBy(view, finding)}
+                        />
                     ))}
                 </ul>
             ) : (
@@ -1438,8 +1549,8 @@ export function PhraseEntryDetail({
                         disabled={!canUnlock}
                         title={
                             canUnlock
-                              ? 'Lift the lock so this entry can be revised again (R1). Only the Author can do this, whoever made the lock.'
-                              : unlockRefusal
+                                ? 'Lift the lock so this entry can be revised again (R1). Only the Author can do this, whoever made the lock.'
+                                : unlockRefusal
                         }
                         onClick={unlock}
                     >
@@ -1452,7 +1563,11 @@ export function PhraseEntryDetail({
                             className="sv-group-lock-button"
                             data-testid="group-lock"
                             disabled={!canLock || lockArmed}
-                            title={canLock ? 'Commit this text: it stops being editable and the other entries adapt to it (R1).' : lockRefusal}
+                            title={
+                                canLock
+                                    ? 'Commit this text: it stops being editable and the other entries adapt to it (R1).'
+                                    : lockRefusal
+                            }
                             onClick={() => setLockArmed(true)}
                         >
                             {`Lock this ${surface.entry} in`}
@@ -1518,78 +1633,74 @@ export function PhraseEntryDetail({
                         title={locked ? refuse : undefined}
                         onChange={(event) => setDraft(event.currentTarget.value)}
                     />
-                ) : (
-                    /* R5 (W2) — THE CONTRACT AS ORDERED ROWS. There is no prose textarea here on purpose: a chapter
+                ) : /* R5 (W2) — THE CONTRACT AS ORDERED ROWS. There is no prose textarea here on purpose: a chapter
                        entry's stored text is composed FROM these fields
                        (`phrase/plotpoints.ts:chapterEntryContent`), so editing the prose would be editing a
                        rendering, and the send would replace the Author's words with a paragraph the route has to
                        re-split. The rows are closed until the Author opens them (`contract === null`), and opening
                        seeds them from the entry's stored text, so the contract being edited is the one on the
                        record — not a blank form the Author has to retype from memory. */
-                    contract === null ? (
-                        // THE CLOSED EDITOR says what the press does, so the pane never shows a dead button (U-16)
-                        // and never shows the same contract twice (the reading copy above is still the record).
-                        <p className="sv-group-quiet" data-testid="group-contract-closed">
-                            {`“Revise this ${surface.entry}” opens ${entry.title}’s contract as rows — its heading, its beats in the order they happen, and the guardrails it holds. The rows start as the contract on the record, and nothing is sent until you press again (R5).`}
-                        </p>
-                    ) : (
-                        <div className="sv-group-plotpoints" data-testid="group-plotpoints-fields">
-                            <label className="sv-group-plotpoint" data-testid="group-plotpoint-heading">
-                                <span className="sv-group-plotpoint-label">Heading</span>
-                                <input
-                                    aria-label={`Heading for ${entry.title}`}
-                                    data-testid="group-plotpoint-heading-input"
-                                    value={contract.heading}
-                                    disabled={busy || locked}
-                                    title="The chapter title this contract stands under. Blank sends no heading, and the entry keeps the one its row carries."
-                                    onChange={(event) =>
-                                        setContract({ ...contract, heading: event.currentTarget.value })
-                                    }
-                                />
-                            </label>
-
-                            <ContractRows
-                                label="Beats *"
-                                noun="beat"
-                                testId="group-beat"
-                                rows={contract.beats}
+                contract === null ? (
+                    // THE CLOSED EDITOR says what the press does, so the pane never shows a dead button (U-16)
+                    // and never shows the same contract twice (the reading copy above is still the record).
+                    <p className="sv-group-quiet" data-testid="group-contract-closed">
+                        {`“Revise this ${surface.entry}” opens ${entry.title}’s contract as rows — its heading, its beats in the order they happen, and the guardrails it holds. The rows start as the contract on the record, and nothing is sent until you press again (R5).`}
+                    </p>
+                ) : (
+                    <div className="sv-group-plotpoints" data-testid="group-plotpoints-fields">
+                        <label className="sv-group-plotpoint" data-testid="group-plotpoint-heading">
+                            <span className="sv-group-plotpoint-label">Heading</span>
+                            <input
+                                aria-label={`Heading for ${entry.title}`}
+                                data-testid="group-plotpoint-heading-input"
+                                value={contract.heading}
                                 disabled={busy || locked}
-                                // A contract keeps its last row: an entry with no non-blank beat is the write the
-                                // route refuses, so removing the only beat is not a move the desk offers.
-                                minRows={1}
-                                hint="One event this chapter has to put on the page, in the order it happens. C-7 checks the prose against every beat, and C-3/C-8 against the last one — so the order is the contract, and the Up/Down buttons are part of the write."
-                                addLabel="Add a beat"
-                                onChange={(beats) => setContract({ ...contract, beats })}
+                                title="The chapter title this contract stands under. Blank sends no heading, and the entry keeps the one its row carries."
+                                onChange={(event) => setContract({ ...contract, heading: event.currentTarget.value })}
                             />
+                        </label>
 
-                            <ContractRows
-                                label="Guardrails"
-                                noun="guardrail"
-                                testId="group-guardrail"
-                                rows={contract.guardrails}
-                                disabled={busy || locked}
-                                // The section may go EMPTY: a chapter that states no guardrail is a normal chapter,
-                                // and an empty list is sent as NO key rather than as a blank the composed text
-                                // would print.
-                                minRows={0}
-                                hint="What this chapter has to hold to — a line it has to land with the speaker inline (e.g. Mara: “The gate is open.”), a fact the scene cannot contradict, a tone it must keep. Blank rows are dropped, and an empty section sends nothing. A chapter written under the old `Important dialogue:` label opens with those lines already in this field."
-                                addLabel="Add a guardrail"
-                                onChange={(guardrails) => setContract({ ...contract, guardrails })}
-                            />
+                        <ContractRows
+                            label="Beats *"
+                            noun="beat"
+                            testId="group-beat"
+                            rows={contract.beats}
+                            disabled={busy || locked}
+                            // A contract keeps its last row: an entry with no non-blank beat is the write the
+                            // route refuses, so removing the only beat is not a move the desk offers.
+                            minRows={1}
+                            hint="One event this chapter has to put on the page, in the order it happens. C-7 checks the prose against every beat, and C-3/C-8 against the last one — so the order is the contract, and the Up/Down buttons are part of the write."
+                            addLabel="Add a beat"
+                            onChange={(beats) => setContract({ ...contract, beats })}
+                        />
 
-                            {/* THE OTHER WAY OUT. Closing drops the rows: the record is the entry's stored text, and
+                        <ContractRows
+                            label="Guardrails"
+                            noun="guardrail"
+                            testId="group-guardrail"
+                            rows={contract.guardrails}
+                            disabled={busy || locked}
+                            // The section may go EMPTY: a chapter that states no guardrail is a normal chapter,
+                            // and an empty list is sent as NO key rather than as a blank the composed text
+                            // would print.
+                            minRows={0}
+                            hint="What this chapter has to hold to — a line it has to land with the speaker inline (e.g. Mara: “The gate is open.”), a fact the scene cannot contradict, a tone it must keep. Blank rows are dropped, and an empty section sends nothing. A chapter written under the old `Important dialogue:` label opens with those lines already in this field."
+                            addLabel="Add a guardrail"
+                            onChange={(guardrails) => setContract({ ...contract, guardrails })}
+                        />
+
+                        {/* THE OTHER WAY OUT. Closing drops the rows: the record is the entry's stored text, and
                                 the desk keeps no draft of its own (P1). Without this control an Author who opened the
                                 editor by accident could only leave it by sending. */}
-                            <button
-                                type="button"
-                                className="button button--ghost"
-                                data-testid="group-contract-cancel"
-                                onClick={() => setContract(null)}
-                            >
-                                Leave the contract as it is
-                            </button>
-                        </div>
-                    )
+                        <button
+                            type="button"
+                            className="button button--ghost"
+                            data-testid="group-contract-cancel"
+                            onClick={() => setContract(null)}
+                        >
+                            Leave the contract as it is
+                        </button>
+                    </div>
                 )}
                 <input
                     aria-label="Note for the Editor"
@@ -1606,9 +1717,11 @@ export function PhraseEntryDetail({
                     // R5 — an ENABLED closed button still says what its press does: the press opens the rows, and a
                     // tooltip promising "send this contract" over a closed editor would name a write that is not
                     // happening. The prose editor is always open, so its sentence is unchanged.
-                    title={canRevise && editorOpen
-                        ? `Send this ${editor === 'content' ? 'text' : 'contract'} to the ${surface.entry} as a new revision (R2).`
-                        : refuse}
+                    title={
+                        canRevise && editorOpen
+                            ? `Send this ${editor === 'content' ? 'text' : 'contract'} to the ${surface.entry} as a new revision (R2).`
+                            : refuse
+                    }
                     onClick={submit}
                 >
                     {draft === null && contract === null

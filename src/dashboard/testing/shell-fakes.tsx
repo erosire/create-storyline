@@ -41,6 +41,10 @@ import {
     orderedPhraseGroupDefinitions,
     // R1 (W2) — the create form's phrase list is product truth the desk mirrors, so the fake answers with it.
     PHRASE_CATALOG_ROWS,
+    // S2 (2026-11-29) — the rail's TREE rows, answered by every Story the fake stands in for. The mirror is the wire's
+    // own shape (`api.ts:PhraseInstanceRow`), labels included, so a test that renders the rail is testing the strings
+    // the projection sends rather than a shape the fixture invented.
+    PHRASE_INSTANCE_ROWS,
     seedHashOf
 } from './product-values';
 // T2 (2026-11-28) — the workspace knowledge rows, so the fake answers `GET /knowledge` and
@@ -775,7 +779,11 @@ export function reviewedPhraseView(storyId: string, state: ReviewedFixtureState 
                       // is why the selection names r2 and the history keeps both (R2's retained history).
                       history: [
                           fixtureRevision('premise', 2, 'latest', 52, true, '2026-11-09T11:30:00.000Z'),
-                          { ...fixtureRevision('premise', 1, 'archived', 48, false, '2026-11-09T10:00:00.000Z'), clean_run_ref: `run_clean_premise`, clean: false }
+                          {
+                              ...fixtureRevision('premise', 1, 'archived', 48, false, '2026-11-09T10:00:00.000Z'),
+                              clean_run_ref: `run_clean_premise`,
+                              clean: false
+                          }
                       ]
                   }
                 : group
@@ -934,9 +942,7 @@ export function reviewedPhraseView(storyId: string, state: ReviewedFixtureState 
               }
             : group
     );
-    const vector = Object.fromEntries(
-        groups.map((group) => [group.id, group.key === 'ending' ? 2 : group.revision])
-    );
+    const vector = Object.fromEntries(groups.map((group) => [group.id, group.key === 'ending' ? 2 : group.revision]));
 
     return phraseView(storyId, {
         ...base,
@@ -977,7 +983,22 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         // R6 — the phrase read is a SEPARATE route from `getStory`, and the store caches it separately
         // (`snapshot.phrases`). The default is the sampling echo, so a test that never mentions groups sees the
         // desk it saw before this read existed; a grouped test overrides it.
-        getPhrase: vi.fn(async (storyId) => phraseView(storyId)),
+        getPhrase: vi.fn(async (storyId: string, options?: { phraseId?: string }) =>
+            // S2 (2026-11-29) - `?phrase=` FOCUSES the group read on ONE instance, and the fake reports which row it
+            // answered by setting `phrase_id` on the read it returns. A test that wants to prove the desk asked about
+            // the right row asserts the call; a test that wants two Summaries with DIFFERENT groups overrides this verb
+            // with its own `vi.fn`, which is the standing rule for a fake default (L-13: the default stays a faithful
+            // copy of the route, and a case is expressed by overriding it, not by editing it).
+            phraseView(storyId, options?.phraseId === undefined ? {} : { phrase_id: options.phraseId })
+        ),
+        // S2 (2026-11-29) - `GET /stories/:id/phrases`' OTHER consumer: the rail's instance list. One answer for every
+        // Story the fake serves (the store keys it per Story regardless). WHAT IT ANSWERS IS THE CLIENT'S OUTPUT, not
+        // the route's body (D-1): the route answers a `PhraseView` OBJECT whose rows are the `instances` key
+        // (`routes.ts:2521`), and `api.ts:instanceRowsOf` is what turns that body into this list — the object
+        // envelope, and the legacy bare-array and `{phrases:[…]}` fallbacks, are pinned at the wire in
+        // `api.vectors.test.ts`. A test that wants a book that has branched overrides this verb with
+        // `fixturePhraseInstances()`; a test that wants an unread or failed rail overrides it with a rejecting `vi.fn`.
+        getStoryPhraseInstances: vi.fn(async () => PHRASE_INSTANCE_ROWS.map((row) => ({ ...row }))),
         // R2 — the Author's rewrite of ONE group. The result carries the fresh `view`, which is what the store
         // commits immediately (one phrases fetch per mutation, so a test can count the calls).
         //
@@ -1050,7 +1071,10 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
                 story_id: storyId,
                 phrase_id: 'phrase_plotlines_1',
                 key,
-                source: input?.source === 'custom' ? 'custom' : 'compiled',
+                // S2 (2026-11-29) - the PICKER's arm reports itself honestly: `source:'phrase'` is what a start seeded
+                // from an upstream instance sends, and a receipt that relabelled it `'compiled'` would let a test pass
+                // while the desk sent a body the route would answer differently.
+                source: input?.source === 'custom' ? 'custom' : input?.source === 'phrase' ? 'phrase' : 'compiled',
                 seed_chars: 67,
                 seed_head:
                     input?.source === 'custom'
@@ -1101,7 +1125,9 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         ),
         // R1 (W2) — THE CATALOG the create form's selector is built from: the server's own rows, mocked verbatim
         // (`PHRASE_CATALOG_ROWS`). A form that read this list from a fixture of its own would be a second catalog.
-        getPhraseCatalog: vi.fn(async (): Promise<PhraseCatalogEntry[]> => PHRASE_CATALOG_ROWS.map((row) => ({ ...row }))),
+        getPhraseCatalog: vi.fn(
+            async (): Promise<PhraseCatalogEntry[]> => PHRASE_CATALOG_ROWS.map((row) => ({ ...row }))
+        ),
         // T4 (AC2a) — the custom ADD. The fake answers a FULL catalog row (the desk's `PhraseCatalogEntry`
         // needs every field the presets carry) with `custom: true`, echoing the pressed key/title and the
         // optional description, at the end of the catalog's order. Tests that want a collision refusal
@@ -1130,12 +1156,8 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
                 story_id: storyId,
                 phrase_id: 'phrase_plotlines_1',
                 revision: 2,
-                installed: [
-                    { group_id: groupId, group_key: 'chapter_1', revision_id: `rev-${groupId}-2`, number: 2 }
-                ],
-                archived: [
-                    { group_id: groupId, group_key: 'chapter_1', revision_id: `rev-${groupId}-1`, number: 1 }
-                ],
+                installed: [{ group_id: groupId, group_key: 'chapter_1', revision_id: `rev-${groupId}-2`, number: 2 }],
+                archived: [{ group_id: groupId, group_key: 'chapter_1', revision_id: `rev-${groupId}-1`, number: 1 }],
                 mirror: { summary_id: null, fields: [], written: false, reason: 'no_summary' },
                 view: phraseDetailView(storyId)
             })
@@ -1144,44 +1166,40 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         // report plus the REFRESHED read, which the projection reports as `state:'chosen'` (the rows the choose
         // installed carry no clean stamp). `state.ts` commits that `view` and then re-reads, so a test asserting
         // the frame is asserting the read, not this echo.
-        choosePhraseReviewed: vi.fn(
-            async (storyId: string): Promise<PhraseReviewedChooseResult> => {
-                const phrase = reviewedPhraseView(storyId, 'chosen');
+        choosePhraseReviewed: vi.fn(async (storyId: string): Promise<PhraseReviewedChooseResult> => {
+            const phrase = reviewedPhraseView(storyId, 'chosen');
 
-                return {
-                    story_id: storyId,
-                    phrase_id: 'phrase_summary_1',
-                    revision: 7,
-                    vector: Object.fromEntries(phrase.groups.map((group) => [group.id, 1])),
-                    vector_hash: CHOSEN_VECTOR_HASH,
-                    at: CHOSEN_AT,
-                    overview: phrase.reviewed.chosen?.overview ?? '',
-                    installed: phrase.groups.map((group) => ({
-                        group_id: group.id,
-                        group_key: group.key,
-                        revision_id: `rev-${group.key}-1`,
-                        number: 1
-                    })),
-                    // The Ending's r3 is the text the clean r2 selection passed over — the drop the pane names.
-                    discarded: [
-                        { group_id: 'grp-ending', group_key: 'ending', revision_id: 'rev-ending-3', number: 3 }
-                    ],
-                    sources: phrase.groups.map((group) => ({
-                        group_id: group.id,
-                        group_key: group.key,
-                        source_revision: 1,
-                        source_id: `rev-${group.key}-1`,
-                        installed_revision: 1
-                    })),
-                    mirror: {
-                        summary_id: 'sum_1',
-                        fields: phrase.groups.map((group) => group.key),
-                        written: true
-                    },
-                    view: phrase
-                };
-            }
-        ),
+            return {
+                story_id: storyId,
+                phrase_id: 'phrase_summary_1',
+                revision: 7,
+                vector: Object.fromEntries(phrase.groups.map((group) => [group.id, 1])),
+                vector_hash: CHOSEN_VECTOR_HASH,
+                at: CHOSEN_AT,
+                overview: phrase.reviewed.chosen?.overview ?? '',
+                installed: phrase.groups.map((group) => ({
+                    group_id: group.id,
+                    group_key: group.key,
+                    revision_id: `rev-${group.key}-1`,
+                    number: 1
+                })),
+                // The Ending's r3 is the text the clean r2 selection passed over — the drop the pane names.
+                discarded: [{ group_id: 'grp-ending', group_key: 'ending', revision_id: 'rev-ending-3', number: 3 }],
+                sources: phrase.groups.map((group) => ({
+                    group_id: group.id,
+                    group_key: group.key,
+                    source_revision: 1,
+                    source_id: `rev-${group.key}-1`,
+                    installed_revision: 1
+                })),
+                mirror: {
+                    summary_id: 'sum_1',
+                    fields: phrase.groups.map((group) => group.key),
+                    written: true
+                },
+                view: phrase
+            };
+        }),
         getStoryKnowledge: vi.fn(async (storyId) => ({
             story_id: storyId,
             story_title: storyRow(storyId).title,

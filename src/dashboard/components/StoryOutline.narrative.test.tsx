@@ -112,9 +112,13 @@ function narrativeRow(container: HTMLElement): HTMLButtonElement {
 
 /** The ③ row's children, as `[testid-or-undefined, name, tooltip]`. */
 function children(container: HTMLElement): Array<[string | null, string | null, string | null]> {
-    return Array.from(
-        container.querySelectorAll<HTMLElement>('#outline-children-narrative button.outline-child')
-    ).map((row) => [row.getAttribute('data-testid'), row.querySelector('.outline-name')?.textContent ?? null, row.getAttribute('title')]);
+    return Array.from(container.querySelectorAll<HTMLElement>('#outline-children-narrative button.outline-child')).map(
+        (row) => [
+            row.getAttribute('data-testid'),
+            row.querySelector('.outline-name')?.textContent ?? null,
+            row.getAttribute('title')
+        ]
+    );
 }
 
 /** The prose entries' marks, read through the SAME rail rows the Author reads. */
@@ -125,7 +129,7 @@ function entryScores(container: HTMLElement): Array<string | null> {
 }
 
 describe('StoryOutline — the ③ row lists the chapter prose it owns, and nothing else', () => {
-    it('prints exactly one row titled Narrative, numbered 3, and keeps the classic Chapters row off the rail', () => {
+    it('prints exactly one row titled Narrative, with no phrase number, and keeps the classic Chapters row off the rail', () => {
         const { container } = mount(startedFrame());
 
         const named = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).filter(
@@ -133,9 +137,11 @@ describe('StoryOutline — the ③ row lists the chapter prose it owns, and noth
         );
 
         expect(named).toHaveLength(1);
-        expect(named[0]?.querySelector('.outline-index')?.textContent).toBe('Phrase 3');
+        // S2 (2026-11-29) — the number chip is GONE. `Phrase 3` over a row the projection names `Narrative` (or
+        // `Narrative 2`) was the numbering this task retires, and the rail invents no ordinal of its own.
+        expect(named[0]?.querySelector('.outline-index')).toBeNull();
         // `chapters` is still a PHRASE in the catalog (the classic lane's panel and the loop's phase word), but the
-        // rail prints one row per phase — a second row numbered 3 would be the two-names defect.
+        // rail prints one row per pipeline kind — a second row named Chapters would be the two-names defect.
         expect(
             Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).map(
                 (element) => element.querySelector('.outline-name')?.textContent
@@ -205,9 +211,7 @@ describe('StoryOutline — the ③ row lists the chapter prose it owns, and noth
         // 84 / 71 / absent: the third chapter has no score at all, and `0%` there would claim a pass that never ran.
         expect(entryScores(container)).toEqual([null, '84%', '71%', null]);
         expect(
-            container
-                .querySelectorAll('#outline-children-narrative .outline-score')[0]
-                ?.getAttribute('aria-label')
+            container.querySelectorAll('#outline-children-narrative .outline-score')[0]?.getAttribute('aria-label')
         ).toBe('Score 84%');
         // The direction of travel rides the tooltip, because the column cannot fit it.
         expect(container.querySelectorAll('#outline-children-narrative .outline-score')[0]?.getAttribute('title')).toBe(
@@ -230,14 +234,13 @@ describe('StoryOutline — the ③ row lists the chapter prose it owns, and noth
         );
 
         const { container } = mount(startedFrame({ narrativeDetail: { ...NARRATIVE, groups } }));
-        const rows = Array.from(container.querySelectorAll<HTMLElement>('#outline-children-narrative button.outline-child'));
+        const rows = Array.from(
+            container.querySelectorAll<HTMLElement>('#outline-children-narrative button.outline-child')
+        );
 
-        expect(rows.map((row) => row.querySelector('[data-testid="outline-group-lock"]')?.textContent ?? null)).toEqual([
-            null,
-            null,
-            'Locked',
-            null
-        ]);
+        expect(rows.map((row) => row.querySelector('[data-testid="outline-group-lock"]')?.textContent ?? null)).toEqual(
+            [null, null, 'Locked', null]
+        );
         // The straight apostrophe is the source's own (`StoryOutline.tsx:lockTooltip`), and the row's name already
         // carries the word `Locked`; the tooltip adds only the two facts the 320px column cannot fit.
         expect(rows[2]?.getAttribute('title')).toBe(
@@ -249,9 +252,7 @@ describe('StoryOutline — the ③ row lists the chapter prose it owns, and noth
         // THE CROSS-PHRASE DISCRIMINATOR: both reads are in the frame, both list three chapters with the SAME
         // titles, and the only difference on the wire is the id prefix. A slot mix-up here is invisible to any
         // assertion that reads a name.
-        const { container } = mount(
-            startedFrame({ phraseDetail: narrativeDetailView('s1') })
-        );
+        const { container } = mount(startedFrame({ phraseDetail: narrativeDetailView('s1') }));
 
         const narrativeRefs = Array.from(
             container.querySelectorAll<HTMLButtonElement>('#outline-children-narrative button.outline-child')
@@ -262,11 +263,7 @@ describe('StoryOutline — the ③ row lists the chapter prose it owns, and noth
 
         expect(contractRows).toHaveLength(4);
         expect(narrativeRefs[2]).not.toBe(contractRows[2]?.getAttribute('title'));
-        expect(
-            container
-                .querySelectorAll('#outline-children-narrative .outline-score')
-                .length
-        ).toBe(2);
+        expect(container.querySelectorAll('#outline-children-narrative .outline-score').length).toBe(2);
     });
 });
 
@@ -294,13 +291,11 @@ describe('StoryOutline — the ③ header’s marks come from the same predicate
         const started = mount(startedFrame());
 
         expect(started.container.querySelector('[data-testid="outline-narrative-start"]')).toBeNull();
-        expect(started.container.querySelector<HTMLElement>('[data-testid="outline-narrative-state"]')?.textContent).toBe(
-            'started'
-        );
         expect(
-            started.container.querySelector('[data-testid="outline-narrative-state"]')?.getAttribute('title')
-        ).toBe(
-            'Phrase 3 has started: its Seed is what its Plotlines sign-off composed — the accepted Summary plus every chapter contract — and each chapter’s prose is the surface you revise.'
+            started.container.querySelector<HTMLElement>('[data-testid="outline-narrative-state"]')?.textContent
+        ).toBe('started');
+        expect(started.container.querySelector('[data-testid="outline-narrative-state"]')?.getAttribute('title')).toBe(
+            'Narrative has started: its Seed is what its Plotlines sign-off composed — the accepted Summary plus every chapter contract — and each chapter’s prose is the surface you revise.'
         );
 
         // A started row on a book whose Plotlines dial now reads `classic`: the ROW is the stronger witness
@@ -308,20 +303,21 @@ describe('StoryOutline — the ③ header’s marks come from the same predicate
         // really is the phrase's surface, whatever the dial says. A `started` word that changed its meaning with the
         // dial is the two-answers-for-one-flag defect the contract module exists to remove.
         const stale = mount(
-            railFrame({ plotlines_locked: true, plotlines_mode: 'classic' }, {
-                phrase_started: { plotlines: true, narrative: true },
-                narrativeDetail: NARRATIVE
-            })
+            railFrame(
+                { plotlines_locked: true, plotlines_mode: 'classic' },
+                {
+                    phrase_started: { plotlines: true, narrative: true },
+                    narrativeDetail: NARRATIVE
+                }
+            )
         );
 
         expect(stale.container.querySelector('[data-testid="outline-narrative-start"]')).toBeNull();
-        expect(
-            stale.container.querySelector<HTMLElement>('[data-testid="outline-narrative-state"]')?.textContent
-        ).toBe('started');
-        expect(
-            stale.container.querySelector('[data-testid="outline-narrative-state"]')?.getAttribute('title')
-        ).toBe(
-            'Phrase 3 has started: its Seed is what its Plotlines sign-off composed — the accepted Summary plus every chapter contract — and each chapter’s prose is the surface you revise.'
+        expect(stale.container.querySelector<HTMLElement>('[data-testid="outline-narrative-state"]')?.textContent).toBe(
+            'started'
+        );
+        expect(stale.container.querySelector('[data-testid="outline-narrative-state"]')?.getAttribute('title')).toBe(
+            'Narrative has started: its Seed is what its Plotlines sign-off composed — the accepted Summary plus every chapter contract — and each chapter’s prose is the surface you revise.'
         );
     });
 
@@ -377,9 +373,7 @@ describe('StoryOutline — a classic-lane book has no Narrative phrase, and its 
         // THE LANE QUESTION ASKED THE WAY THE STORE ASKS IT: `narrativeRailSurfaceOpen` answers from the phrase row
         // OR the landed read's `mode`. Here the flag is absent and only the read carries it, and the rows must
         // arrive anyway — the alternative is a rail that hides chapters the pane is showing.
-        const { container } = mount(
-            railFrame({ plotlines_locked: true }, { narrativeDetail: NARRATIVE })
-        );
+        const { container } = mount(railFrame({ plotlines_locked: true }, { narrativeDetail: NARRATIVE }));
 
         expect(children(container).map(([, name]) => name)).toEqual([
             'Seed',
@@ -489,7 +483,10 @@ describe('StoryOutline — phase ③’s attention reaches a row on both lanes (
 
     /** The classic lane with a frame-level override, so a case can hand in its own findings/ideas/preview. */
     function classicWith(extra: Partial<StoryViewData>): StoryViewData {
-        return railFrame({ plotlines_locked: true }, { phrase_started: { plotlines: true, narrative: false }, ...extra });
+        return railFrame(
+            { plotlines_locked: true },
+            { phrase_started: { plotlines: true, narrative: false }, ...extra }
+        );
     }
 
     it('lights the chapter ROW on the classic lane, where the ③ children are the §4.6 records', () => {

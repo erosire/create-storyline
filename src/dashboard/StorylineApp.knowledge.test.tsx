@@ -191,9 +191,7 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
                 expect(pane.querySelector(`[data-testid="${testid}"]`)).toBeTruthy();
             }
 
-            expect((pane.querySelector('[data-testid="knowledge-request-kind"]') as HTMLSelectElement).value).toBe(
-                key
-            );
+            expect((pane.querySelector('[data-testid="knowledge-request-kind"]') as HTMLSelectElement).value).toBe(key);
 
             // Each subdirectory can also ask the EDITOR to build or refresh it — the same two directive
             // affordances, from the pane's own footer, with the rows on screen.
@@ -244,7 +242,7 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
     });
 });
 
-describe('the desk — requesting knowledge is the Author\'s write (T2, R6)', () => {
+describe("the desk — requesting knowledge is the Author's write (T2, R6)", () => {
     /**
      * D1 (2026-11-29) — THE ROUTE ANSWERS `{ requests: [...] }`, AND THE PANE HAS TO PAINT THOSE ROWS.
      *
@@ -308,11 +306,7 @@ describe('the desk — requesting knowledge is the Author\'s write (T2, R6)', ()
     });
 
     /** Types a subject and brief in the open subdirectory and presses submit. */
-    async function pressRequest(
-        container: HTMLElement,
-        subject: string,
-        brief?: string
-    ): Promise<void> {
+    async function pressRequest(container: HTMLElement, subject: string, brief?: string): Promise<void> {
         fireEvent.change(screen.getByTestId('knowledge-request-subject'), { target: { value: subject } });
 
         if (brief !== undefined) {
@@ -364,7 +358,7 @@ describe('the desk — requesting knowledge is the Author\'s write (T2, R6)', ()
     // this row"), so it gets its own answer from the route here. The `entry_id` is deliberately one the entry
     // fixture does not contain: a fulfilled request pointing at a row this desk has not fetched is the normal
     // case (the read happened before research closed), and the pane prints the id rather than inventing a title.
-    it('shows a fulfilled request with the server\'s own note and the entry row it produced', async () => {
+    it("shows a fulfilled request with the server's own note and the entry row it produced", async () => {
         const closed: WorkspaceKnowledgeRequest = {
             id: 'kreq_gauge',
             rev: 3,
@@ -393,7 +387,9 @@ describe('the desk — requesting knowledge is the Author\'s write (T2, R6)', ()
         expect(row.dataset.kind).toBe('items');
         expect(row.querySelector('.kn-request-state')?.getAttribute('data-state')).toBe('fulfilled');
         expect(row.querySelector('.kn-request-state')?.textContent).toBe('fulfilled');
-        expect(row.querySelector('.kn-request-note')?.textContent).toBe('The flood year is on the harbour record, 1888.');
+        expect(row.querySelector('.kn-request-note')?.textContent).toBe(
+            'The flood year is on the harbour record, 1888.'
+        );
         expect(screen.getByTestId('knowledge-request-entry-kreq_gauge').textContent).toBe('→ kn-item-gauge');
         // And the entries are still the fixture's: a closed request does not write a row into the desk.
         expect(

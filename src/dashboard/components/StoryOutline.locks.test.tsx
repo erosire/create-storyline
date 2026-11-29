@@ -159,19 +159,19 @@ describe('StoryOutline — a locked group says so in its row (R1)', () => {
         // The tooltip is COMPOSED from every reason the row has, and the lock segment sits after the attention
         // label and before the engine state line — a group row has no state string, so the pair is the sentence.
         expect(groupRow(container, 'Premise').getAttribute('title')).toBe(
-            'open findings to answer · Locked in at Revision 3 by author: this group\'s text is settled content — ' +
+            "open findings to answer · Locked in at Revision 3 by author: this group's text is settled content — " +
                 'it cannot be revised from its pane, and the other groups adapt to it (R1).'
         );
         // An Editor's lock says EDITOR, which is the fact the Author audits the R2 Setting against, and the
         // revision is the group's own — Revision 1, the only one Theme ever wrote.
         expect(groupRow(container, 'Theme').getAttribute('title')).toBe(
-            'open findings to answer · Locked in at Revision 1 by editor: this group\'s text is settled content — ' +
+            "open findings to answer · Locked in at Revision 1 by editor: this group's text is settled content — " +
                 'it cannot be revised from its pane, and the other groups adapt to it (R1).'
         );
         // A row whose lock names no actor says `by crew`: the pane's badge follows the same rule
         // (`story-contract.groupLockActorLabel`), so rail and pane never disagree about who.
         expect(groupRow(container, 'Tone').getAttribute('title')).toBe(
-            'open findings to answer · Locked in at Revision 1 by crew: this group\'s text is settled content — ' +
+            "open findings to answer · Locked in at Revision 1 by crew: this group's text is settled content — " +
                 'it cannot be revised from its pane, and the other groups adapt to it (R1).'
         );
         // An open row's tooltip is exactly what it was before the lock shipped: no lock segment, no trailing

@@ -43,7 +43,9 @@ function frame(
         ...base,
         story: { ...base.story, plotlines_locked: false, ...(overrides.story ?? {}) },
         ...(overrides.narrativeDetail === undefined ? {} : { narrativeDetail: overrides.narrativeDetail }),
-        ...(overrides.narrativeDetailError === undefined ? {} : { narrativeDetailError: overrides.narrativeDetailError }),
+        ...(overrides.narrativeDetailError === undefined
+            ? {}
+            : { narrativeDetailError: overrides.narrativeDetailError }),
         ...(overrides.started === undefined ? {} : { phrase_started: overrides.started })
     };
 }
@@ -68,11 +70,13 @@ function paneView(view: StoryViewData): StoryViewData {
 }
 
 describe('NarrativePhrasePane — the card that opens Phrase ③, and the frames that shut it', () => {
-    it('offers the compiled-arm verb on the one frame the handoff did not cover, and sends only `{source:\'compiled\'}`', () => {
+    it("offers the compiled-arm verb on the one frame the handoff did not cover, and sends only `{source:'compiled'}`", () => {
         const harness = fixtureActions();
         const { container } = render(<NarrativeOpenCard view={readyFrame()} actions={harness.actions} />);
 
-        expect(container.querySelector('[data-testid="narrative-open-card"]')?.getAttribute('data-state')).toBe('ready');
+        expect(container.querySelector('[data-testid="narrative-open-card"]')?.getAttribute('data-state')).toBe(
+            'ready'
+        );
         const badge = screen.getByTestId('narrative-open-state');
 
         expect(badge.textContent).toBe('ready to open');
@@ -114,13 +118,17 @@ describe('NarrativePhrasePane — the card that opens Phrase ③, and the frames
         expect(screen.getByTestId('narrative-open-refusal').textContent).toBe(
             'The phrase start route is not available in this shell, so Narrative cannot be opened from here.'
         );
-        expect(container.querySelector('[data-testid="narrative-open-card"]')?.getAttribute('data-state')).toBe('ready');
+        expect(container.querySelector('[data-testid="narrative-open-card"]')?.getAttribute('data-state')).toBe(
+            'ready'
+        );
     });
 
     it('waits on the Plotlines accept, and says which artifact has to exist first (L-7)', () => {
         const { container } = render(<NarrativeOpenCard view={frame()} actions={fixtureActions().actions} />);
 
-        expect(container.querySelector('[data-testid="narrative-open-card"]')?.getAttribute('data-state')).toBe('waiting');
+        expect(container.querySelector('[data-testid="narrative-open-card"]')?.getAttribute('data-state')).toBe(
+            'waiting'
+        );
         expect(screen.getByTestId('narrative-open-state').textContent).toBe('waiting on the Plotlines');
         expect(screen.getByTestId('narrative-open-state').getAttribute('data-tone')).toBe('pending');
         expect(screen.getByTestId('narrative-open').hasAttribute('disabled')).toBe(true);
@@ -133,13 +141,23 @@ describe('NarrativePhrasePane — the card that opens Phrase ③, and the frames
         );
     });
 
-    it('says the phrase is already open when it is, rather than offering the verb again (D-72)', () => {
+    // S2 (2026-11-29) — THE OPEN CARD ON AN OPEN PHRASE IS A SPAWN, NOT A DEAD BUTTON. A kind is a family now
+    // ("Narrative 1, Narrative 2"), so the press below is live and creates the next instance from the same Plotlines
+    // sign-off. What the card must NOT do is print a bare "Open Narrative" over a phrase that is open - the Author
+    // would read a re-open of the same phrase, and D-72 says a copied Seed never moves. So the state word, the
+    // title and the notice all say "another one", and no refusal line renders at all.
+    it('offers the verb on an open phrase and says it starts ANOTHER Narrative phrase (S2 / D-72)', () => {
         render(<NarrativeOpenCard view={startedFrame()} actions={fixtureActions().actions} />);
 
         expect(screen.getByTestId('narrative-open-card').getAttribute('data-state')).toBe('started');
-        expect(screen.getByTestId('narrative-open').hasAttribute('disabled')).toBe(true);
-        expect(screen.getByTestId('narrative-open-refusal').textContent).toBe(
-            'Narrative is open on this Story already: one Narrative phrase per Story, and its chapter entries were written from the Seed its Plotlines sign-off composed — the accepted Summary and every chapter contract (D-72).'
+        expect(screen.getByTestId('narrative-open-state').textContent).toBe('open — start another');
+        expect(screen.getByTestId('narrative-open').hasAttribute('disabled')).toBe(false);
+        expect(screen.getByTestId('narrative-open').getAttribute('title')).toContain(
+            'Open ANOTHER Narrative phrase from the Seed its Plotlines sign-off composes'
+        );
+        expect(screen.queryByTestId('narrative-open-refusal')).toBeNull();
+        expect(screen.getByTestId('narrative-open-another').textContent).toContain(
+            'This press starts a SECOND Narrative phrase beside it'
         );
     });
 });
@@ -155,7 +173,7 @@ describe('NarrativePhrasePane — the overview answers the three read questions 
         expect(container.textContent).not.toContain('chapters written');
     });
 
-    it('names the classic lane instead of listing zero chapters (T3\'s pin #4)', () => {
+    it("names the classic lane instead of listing zero chapters (T3's pin #4)", () => {
         const classic = frame({ story: { plotlines_locked: true } });
         const { container } = render(
             <NarrativeOverviewPane view={paneView(classic)} actions={fixtureActions().actions} />
@@ -192,11 +210,11 @@ describe('NarrativePhrasePane — the overview answers the three read questions 
             'fetch failed: 503 — the phrase read timed out'
         );
         expect(failedPane.container.textContent).toContain(
-            'This Story started Phrase 3 on the chapter-prose pipeline, so its chapters exist — the read that lists their state failed.'
+            'This Story started its Narrative phrase on the chapter-prose pipeline, so its chapters exist — the read that lists their state failed.'
         );
     });
 
-    it('lists the chapters through the shared rows, under the surface\'s own ids, and names the queue', () => {
+    it("lists the chapters through the shared rows, under the surface's own ids, and names the queue", () => {
         const selections: Array<{ panel: string; ref?: string }> = [];
         // Chapter 3 has never been written (`revision: 0`, the loop's own line), and the phrase's review block says so
         // too — the badge below prints the SERVER's count, so a frame where the two disagree is a wire bug, not a
@@ -207,9 +225,7 @@ describe('NarrativePhrasePane — the overview answers the three read questions 
 
         render(
             <NarrativeOverviewPane
-                view={paneView(
-                    startedFrame({ groups: unwritten, review: { ...NARRATIVE.review, written_groups: 2 } })
-                )}
+                view={paneView(startedFrame({ groups: unwritten, review: { ...NARRATIVE.review, written_groups: 2 } }))}
                 actions={fixtureActions().actions}
                 onSelect={(next) => selections.push(next)}
             />
@@ -219,8 +235,8 @@ describe('NarrativePhrasePane — the overview answers the three read questions 
         // THE SERVER'S OWN COUNT, not a count this pane took off the rows.
         expect(screen.getByTestId('narrative-written').textContent).toBe('2 of 3 chapters written');
         expect(
-            Array.from(document.querySelectorAll('[data-testid^="narrative-entry-chapter_"]')).map(
-                (row) => row.getAttribute('data-testid')
+            Array.from(document.querySelectorAll('[data-testid^="narrative-entry-chapter_"]')).map((row) =>
+                row.getAttribute('data-testid')
             )
         ).toEqual(['narrative-entry-chapter_1', 'narrative-entry-chapter_2', 'narrative-entry-chapter_3']);
         // R1's queue sentence: `revision: 0` is the loop's own "never written" line, and the rows are named.
@@ -237,10 +253,7 @@ describe('NarrativePhrasePane — the overview answers the three read questions 
 
     it('says the Seed declared no chapters, when the phrase started with an empty entry set', () => {
         render(
-            <NarrativeOverviewPane
-                view={paneView(startedFrame({ groups: [] }))}
-                actions={fixtureActions().actions}
-            />
+            <NarrativeOverviewPane view={paneView(startedFrame({ groups: [] }))} actions={fixtureActions().actions} />
         );
 
         expect(screen.getByTestId('narrative-empty').textContent).toBe(
@@ -271,7 +284,7 @@ describe('NarrativePhrasePane — one chapter, and the ONE write its Author has'
         return { ...rendered, calls: harness.calls, actions: bound };
     }
 
-    it('renders the chapter through the phrase\'s own pane id, with the prose as prose and no contract editor', () => {
+    it("renders the chapter through the phrase's own pane id, with the prose as prose and no contract editor", () => {
         const { container } = entryPane();
 
         expect(screen.getByTestId('narrative-pane-chapter_2')).toBeTruthy();
@@ -315,9 +328,7 @@ describe('NarrativePhrasePane — one chapter, and the ONE write its Author has'
         const content = screen.getByTestId('group-content');
 
         expect(content.querySelector('h2')?.textContent).toBe('The Tide Ledger');
-        expect(content.querySelector('p')?.textContent).toBe(
-            'The ledger opened, and the debt spoke in her own voice.'
-        );
+        expect(content.querySelector('p')?.textContent).toBe('The ledger opened, and the debt spoke in her own voice.');
         expect(content.textContent).not.toContain('##');
     });
 
@@ -369,7 +380,9 @@ describe('NarrativePhrasePane — one chapter, and the ONE write its Author has'
         expect(calls.revisePhraseGroup).toEqual([['s1', 'entry-narrative_chapter_2', { content: ' colder ' }]]);
 
         fireEvent.change(screen.getByLabelText('Rewrite Chapter 2 — The Salt Road'), { target: { value: 'colder' } });
-        fireEvent.change(screen.getByLabelText('Note for the Editor'), { target: { value: 'the middle loses the guardrail' } });
+        fireEvent.change(screen.getByLabelText('Note for the Editor'), {
+            target: { value: 'the middle loses the guardrail' }
+        });
         fireEvent.click(screen.getByTestId('group-revise-submit'));
 
         expect(calls.revisePhraseGroup).toEqual([
@@ -410,7 +423,7 @@ describe('NarrativePhrasePane — one chapter, and the ONE write its Author has'
         );
     });
 
-    it('refuses the write while the Writer holds the chapter, with the route\'s own refusal (R4)', () => {
+    it("refuses the write while the Writer holds the chapter, with the route's own refusal (R4)", () => {
         entryPane(
             startedFrame({
                 groups: NARRATIVE.groups.map((entry) =>

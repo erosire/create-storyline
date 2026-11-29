@@ -139,12 +139,12 @@ describe('story-nav — Phrase ③ has its own ref namespace (U2, U6)', () => {
         expect(narrativeGroupRef(parseNarrativeGroupRef('narrative-group:c-9') as string)).toBe('narrative-group:c-9');
     });
 
-    it('resolves the ref against THIS phrase\'s live rows, and answers for no other panel', () => {
+    it("resolves the ref against THIS phrase's live rows, and answers for no other panel", () => {
         const view = startedFrame();
 
-        expect(narrativeGroupFocus(view, { panel: 'narrative', ref: narrativeGroupRef('entry-narrative_chapter_3') })).toEqual(
-            NARRATIVE.groups[2]
-        );
+        expect(
+            narrativeGroupFocus(view, { panel: 'narrative', ref: narrativeGroupRef('entry-narrative_chapter_3') })
+        ).toEqual(NARRATIVE.groups[2]);
         // A ref that names no live row (deleted, or from another Story) resolves to nothing, which is what lands the
         // Author on the phrase's overview instead of an empty pane.
         expect(narrativeGroupFocus(view, { panel: 'narrative', ref: narrativeGroupRef('entry-gone') })).toBeUndefined();
@@ -156,7 +156,10 @@ describe('story-nav — Phrase ③ has its own ref namespace (U2, U6)', () => {
         ).toBeUndefined();
         // A classic-lane view has no prose rows to resolve, so the ref is meaningless there.
         expect(
-            narrativeGroupFocus(classicFrame(), { panel: 'narrative', ref: narrativeGroupRef('entry-narrative_chapter_1') })
+            narrativeGroupFocus(classicFrame(), {
+                panel: 'narrative',
+                ref: narrativeGroupRef('entry-narrative_chapter_1')
+            })
         ).toBeUndefined();
     });
 });
@@ -180,7 +183,7 @@ describe('story-nav — the rail asks the wire whether Phrase ③ has a surface,
     });
 });
 
-describe('story-nav — the ③ row\'s children are the prose entries, addressed and marked off the wire', () => {
+describe("story-nav — the ③ row's children are the prose entries, addressed and marked off the wire", () => {
     it('lists one row per chapter, in seed order, with the ref that opens it', () => {
         expect(narrativeRailEntries(startedFrame()).map((row) => [row.ref, row.entry.title, row.written])).toEqual([
             ['narrative-group:entry-narrative_chapter_1', 'Chapter 1 — The Salt Road', true],
@@ -198,14 +201,21 @@ describe('story-nav — the ③ row\'s children are the prose entries, addressed
         expect(Object.prototype.hasOwnProperty.call(third, 'score')).toBe(false);
     });
 
-    it('counts the findings the row owes, at the Story\'s blocking cost and in total', () => {
+    it("counts the findings the row owes, at the Story's blocking cost and in total", () => {
         const read = narrativeDetailView('s1', {
             findings: [
                 finding({ id: 'fnd-critical' }),
                 finding({ id: 'fnd-minor', cost: 'minor' }),
                 // `unscoped:true` is how the projection marks "no groups named" (R3/U5); with the row scoped to
                 // nothing it aims at the WHOLE phrase, so it answers to every chapter.
-                finding({ id: 'fnd-unscoped', unscoped: true, targeted: [], group_refs: [], missing: [], title: 'the chain loses the ledger' })
+                finding({
+                    id: 'fnd-unscoped',
+                    unscoped: true,
+                    targeted: [],
+                    group_refs: [],
+                    missing: [],
+                    title: 'the chain loses the ledger'
+                })
             ]
         });
         const rows = narrativeRailEntries(frame({ narrativeDetail: read, started: { narrative: true } }));
@@ -223,7 +233,13 @@ describe('story-nav — the ③ row\'s children are the prose entries, addressed
         const read = narrativeDetailView('s1', {
             groups: NARRATIVE.groups.map((entry) =>
                 entry.id === 'entry-narrative_chapter_1'
-                    ? { ...entry, locked: true, locked_revision: 2, locked_by: 'author' as const, locked_at: '2026-11-11T09:00:00.000Z' }
+                    ? {
+                          ...entry,
+                          locked: true,
+                          locked_revision: 2,
+                          locked_by: 'author' as const,
+                          locked_at: '2026-11-11T09:00:00.000Z'
+                      }
                     : entry
             )
         });
@@ -258,29 +274,37 @@ describe('story-nav — the ③ row\'s children are the prose entries, addressed
         expect(narrativeRailEntries(classicFrame())).toEqual([]);
         expect(narrativeRailEntries(frame())).toEqual([]);
         // The read said `classic` — the defensive frame: rows on the wire, no surface to show them on.
-        expect(narrativeRailEntries(frame({ narrativeDetail: narrativeDetailView('s1', { mode: 'classic' }) }))).toEqual([]);
+        expect(
+            narrativeRailEntries(frame({ narrativeDetail: narrativeDetailView('s1', { mode: 'classic' }) }))
+        ).toEqual([]);
     });
 });
 
 describe('story-nav — landing on Phrase ③ needs a Phrase-③ proof (T6)', () => {
     it('lands on the narrative panel from the projection, the read, or the PLOTLINES receipt', () => {
         expect(phraseLandingSelection(startedFrame(), 'narrative')).toEqual({ panel: 'narrative' });
-        expect(phraseLandingSelection(frame({ narrativeDetail: NARRATIVE }), 'narrative')).toEqual({ panel: 'narrative' });
+        expect(phraseLandingSelection(frame({ narrativeDetail: NARRATIVE }), 'narrative')).toEqual({
+            panel: 'narrative'
+        });
         expect(phraseLandingSelection(frame(), 'narrative', plotlinesReceipt())).toEqual({ panel: 'narrative' });
         // THE LEG DISCRIMINATOR. A Summary accept's `phrase_started:true` is the act of opening PHRASE ②; reading it
         // as evidence about Narrative would land the desk on a pane the server never opened.
         expect(
-            phraseLandingSelection(
-                frame(),
-                'narrative',
-                { ...plotlinesReceipt(), phase: 'summary' as const, next_phase: 'plotlines' as const }
-            )
+            phraseLandingSelection(frame(), 'narrative', {
+                ...plotlinesReceipt(),
+                phase: 'summary' as const,
+                next_phase: 'plotlines' as const
+            })
         ).toBeUndefined();
         // And Phrase ② keeps its own leg: the plotlines receipt proves Narrative, not Phrase ②.
         expect(phraseLandingSelection(frame(), 'plotlines', plotlinesReceipt())).toBeUndefined();
-        expect(phraseLandingSelection(frame({ started: { plotlines: true } }), 'plotlines')).toEqual({ panel: 'plotlines' });
+        expect(phraseLandingSelection(frame({ started: { plotlines: true } }), 'plotlines')).toEqual({
+            panel: 'plotlines'
+        });
         // NOTHING PROVES IT: the accept landed and its start leg refused. The desk stays where the Author was.
-        expect(phraseLandingSelection(frame(), 'narrative', plotlinesReceipt({ phrase_started: false }))).toBeUndefined();
+        expect(
+            phraseLandingSelection(frame(), 'narrative', plotlinesReceipt({ phrase_started: false }))
+        ).toBeUndefined();
         expect(phraseLandingSelection(classicFrame(), 'narrative')).toBeUndefined();
         expect(phraseLandingSelection(undefined, 'narrative', plotlinesReceipt())).toBeUndefined();
         // A kind the desk has no panel for lands nowhere, whatever the proof says.
@@ -310,7 +334,7 @@ describe('story-nav — the ③ selection resolves the chapter the rail row name
         ).toBe(false);
     });
 
-    it('accepts a BARE §4.6 chapter id on the ③ panel, because that is what the classic lane\'s rows carry', () => {
+    it("accepts a BARE §4.6 chapter id on the ③ panel, because that is what the classic lane's rows carry", () => {
         const chapters = fixtureChapters();
         const selection: StorySelection = { panel: 'narrative', ref: chapters[0].id };
 
@@ -328,26 +352,24 @@ describe('story-nav — the ③ selection resolves the chapter the rail row name
 
 describe('story-nav — one name per chapter, across the rail, the title and the directive bar', () => {
     it('titles a prose entry by its own title, and a classic-lane row by the §4.6 composition', () => {
-        expect(selectionTitle(startedFrame(), { panel: 'narrative' })).toBe('Phrase 3 — Narrative');
+        expect(selectionTitle(startedFrame(), { panel: 'narrative' })).toBe('Narrative');
         expect(
             selectionTitle(startedFrame(), { panel: 'narrative', ref: narrativeGroupRef('entry-narrative_chapter_2') })
-        ).toBe('Phrase 3 — Narrative · Chapter 2 — The Salt Road');
+        ).toBe('Narrative · Chapter 2 — The Salt Road');
         // The Seed leaf titles through the one helper every surface uses (U-25).
-        expect(selectionTitle(startedFrame(), { panel: 'narrative', ref: phraseSeedRef() })).toBe(
-            'Phrase 3 — Narrative · Seed'
-        );
+        expect(selectionTitle(startedFrame(), { panel: 'narrative', ref: phraseSeedRef() })).toBe('Narrative · Seed');
         // THE CLASSIC LANE: the ③ row's child is a §4.6 chapter, and it takes the composition the `chapters` panel
         // gives the same record — one record, one name, two routes.
         const chapters = fixtureChapters();
         const classicTitle = selectionTitle(classicFrame(), { panel: 'narrative', ref: chapters[0].id });
 
-        expect(classicTitle).toBe(`Phrase 3 — Narrative · Chapter ${chapters[0].order} — ${chapters[0].title}`);
+        expect(classicTitle).toBe(`Narrative · Chapter ${chapters[0].order} — ${chapters[0].title}`);
         expect(classicTitle).toBe(
             selectionTitle(classicFrame(), { panel: 'chapters', ref: chapters[0].id }).replace('Chapters', 'Narrative')
         );
         // A prefixed ref that names no prose row titles nothing extra — the stale state the guard already routes away.
         expect(selectionTitle(startedFrame(), { panel: 'narrative', ref: narrativeGroupRef('entry-gone') })).toBe(
-            'Phrase 3 — Narrative'
+            'Narrative'
         );
     });
 
@@ -359,7 +381,8 @@ describe('story-nav — one name per chapter, across the rail, the title and the
         ).toEqual({
             label: 'Narrative → Chapter 2 — The Salt Road → Editor',
             target: 'the Chapter 2 — The Salt Road chapter of the Narrative phrase',
-            placeholder: 'e.g. rewrite chapter 2 — the salt road to land its beats in order · keep the chapters around it',
+            placeholder:
+                'e.g. rewrite chapter 2 — the salt road to land its beats in order · keep the chapters around it',
             refs: ['entry-narrative_chapter_2']
         });
         // THE OVERVIEW addresses the whole prose set, in the order the seed declares it — the ids are the addresses
@@ -393,13 +416,18 @@ describe('story-nav — one name per chapter, across the rail, the title and the
 
     it('leaves the phrase default selection on the Summary, and never invents a ③ selection', () => {
         expect(DEFAULT_STORY_SELECTION).toEqual({ panel: 'summary' });
-        expect(selectionTitle(startedFrame(), DEFAULT_STORY_SELECTION)).toBe('Phrase 1 — Summary');
+        expect(selectionTitle(startedFrame(), DEFAULT_STORY_SELECTION)).toBe('Summary');
         // A Phrase ② read is not a Phrase ③ read: the two details are separate slots, and the rail for ③ has no rows
         // to show when only ② has landed.
-        const onlyPhraseTwo = { ...frame({ story: { plotlines_locked: true, plotlines_mode: 'groups' } }), phraseDetail: phraseDetailView('s1') };
+        const onlyPhraseTwo = {
+            ...frame({ story: { plotlines_locked: true, plotlines_mode: 'groups' } }),
+            phraseDetail: phraseDetailView('s1')
+        };
 
         expect(narrativeRailEntries(onlyPhraseTwo)).toEqual([]);
-        expect(selectionExists(onlyPhraseTwo, { panel: 'narrative', ref: narrativeGroupRef('entry-chapter_1') })).toBe(true);
+        expect(selectionExists(onlyPhraseTwo, { panel: 'narrative', ref: narrativeGroupRef('entry-chapter_1') })).toBe(
+            true
+        );
     });
 });
 
@@ -467,7 +495,7 @@ describe('storyAttention — phase ③ needs you on the row that exists (T9)', (
         expect(attentionFor(view, 'narrative', 'c1')?.label).toBe('open finding');
     });
 
-    it('drops the ref on the PROSE lane, because a chapter id is not a prose row\'s address', () => {
+    it("drops the ref on the PROSE lane, because a chapter id is not a prose row's address", () => {
         // The same finding, the same chapter, one lane over. `attentionFor` would never match `c1` to a rail row here
         // (the ③ children are `narrative-group:entry-narrative_chapter_*`), so a kept ref would be a dot nobody sees.
         const view = lane('prose', { findings: [findingOn({ id: 'f-c1', target_ref: 'c1' })] });
@@ -541,9 +569,7 @@ describe('storyAttention — phase ③ needs you on the row that exists (T9)', (
         // The proposal is not lost: the pane prints it above its own list, and it keeps the rail whenever the
         // phrase has no approval work of its own (the two lanes above, and the `findings: []` case below).
         expect(
-            narrativeMarks(
-                lane('classic', { ...withPreview, findings: [findingOn({ id: 'f-c1', target_ref: 'c1' })] })
-            )
+            narrativeMarks(lane('classic', { ...withPreview, findings: [findingOn({ id: 'f-c1', target_ref: 'c1' })] }))
         ).toEqual([
             { panel: 'narrative', label: '1 finding to approve', tone: 'awaiting' },
             { panel: 'narrative', ref: 'c1', label: 'open finding', tone: 'awaiting' }
@@ -609,7 +635,15 @@ describe('storyAttention — phase ③ needs you on the row that exists (T9)', (
             ['c1', 'Idea for this chapter'],
             [undefined, 'completion proposed']
         ]);
-        expect(storyAttention({ ...busy, story: { ...busy.story, pending_kind: 'phase_signoff' } }).filter((item) => item.panel === 'chapters')).toEqual([]);
-        expect(storyAttention(lane('prose', { completion_preview: fixtureCompletion() })).filter((item) => item.panel === 'chapters')).toEqual([]);
+        expect(
+            storyAttention({ ...busy, story: { ...busy.story, pending_kind: 'phase_signoff' } }).filter(
+                (item) => item.panel === 'chapters'
+            )
+        ).toEqual([]);
+        expect(
+            storyAttention(lane('prose', { completion_preview: fixtureCompletion() })).filter(
+                (item) => item.panel === 'chapters'
+            )
+        ).toEqual([]);
     });
 });

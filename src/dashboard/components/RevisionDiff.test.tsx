@@ -34,9 +34,7 @@ describe('diffRevisions — exact words, grouped into change runs (R2, U3)', () 
     });
 
     it('groups each change run separately, so the unchanged words between runs stay plain', () => {
-        expect(
-            diffRevisions('The bird is very tired and cold.', 'The bird is rested and warm.')
-        ).toEqual([
+        expect(diffRevisions('The bird is very tired and cold.', 'The bird is rested and warm.')).toEqual([
             same('The bird is '),
             removed('very tired '),
             added('rested '),
@@ -66,10 +64,17 @@ describe('diffRevisions — exact words, grouped into change runs (R2, U3)', () 
 
     it('reconstructs both sides exactly, so the diff cannot hide text', () => {
         const previous = 'One keeper, one light, and a ledger nobody reads.\n\nThe sea believes her.';
-        const current = 'One keeper, a brighter light, and a ledger the whole town reads.\n\nThe sea still believes her.';
+        const current =
+            'One keeper, a brighter light, and a ledger the whole town reads.\n\nThe sea still believes her.';
         const segments = diffRevisions(previous, current);
-        const before = segments.filter((segment) => segment.kind !== 'added').map((segment) => segment.text).join('');
-        const after = segments.filter((segment) => segment.kind !== 'removed').map((segment) => segment.text).join('');
+        const before = segments
+            .filter((segment) => segment.kind !== 'added')
+            .map((segment) => segment.text)
+            .join('');
+        const after = segments
+            .filter((segment) => segment.kind !== 'removed')
+            .map((segment) => segment.text)
+            .join('');
 
         expect(before).toBe(previous);
         expect(after).toBe(current);
@@ -92,9 +97,7 @@ describe('RevisionDiff — deletions struck red, additions green (R2, U3)', () =
         expect(removedNodes.map((node) => node.textContent)).toEqual(['very tired ', 'cold.']);
         expect(addedNodes.map((node) => node.textContent)).toEqual(['rested ', 'warm.']);
         // The unchanged words sit between the runs as plain text, not inside either colour.
-        expect(container.textContent).toBe(
-            'The bird is very tired rested and cold. warm.'
-        );
+        expect(container.textContent).toBe('The bird is very tired rested and cold. warm.');
         expect(container.querySelector('del')?.nextElementSibling).toBe(container.querySelector('ins'));
     });
 });

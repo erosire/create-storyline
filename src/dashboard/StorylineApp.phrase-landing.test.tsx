@@ -81,10 +81,7 @@ vi.mock('./components/StoryView', () => {
             {/* The Author mid-navigation: a Summary GROUP pane, addressed by a ref. The landing must open Phrase ②'s
                 OVERVIEW, and a landing that carried this ref across phrases would open a group that Phrase ② has no
                 row for. */}
-            <button
-                type="button"
-                onClick={() => props.onSelect?.({ panel: 'summary', ref: 'summary-group:grp-tone' })}
-            >
+            <button type="button" onClick={() => props.onSelect?.({ panel: 'summary', ref: 'summary-group:grp-tone' })}>
                 pane opens a summary group
             </button>
         </div>
@@ -138,7 +135,11 @@ function landingHarness(wire: Wire = {}) {
         getPhrase: vi.fn(async (storyId: string) => groupedPhraseView(storyId)),
         getPhraseDetail: vi.fn(async (storyId: string) => phraseDetailView(storyId)),
         startPhrase: vi.fn(
-            async (storyId: string, key: string, input?: { source?: string; text?: string }): Promise<PhraseStartResult> => {
+            async (
+                storyId: string,
+                key: string,
+                input?: { source?: string; text?: string }
+            ): Promise<PhraseStartResult> => {
                 startCalls += 1;
 
                 if (wire.startRefuses === true) {
@@ -257,7 +258,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         // The desk opens where it has always opened: Phrase ①, until a verb proves otherwise.
         expect(desk()).toContain('panel:summary');
         expect(desk()).toContain('started:no');
-        expect(litPhrase()).toBe('Summary');
+        expect(litPhrase()).toBe('Summary 1');
 
         await press('pane starts the phrase');
 
@@ -265,7 +266,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         expect(desk()).toContain('panel:plotlines');
         expect(desk()).toContain('ref:header');
         expect(desk()).toContain('started:yes');
-        expect(litPhrase()).toBe('Plotlines');
+        expect(litPhrase()).toBe('Plotlines 1');
         expect(harness.startCalls()).toBe(1);
     });
 
@@ -277,7 +278,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         // `mutate` answers `null` for a refusal, so the verb never claims a phrase opened: the pane, the rail and
         // the Author's place all stay put.
         expect(desk()).toContain('panel:summary');
-        expect(litPhrase()).toBe('Summary');
+        expect(litPhrase()).toBe('Summary 1');
         expect(desk()).toContain('started:no');
         expect(harness.store.getSnapshot().error).toBe(
             'there is no compiled Summary to start Phrase 2 from: accept the final Summary first'
@@ -295,7 +296,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         await press('pane accepts the final summary');
 
         expect(desk()).toContain('panel:summary');
-        expect(litPhrase()).toBe('Summary');
+        expect(litPhrase()).toBe('Summary 1');
         expect(harness.acceptCalls()).toBe(1);
         expect(harness.started()).toBe(false);
     });
@@ -306,7 +307,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         await press('pane accepts the final summary');
 
         expect(desk()).toContain('panel:plotlines');
-        expect(litPhrase()).toBe('Plotlines');
+        expect(litPhrase()).toBe('Plotlines 1');
         expect(harness.started()).toBe(true);
     });
 
@@ -325,7 +326,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         // The pane AND the lit rail row move, on the receipt alone.
         expect(desk()).toContain('panel:plotlines');
         expect(desk()).toContain('ref:header');
-        expect(litPhrase()).toBe('Plotlines');
+        expect(litPhrase()).toBe('Plotlines 1');
         // The receipt is on the VIEW DATA as well as in the landing rule — that is the channel the Summary pane's own
         // receipt line reads — and `started:no` stands: the projection never caught up, and nothing here pretends it
         // did. The desk moved on the verb's answer, not on a guess about the route.
@@ -346,7 +347,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         await press('pane accepts the final summary');
 
         expect(desk()).toContain('panel:summary');
-        expect(litPhrase()).toBe('Summary');
+        expect(litPhrase()).toBe('Summary 1');
         // The receipt still reaches the view data, because the pane has a paragraph to print: the lock landed, the
         // route's own reason, and the counts. `story-contract.phaseLockReceiptNotice` composes it (pinned there) and
         // `story-phase-controls.tsx` renders it; this case pins the channel.
@@ -366,7 +367,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         expect(harness.store.getSnapshot().phaseLockReceipts.story_1).toBeUndefined();
         expect(desk()).toContain('receipt:none');
         expect(desk()).toContain('panel:summary');
-        expect(litPhrase()).toBe('Summary');
+        expect(litPhrase()).toBe('Summary 1');
     });
 
     it('lands on the Phrase 2 OVERVIEW from mid-navigation, rather than carrying the old ref across phrases', async () => {
@@ -383,7 +384,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         // pointed at a row Phrase ② has no entry for, and the pane would open a group that does not exist.
         expect(desk()).toContain('panel:plotlines');
         expect(desk()).toContain('ref:header');
-        expect(litPhrase()).toBe('Plotlines');
+        expect(litPhrase()).toBe('Plotlines 1');
     });
 
     it('still OPENS every story on Phrase 1 — the landing rule changes no default (regression)', async () => {
@@ -392,7 +393,7 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
         const harness = await mountDesk({ started: true, mode: 'classic' });
 
         expect(desk()).toContain('panel:summary');
-        expect(litPhrase()).toBe('Summary');
+        expect(litPhrase()).toBe('Summary 1');
         expect(harness.store.getSnapshot().phraseDetails.story_1).toBeUndefined();
     });
 });
@@ -414,6 +415,11 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
 // at all, so the desk cannot claim work the loop was never pointed at.
 // ---------------------------------------------------------------------------
 describe('StorylineApp — a create that started a phrase lands the desk on that phrase (R1)', () => {
+    // S2 (2026-11-29) — every case here creates a book and reads the rail of a Story ONE frame old. Its instance
+    // list (`GET /stories/:id/phrases`) has not landed, so the rail shows the documented fallback — one row per
+    // KIND, titled (`Summary`, `Plotlines`) — and that is what the `litPhrase()` lines below expect. The
+    // instance-labelled rail (`Summary 1`, `Plotlines 1-3`) is pinned in the files that mount a landed list, e.g.
+    // `StorylineApp.plotlines.test.tsx` and `StorylineApp.phrases.test.tsx`.
     /**
      * The desk with NO story open: the create is the act that opens one, so the landing is the
      * whole story. `started` is the projection on the read of the book the create just made, and
@@ -484,7 +490,11 @@ describe('StorylineApp — a create that started a phrase lands the desk on that
         // Nothing is open yet: the desk is the home screen, and the landing is what changes that.
         expect(screen.queryByTestId('story-view')).toBeNull();
 
-        await createWith(harness, { title: 'Hollow Sea', idea: 'A smuggler pays the tide to cross the salt road.', start_phrase: 'plotlines' });
+        await createWith(harness, {
+            title: 'Hollow Sea',
+            idea: 'A smuggler pays the tide to cross the salt road.',
+            start_phrase: 'plotlines'
+        });
 
         // The body the route got: the phrase key the Author picked, and no invented fields.
         expect(harness.createInputs).toEqual([
@@ -494,6 +504,9 @@ describe('StorylineApp — a create that started a phrase lands the desk on that
         expect(desk()).toContain('panel:plotlines');
         expect(desk()).toContain('ref:header');
         expect(desk()).toContain('started:yes');
+        // The book this create made is ONE frame old: its instance read has not landed, so the rail prints the
+        // fallback it printed before instances existed — one row per KIND, titled. The same rail says `Plotlines 1`
+        // the moment `GET /stories/:id/phrases` answers, which is pinned where a landed list is mounted.
         expect(litPhrase()).toBe('Plotlines');
         // Phrase ②'s own read is fetched with the key the Author picked, on the create alone: the
         // cache starts empty on a book one frame old, and the pane's SEED (R3) comes from this read.
@@ -525,7 +538,11 @@ describe('StorylineApp — a create that started a phrase lands the desk on that
     it('stays on the Summary when the read does not prove the start, and still spends the hint', async () => {
         const harness = await mountHome({ started: false });
 
-        await createWith(harness, { title: 'Hollow Sea', idea: 'A smuggler pays the tide.', start_phrase: 'plotlines' });
+        await createWith(harness, {
+            title: 'Hollow Sea',
+            idea: 'A smuggler pays the tide.',
+            start_phrase: 'plotlines'
+        });
 
         // The projection says the phrase is not open, so the shell does not jump into a pane with no
         // rows behind it — the same non-destructive half the start-phrase tests pin.

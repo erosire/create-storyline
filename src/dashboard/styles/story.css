@@ -374,12 +374,48 @@
     font-size: 0.75rem;
 }
 
-/* A disabled control must say why (U-16) — the reasons are listed, not implied. */
+/* A disabled control must say why (U-16) — the reasons are listed, not implied. U1 (2026-11-29): the control is
+   no longer disabled by these lines, so the list sits inside the advice block under it; the standalone rule stays
+   for any host that lists reasons without the block. */
 .sv-lock-reasons {
     margin: 0;
     padding-left: 1.1rem;
     color: var(--urgent);
     font-size: 0.75rem;
+}
+
+/* U1 (2026-11-29) — THE CREW'S REQUIREMENTS UNDER A LIVE ACCEPT. The Author's sign-off is never gated, so these
+   lines are advice: they keep the amber of the desk's warning notices (`sv-group-notice--warn`) rather than the
+   urgent red of a refusal, because the button under them works and the click is the Author's to make. The block
+   is a frame, not a wall — same column, same gaps as the control above it. */
+.sv-lock-advice {
+    display: flex;
+    flex: 1 1 20rem;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid var(--amber);
+    border-radius: var(--radius-sm);
+}
+
+.sv-lock-advice-notice {
+    margin: 0;
+    color: var(--amber);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+/* The override line is the one that says the list above is not a wait, so it keeps the amber and the reading
+   weight of the statement it replaces. */
+.sv-lock-advice-override {
+    margin: 0;
+    color: var(--amber);
+    font-size: 0.75rem;
+}
+
+/* Inside the block the reasons belong to the advice, so they stop being an error list. */
+.sv-lock-advice .sv-lock-reasons {
+    color: var(--amber);
 }
 
 /* R-T4b — THE ACCEPT'S RECEIPT LINE, printed only in the rare case the desk still needs it: an Accept that locked
@@ -1268,6 +1304,48 @@
 .sv-group-finding-count,
 .sv-group-finding-groups {
     color: var(--dim);
+    font-size: 0.65rem;
+}
+
+/* U1 (2026-11-29) — the Author's Approve/Discard pair on a PENDING finding row in an entry pane. It is an inline
+   pair on the row's own line (the row is one sentence about one claim), so the buttons keep the desk's ghost
+   treatment and only the spacing is theirs. */
+.sv-group-finding-actions {
+    display: inline-flex;
+    gap: 0.25rem;
+    vertical-align: middle;
+}
+
+.sv-group-finding-actions .button {
+    padding: 0 0.35rem;
+    font-size: 0.65rem;
+}
+
+/* The final marker: a finding the crew accepted on the Author's behalf (D-35). It replaces the pair, so it takes
+   the row's inline place, and it is dim-plus-amber rather than urgent because nothing is wrong — the decision is
+   simply no longer the Author's. */
+.sv-group-finding-final,
+.sv-chapter-finding-final,
+.find-final {
+    color: var(--amber);
+    font-size: 0.65rem;
+    font-style: italic;
+}
+
+.find-final {
+    margin: 0.25rem 0 0;
+    font-size: 0.7rem;
+}
+
+/* The same pair on a chapter's finding row (U1) — the row is a flex line, so the actions ride it. */
+.sv-chapter-finding-actions {
+    display: inline-flex;
+    gap: 0.25rem;
+    align-items: center;
+}
+
+.sv-chapter-finding-actions .button {
+    padding: 0 0.35rem;
     font-size: 0.65rem;
 }
 

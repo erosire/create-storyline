@@ -34,9 +34,7 @@ import type { PhraseDetailView, SeedCleanupProposal } from '../api';
  * (`api.ts:StoryView:319-347`) because the projection computes them; `phraseDetail` is the Phrase ② read, which
  * the receipt's sentence and its copied-Seed head come from.
  */
-function handoffView(
-    over: { compiled?: boolean; started?: boolean; detail?: PhraseDetailView } = {}
-): StoryViewData {
+function handoffView(over: { compiled?: boolean; started?: boolean; detail?: PhraseDetailView } = {}): StoryViewData {
     const view = fixtureView({ phrase: fixturePhrase() });
 
     return {
@@ -56,7 +54,9 @@ function handoffView(
 function blocksOf(root: ParentNode): string[] {
     return Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,h6,p,ul,ol,table,pre,blockquote,hr')).map((block) => {
         if (block.tagName === 'UL' || block.tagName === 'OL') {
-            return `UL:${Array.from(block.querySelectorAll('li')).map((item) => item.textContent).join('|')}`;
+            return `UL:${Array.from(block.querySelectorAll('li'))
+                .map((item) => item.textContent)
+                .join('|')}`;
         }
 
         return `${block.tagName}:${block.textContent ?? ''}`;
@@ -95,7 +95,7 @@ function headOf(container: HTMLElement): HTMLElement {
 }
 
 describe('PlotlinesHandoff — the compiled arm (R5)', () => {
-    it('starts Phrase 2 from the compiled Summary in one press, and the body names only that source', () => {
+    it('starts Plotlines from the compiled Summary in one press, and the body names only that source', () => {
         const { actions, calls } = fixtureActions();
         const { container } = render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
 
@@ -111,10 +111,10 @@ describe('PlotlinesHandoff — the compiled arm (R5)', () => {
         // and opens phrase ② (`routes.ts:lockAndOpenPhaseOnStart`), which is the accept's act without the accept's
         // gates; a title that named only the copy left the Author to learn the lock from a refused Accept later.
         expect(button.getAttribute('title')).toBe(
-            'Start Phrase 2 from the compiled Summary — the Overview is copied into the phrase as its Seed, and this press locks Phase ①, stops its crew ' +
-                'and opens Phrase ②, the same act as Accept final Summary without its two gates (R5 / D-76 / D-84).'
+            'Start Plotlines from the compiled Summary — the Overview is copied into the phrase as its Seed, and this press locks Phase ①, stops its crew ' +
+                'and opens the phrase, the same act as Accept final Summary without its two gates (R5 / D-76 / D-84).'
         );
-        expect(button.textContent).toBe('Start Phrase 2 from the compiled Summary');
+        expect(button.textContent).toBe('Start Plotlines from the compiled Summary');
 
         fireEvent.click(button);
 
@@ -135,12 +135,12 @@ describe('PlotlinesHandoff — the compiled arm (R5)', () => {
 
         expect(button.hasAttribute('disabled')).toBe(true);
         expect(button.getAttribute('title')).toBe(
-            'There is no compiled Summary to start Phrase 2 from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
+            'There is no compiled Summary to start from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
         );
         // A disabled button alone does not say WHERE the wait is, so the same sentence sits under the card
         // (the contract module's copy, verbatim — L-13).
         expect(screen.getByTestId('plotlines-handoff-refusal').textContent).toBe(
-            'There is no compiled Summary to start Phrase 2 from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
+            'There is no compiled Summary to start from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
         );
 
         // A press on a shut control sends nothing, even when the click is forced through.
@@ -200,7 +200,7 @@ describe('PlotlinesHandoff — the custom-seed arm (the skip)', () => {
         // Empty, and whitespace-only, are the same state to the route (`routes.ts:PhraseStartBody`).
         expect(submit.hasAttribute('disabled')).toBe(true);
         expect(submit.getAttribute('title')).toBe(
-            'Write the Seed first — a custom start copies what you type into the phrase, and an empty Seed leaves Phrase 2 with nothing to write from (the route refuses it).'
+            'Write the Seed first — a custom start copies what you type into the phrase, and an empty Seed leaves the phrase with nothing to write from (the route refuses it).'
         );
 
         fireEvent.change(screen.getByTestId('plotlines-handoff-custom-text'), {
@@ -208,7 +208,7 @@ describe('PlotlinesHandoff — the custom-seed arm (the skip)', () => {
         });
 
         expect(submit.hasAttribute('disabled')).toBe(false);
-        expect(submit.getAttribute('title')).toBe('Start Phrase 2 on this text.');
+        expect(submit.getAttribute('title')).toBe('Start this phrase on this text.');
 
         fireEvent.click(submit);
 
@@ -266,7 +266,7 @@ describe('PlotlinesHandoff — the started state is a receipt, not a dead button
 
         expect(screen.getByTestId('plotlines-handoff-started').textContent).toBe('started');
         expect(screen.getByTestId('plotlines-handoff-seed').textContent).toBe(
-            'Phrase 2 has started on this Story. Its Seed is 1284 characters of the Summary the crew compiled, and every chapter entry, revision and claim key is written against it (D-72).'
+            'Plotlines has started on this Story. Its Seed is 1284 characters of the Summary the crew compiled, and every chapter entry, revision and claim key is written against it (D-72).'
         );
         // Plain prose is prose either way: `MarkdownText` renders one paragraph whose text is the string itself,
         // so the receipt's reading copy survives the switch from printed text to rendered Markdown.
@@ -295,7 +295,7 @@ describe('PlotlinesHandoff — the started state is a receipt, not a dead button
         render(<PlotlinesHandoff view={handoffView({ started: true, detail })} actions={fixtureActions().actions} />);
 
         expect(screen.getByTestId('plotlines-handoff-seed').textContent).toBe(
-            'Phrase 2 has started on this Story. Its Seed is 47 characters of the brief you wrote and started on, and every chapter entry, revision and claim key is written against it (D-72).'
+            'Plotlines has started on this Story. Its Seed is 47 characters of the brief you wrote and started on, and every chapter entry, revision and claim key is written against it (D-72).'
         );
     });
 
@@ -315,7 +315,7 @@ describe('PlotlinesHandoff — the started state is a receipt, not a dead button
         const sentence = screen.getByTestId('plotlines-handoff-seed').textContent ?? '';
 
         expect(sentence).toBe(
-            'Phrase 2 has started on this Story. Its Seed is 32 characters of text whose origin this desk never recorded — the phrase started before the Seed’s provenance was kept, and every chapter entry, revision and claim key is written against it (D-72).'
+            'Plotlines has started on this Story. Its Seed is 32 characters of text whose origin this desk never recorded — the phrase started before the Seed’s provenance was kept, and every chapter entry, revision and claim key is written against it (D-72).'
         );
         // THE SENTENCE STILL DOES NOT PICK A SIDE. Reading "the crew compiled" into an absent field would tell an
         // Author their own typed brief was the Overview, which is the failure mode AC5 names.
@@ -331,7 +331,7 @@ describe('PlotlinesHandoff — the started state is a receipt, not a dead button
         // The receipt never invents a character count or a Seed head: with no read it states the flag alone,
         // and the head paragraph is absent rather than empty.
         expect(screen.getByTestId('plotlines-handoff-seed').textContent).toBe(
-            'Phrase 2 has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).'
+            'Plotlines has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).'
         );
         expect(container.querySelector('[data-testid="plotlines-handoff-seed-head"]')).toBeNull();
         // And the live card's badge is gone, not merely hidden: a second status word on the same decision is noise.
@@ -451,9 +451,9 @@ describe('PlotlinesHandoff — the copied Seed head renders as Markdown, cut or 
         expect(head.querySelector('pre code')?.textContent).toBe('the road collects, and the sea keeps the ledger\n');
         expect(container.querySelector('[data-testid="plotlines-handoff-started"]')?.textContent).toBe('started');
         expect(container.querySelector('[data-testid="plotlines-handoff-seed"]')?.textContent).toBe(
-            `Phrase 2 has started on this Story. Its Seed is ${seedHead.length} characters of the Summary the crew compiled, and every chapter entry, revision and claim key is written against it (D-72).`
+            `Plotlines has started on this Story. Its Seed is ${seedHead.length} characters of the Summary the crew compiled, and every chapter entry, revision and claim key is written against it (D-72).`
         );
-        expect(container.querySelector('[data-testid="plotlines-handoff-open"]')?.textContent).toBe('Open Phrase 2');
+        expect(container.querySelector('[data-testid="plotlines-handoff-open"]')?.textContent).toBe('Open Plotlines');
     });
 
     it('pins the one residue of a cut: a LATER group title inside a dangling fence shows its marker as code text', () => {
@@ -502,7 +502,7 @@ describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary
 
         expect(custom.hasAttribute('disabled')).toBe(false);
         expect(custom.getAttribute('title')).toBe(
-            'Start Phrase 2 on a Seed you write here, instead of the compiled Summary — no compiled Summary is needed for this arm.'
+            'Start this phrase on a Seed you write here, instead of the compiled Summary — no compiled Summary is needed for this arm.'
         );
 
         // THE COMPILED ARM IS STILL SHUT, with its own sentence in both places U-16 requires (the `title`, and the
@@ -511,10 +511,10 @@ describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary
 
         expect(compiled.hasAttribute('disabled')).toBe(true);
         expect(compiled.getAttribute('title')).toBe(
-            'There is no compiled Summary to start Phrase 2 from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
+            'There is no compiled Summary to start from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
         );
         expect(screen.getByTestId('plotlines-handoff-refusal').textContent).toBe(
-            'There is no compiled Summary to start Phrase 2 from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
+            'There is no compiled Summary to start from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
         );
 
         // THE OTHER HALF OF THE FACT, printed beside the shut button: the card is not blocked, and the text the
@@ -525,8 +525,8 @@ describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary
         expect(notice.textContent).toBe(
             'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
                 'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
-                'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working Phrase ① — and the ' +
-                'book lands in Phrase ② either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84).'
+                'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working the Summary — and the ' +
+                'book lands in Plotlines either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84).'
         );
         expect(notice.textContent).toBe(plotlinesCustomStartNotice(view, true));
 
@@ -576,7 +576,9 @@ describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary
 
     it('stays shut on a started phrase, where both arms are refused with the D-72 sentence', () => {
         const { actions, calls } = fixtureActions();
-        const { container } = render(<PlotlinesHandoff view={handoffView({ compiled: false, started: true })} actions={actions} />);
+        const { container } = render(
+            <PlotlinesHandoff view={handoffView({ compiled: false, started: true })} actions={actions} />
+        );
 
         // The receipt replaced the controls entirely — a live button here would promise a write the route refuses.
         expect(screen.getByTestId('plotlines-handoff-started').textContent).toBe('started');
@@ -751,12 +753,14 @@ describe('PlotlinesHandoff — the one-time Seed proofread (R7)', () => {
 
         // A SPY, not `fixtureActions`' stub: the claim is that the verb was never DIALED, and a recorder the card
         // replaced cannot answer that.
-        const asked = vi.fn(async (): Promise<SeedCleanupProposal> => ({
-            ok: true,
-            source_hash: '9b8387ee',
-            text: CLEAN,
-            changed: true
-        }));
+        const asked = vi.fn(
+            async (): Promise<SeedCleanupProposal> => ({
+                ok: true,
+                source_hash: '9b8387ee',
+                text: CLEAN,
+                changed: true
+            })
+        );
 
         actions.requestSeedCleanup = asked;
 

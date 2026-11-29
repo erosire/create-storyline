@@ -67,12 +67,13 @@ function mixedRead(): PhraseDetailView {
 
     return {
         ...base,
-        groups: base.groups.map((row): PhraseGroupRow =>
-            row.key === 'chapter_2'
-                ? { ...row, writer_busy: true }
-                : row.key === 'chapter_3'
-                  ? { ...row, revision: 0, content: '', previous_content: '', history: [], writer_busy: false }
-                  : row
+        groups: base.groups.map(
+            (row): PhraseGroupRow =>
+                row.key === 'chapter_2'
+                    ? { ...row, writer_busy: true }
+                    : row.key === 'chapter_3'
+                      ? { ...row, revision: 0, content: '', previous_content: '', history: [], writer_busy: false }
+                      : row
         ),
         review: { ...base.review, written_groups: 2, unwritten_groups: ['entry-chapter_3'] }
     };
@@ -139,12 +140,7 @@ describe('PlotlinesOverviewPane — the chapter-entry rows (T-W4)', () => {
 
         expect(rowLines(container)).toEqual([
             ['plotlines-entry-chapter_1', 'Chapter 1 — The Salt Road', 'clean', 'nothing superseded'],
-            [
-                'plotlines-entry-chapter_2',
-                'Chapter 2 — The Salt Road',
-                'writer',
-                'nothing superseded'
-            ],
+            ['plotlines-entry-chapter_2', 'Chapter 2 — The Salt Road', 'writer', 'nothing superseded'],
             ['plotlines-entry-chapter_3', 'Chapter 3 — The Salt Road', 'to write', 'nothing written yet']
         ]);
 
@@ -258,7 +254,7 @@ describe('PlotlinesOverviewPane — the read’s three answers (U6, R-T2/F2)', (
         );
         expect(failed.getByTestId('plotlines-overview-error').textContent).toBe(
             'The Plotlines chapter entries could not be read: the gateway is not answering' +
-                'This Story started Phrase 2 on the chapter-entry pipeline, so the entries exist — the read that lists their state failed. Nothing here is a verdict about the contracts; reload the Story to read the entries again.'
+                'This Story started Plotlines on the chapter-entry pipeline, so the entries exist — the read that lists their state failed. Nothing here is a verdict about the contracts; reload the Story to read the entries again.'
         );
         failed.unmount();
 
@@ -326,16 +322,16 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
     /** The rows of one section (`group-beat` / `group-guardrail`), IN ORDER — array order IS the contract, so the
      *  array, not the set, is the assertion (R5, T4). */
     function rowValues(section: string): string[] {
-        return Array.from(
-            document.querySelectorAll<HTMLInputElement>(`[data-testid^="${section}-input-"]`)
-        ).map((row) => row.value);
+        return Array.from(document.querySelectorAll<HTMLInputElement>(`[data-testid^="${section}-input-"]`)).map(
+            (row) => row.value
+        );
     }
 
     /** The number printed beside each row, which is what makes an Up/Down press an act the Author can aim at. */
     function rowOrder(section: string): string[] {
-        return Array.from(
-            document.querySelectorAll<HTMLElement>(`[data-testid^="${section}-order-"]`)
-        ).map((cell) => cell.textContent ?? '');
+        return Array.from(document.querySelectorAll<HTMLElement>(`[data-testid^="${section}-order-"]`)).map(
+            (cell) => cell.textContent ?? ''
+        );
     }
 
     it('opens the entry the ref addresses, with its contract as rows prefilled from the record (R-T2/F6 / R5)', () => {
@@ -386,13 +382,8 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         fireEvent.click(submit);
 
         expect(calls.revisePhraseEntry).toBeUndefined();
-        expect((screen.getByTestId('group-plotpoint-heading-input') as HTMLInputElement).value).toBe(
-            'The Salt Road'
-        );
-        expect(rowValues('group-beat')).toEqual([
-            'The crossing is attempted.',
-            "The mentor's price is paid."
-        ]);
+        expect((screen.getByTestId('group-plotpoint-heading-input') as HTMLInputElement).value).toBe('The Salt Road');
+        expect(rowValues('group-beat')).toEqual(['The crossing is attempted.', "The mentor's price is paid."]);
         // THE LEGACY BLOCK OPENS IN THE GUARDRAIL FIELD (T4). The entry's text still spells the old label, and its
         // items are guardrails, so they are editable here rather than stranded in a section the desk no longer
         // writes — and there is exactly ONE such field, because a second one would put two names on one list.
@@ -411,9 +402,7 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         // refuses, so the desk does not offer a removal into that state.
         expect(screen.getByTestId('group-beat-remove-0').hasAttribute('disabled')).toBe(false);
         expect(screen.getByTestId('group-beat-up-0').hasAttribute('disabled')).toBe(true);
-        expect(
-            (screen.getByTestId('group-beat-input-0') as HTMLInputElement).title
-        ).toBe(
+        expect((screen.getByTestId('group-beat-input-0') as HTMLInputElement).title).toBe(
             'One event this chapter has to put on the page, in the order it happens. C-7 checks the prose against every beat, and C-3/C-8 against the last one — so the order is the contract, and the Up/Down buttons are part of the write.'
         );
     });
@@ -422,7 +411,9 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         const { calls } = entryPane();
 
         fireEvent.click(screen.getByTestId('group-revise-submit'));
-        fireEvent.change(screen.getByTestId('group-beat-input-0'), { target: { value: 'a beat nobody meant to keep' } });
+        fireEvent.change(screen.getByTestId('group-beat-input-0'), {
+            target: { value: 'a beat nobody meant to keep' }
+        });
         fireEvent.click(screen.getByTestId('group-contract-cancel'));
 
         // The desk keeps no draft of its own (P1): the record is back, the rows are gone, and no write happened.
@@ -460,15 +451,17 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         // `Important dialogue:` label (T4 — the record keeps the label it was written with) rides
         // inside the last beat's `<li>` — which is why the AUTHORITATIVE reading of the contract is the structured
         // one (`PlotlineContract.tsx`, and the rows this pane edits), and the composed prose is the record.
-        expect(Array.from(prose.querySelectorAll('h1,h2,h3,h4,h5,h6,p,ul')).map((block) =>
-            block.tagName === 'UL'
-                ? `UL:${Array.from(block.querySelectorAll('li'))
-                      .map((item) => item.textContent ?? '')
-                      .join('|')}`
-                : `${block.tagName}:${block.textContent ?? ''}`
-        )).toEqual([
+        expect(
+            Array.from(prose.querySelectorAll('h1,h2,h3,h4,h5,h6,p,ul')).map((block) =>
+                block.tagName === 'UL'
+                    ? `UL:${Array.from(block.querySelectorAll('li'))
+                          .map((item) => item.textContent ?? '')
+                          .join('|')}`
+                    : `${block.tagName}:${block.textContent ?? ''}`
+            )
+        ).toEqual([
             'P:Heading: The Salt Road\nBeats:',
-            'UL:The crossing is attempted.|The mentor\'s price is paid.\nImportant dialogue:|The road collects its own toll.'
+            "UL:The crossing is attempted.|The mentor's price is paid.\nImportant dialogue:|The road collects its own toll."
         ]);
         // The markers are gone from the whole pane, not only from the region that renders them.
         expect(container.textContent).not.toContain('## ');
@@ -485,7 +478,7 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         // reading copy is kept whole, and the write the pane offers is still the beats
         // (`story-contract.chapterEntryDraft` recovers them from the old prose, which the case below pins).
         const stored =
-            'Heading: The Salt Road\nMust happen: the crossing is attempted\nMust change: the mentor\'s price is paid';
+            "Heading: The Salt Road\nMust happen: the crossing is attempted\nMust change: the mentor's price is paid";
 
         const detail = phraseDetailView('s1');
         const { prose, container } = labelledEntryPane(stored);
@@ -579,7 +572,9 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
             "The mentor's price is paid.",
             ''
         ]);
-        fireEvent.change(screen.getByTestId('group-beat-input-2'), { target: { value: 'the toll is paid twice over' } });
+        fireEvent.change(screen.getByTestId('group-beat-input-2'), {
+            target: { value: 'the toll is paid twice over' }
+        });
         fireEvent.click(screen.getByTestId('group-beat-up-2'));
         expect(rowValues('group-beat')).toEqual([
             '  the crossing is attempted, and the toll is refused  ',
@@ -630,10 +625,7 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
         fireEvent.click(screen.getByTestId('group-revise-submit'));
 
         expect(screen.getByTestId('group-title').textContent).toBe('Chapter 3 — The Salt Road');
-        expect(rowValues('group-beat')).toEqual([
-            'The crossing is attempted.',
-            "The mentor's price is paid."
-        ]);
+        expect(rowValues('group-beat')).toEqual(['The crossing is attempted.', "The mentor's price is paid."]);
         // An empty guardrails section is not a dead control: it opens as one blank row to type into.
         expect(rowValues('group-guardrail')).toEqual([]);
         fireEvent.click(screen.getByTestId('group-guardrail-add'));
@@ -746,9 +738,7 @@ describe('PlotlinesEntryPane — the contract write (T-W4)', () => {
 
         const locked = phraseDetailView('s1', {
             groups: phraseDetailView('s1').groups.map((row) =>
-                row.key === 'chapter_1'
-                    ? { ...row, locked: true, locked_by: 'author', locked_revision: 1 }
-                    : row
+                row.key === 'chapter_1' ? { ...row, locked: true, locked_by: 'author', locked_revision: 1 } : row
             )
         });
 
