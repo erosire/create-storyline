@@ -18,7 +18,7 @@ import type {
     Run,
     Verdict,
     // T2 (2026-11-28) — the workspace knowledge vocabulary, imported rather than re-typed: the rail's
-    // three subdirectories are the WIRE's three kinds (`WORKSPACE_KNOWLEDGE_CATEGORIES` is the mirror of
+    // four subdirectories are the WIRE's four kinds (`WORKSPACE_KNOWLEDGE_CATEGORIES` is the mirror of
     // the server's canonical list), so a kind the server adds shows up in the rail instead of being
     // hand-added here, and a rail row can never claim a kind the desk cannot read.
     WorkspaceKnowledgeCategory,
@@ -134,8 +134,8 @@ import type { ProjectedRun, RunPhraseKey } from '../api';
 export type StoryPhraseKey = 'summary' | 'plotlines' | 'narrative' | 'chapters' | (string & {});
 
 /**
- * THE WORKSPACE'S OWN DESTINATIONS — what the rail lists under the phrases (the word "folder" survives in the type
- * name and in `STORY_FOLDERS` because it is the plumbing every selection helper already speaks).
+ * THE WORKSPACE'S OWN DESTINATIONS (the word "folder" survives in the type name and in `STORY_FOLDERS` because it is
+ * the plumbing every selection helper already speaks).
  *
  * WORKSPACE (2026-11-29) — SETTINGS IS THE ONLY ONE, and the four that went are the upgrade, not a cleanup:
  *   - `continuity` — the desk's own cross-chapter consistency board; the crew's findings and the phrase panes
@@ -148,13 +148,15 @@ export type StoryPhraseKey = 'summary' | 'plotlines' | 'narrative' | 'chapters' 
  *     dressed up as a to-do;
  *   - `digest` — the rolling recap was a second telling of what the phrase panes already print.
  *
- * `settings` stays because the workspace needs a place to be configured, and the upgrade moved it UP: it is a
- * destination of the workspace, listed beside the phrases, not a folder buried under them.
+ * `settings` stays because the workspace needs a place to be configured. WORKSPACE SETTINGS (2026-11-30) moved its
+ * PRESS off the rail: the row's worded entry became the gear on the workspace list's own row (`StoriesPanel`), which
+ * is where the workspace is named. `STORY_FOLDERS` survives as the key→title table the selection helpers read, so the
+ * Settings pane still titles itself "Settings" and the directive bar still names its destination.
  */
 export type StoryFolderKey = 'settings';
 
 /**
- * T2 (2026-11-28) — THE KNOWLEDGE SUBDIRECTORIES: the three canonical kinds of the WORKSPACE knowledge
+ * T2 (2026-11-28) — THE KNOWLEDGE SUBDIRECTORIES: the four canonical kinds of the WORKSPACE knowledge
  * surface the rail opens as panes.
  *
  * `characters` is ALSO a {@link StoryPhraseKey}, and that overlap is not a mistake: the key is the same
@@ -166,7 +168,7 @@ export type StoryFolderKey = 'settings';
  * Goal, Ideas); a knowledge pane is a workspace surface every Story shares and no Story owns, and the two
  * lists sit under different headings in the rail for that reason.
  */
-export type StoryKnowledgeKey = 'characters' | 'locations' | 'items';
+export type StoryKnowledgeKey = 'characters' | 'locations' | 'items' | 'skills';
 
 /**
  * U-25 — every panel the content area can open: the phrases, the folders that support them, and the
@@ -315,6 +317,13 @@ export interface StoryPhraseSpec {
     parentId?: string;
     /** This instance's own sign-off — the per-instance half of what the Accept writes. */
     signedOff?: boolean;
+    /**
+     * T4 (2026-11-30) — whether THIS instance's crew hold is stopped (`PhraseInstanceRow.stopped`).
+     *
+     * The rail's per-row Stop/Resume control reads it, so the spec carries the wire's boolean unchanged. Absent is
+     * "no hold recorded" (a row from an older payload) and the rail draws Stop, never Resume.
+     */
+    stopped?: boolean;
     /** This instance's Seed provenance, when the row records one. */
     seedSource?: 'custom' | 'compiled';
     /** Which compiled combination of the parent this Seed was composed from. */
@@ -396,12 +405,27 @@ export interface StoryKnowledgeSpec {
 const KNOWLEDGE_TITLES: Record<WorkspaceKnowledgeCategory, string> = {
     characters: 'Characters',
     locations: 'Locations',
-    items: 'Items'
+    items: 'Items',
+    skills: 'Skills'
 };
 
-/** The rail's label for one knowledge kind, used by the panes, the requests list and the titles below. */
+/**
+ * The rail's label for one knowledge kind, used by the panes, the requests list and the titles
+ * below.
+ *
+ * T11 — FAIL SAFE ON AN UNKNOWN KIND. The four-kind contract is what fresh runs speak, but a mixed
+ * server can answer a kind this build does not know (a future shelf). A `Record` lookup would return
+ * `undefined` and the pane would print "undefined" as its heading; humanizing the wire key says what
+ * the shelf is without claiming it is one of the four the rail lists.
+ */
 export function knowledgeCategoryTitle(kind: WorkspaceKnowledgeCategory): string {
-    return KNOWLEDGE_TITLES[kind];
+    const title = KNOWLEDGE_TITLES[kind];
+
+    if (title !== undefined) return title;
+
+    return String(kind)
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 /**
@@ -424,13 +448,28 @@ const KNOWLEDGE_REQUEST_COPY: Record<WorkspaceKnowledgeCategory, { label: string
     },
     items: {
         label: 'Item Request',
-        placeholder: 'Name or describe an item…'
+        placeholder: 'Name or describe a physical object…'
+    },
+    skills: {
+        label: 'Skill Request',
+        placeholder: 'Name or describe an ability…'
     }
 };
 
-/** The label and placeholder the directive bar prints while a knowledge pane is open. */
+/**
+ * The label and placeholder the directive bar prints while a knowledge pane is open.
+ *
+ * Fail-safe like {@link knowledgeCategoryTitle}: an unknown kind still gets a readable singular
+ * label ("Artifact Request") rather than `undefined`.
+ */
 export function knowledgeRequestCopy(kind: WorkspaceKnowledgeCategory): { label: string; placeholder: string } {
-    return KNOWLEDGE_REQUEST_COPY[kind];
+    const copy = KNOWLEDGE_REQUEST_COPY[kind];
+
+    if (copy !== undefined) return copy;
+
+    const singular = knowledgeCategoryTitle(kind).replace(/s$/, '');
+
+    return { label: `${singular} Request`, placeholder: `Name or describe a ${singular.toLowerCase()}…` };
 }
 
 /**
@@ -460,13 +499,13 @@ export interface StoryFolderSpec {
 }
 
 /**
- * THE RAIL'S DESTINATIONS UNDER THE PHRASES (the exported name stays `STORY_FOLDERS`, because every selection
- * helper, the rail and a dozen tests already speak that word; the PRODUCT word is "the workspace's own
- * destinations" — see the note on {@link StoryFolderKey} for the four that were removed and why).
+ * THE WORKSPACE'S DESTINATION TABLE (the exported name stays `STORY_FOLDERS`, because every selection helper, the
+ * panes and a dozen tests already speak that word; the PRODUCT word is "the workspace's own destinations" — see the
+ * note on {@link StoryFolderKey} for the four that were removed and why).
  *
- * WORKSPACE (2026-11-29) — one entry: Settings. It is listed here rather than hard-wired into the rail because
- * `selectionTitle` and the directive placeholders resolve their words through THIS list, and a destination the rail
- * prints without a title here is a row that titles itself "The story".
+ * WORKSPACE SETTINGS (2026-11-30) — THE RAIL NO LONGER DRAWS THIS LIST. Settings is the gear on the workspace list's
+ * row (`StoriesPanel`), so the table has no row to render; it stays because `selectionTitle` and the directive
+ * placeholders resolve their words through it, and a destination with no title here would title itself "The story".
  */
 export const STORY_FOLDERS: readonly StoryFolderSpec[] = [{ key: 'settings', title: 'Settings' }];
 
@@ -604,6 +643,9 @@ export function phraseInstanceSpec(row: PhraseInstanceRow): StoryPhraseSpec {
         started: phraseInstanceStarted(row),
         parentId: row.parent_phrase_id ?? undefined,
         signedOff: row.signed_off === true,
+        // T4 (2026-11-30) — the per-instance hold rides the spec unchanged. The conditional spread keeps an unheld
+        // row's spec byte-identical to the pre-lifecycle shape; only a stopped row grows the key the rail reads.
+        ...(row.stopped === true ? { stopped: true } : {}),
         ...(row.seed_source === 'custom' || row.seed_source === 'compiled' ? { seedSource: row.seed_source } : {}),
         ...(row.seed_from_vector_hash ? { seedFromVectorHash: row.seed_from_vector_hash } : {}),
         // A row whose kind is not one of the desk's presets is a phrase the Author added — the same flag the
@@ -1730,7 +1772,16 @@ export function knowledgeEntries(
 
     if (entries === null || entries === undefined) return [];
 
-    return [...entries[kind]].sort(
+    // T11 — FAIL SAFE ON AN UNKNOWN KIND. A server that answers a shelf this build does not know
+    // must not crash the rail: `entries[kind]` can be absent at runtime even though the four-kind
+    // contract makes it required by type. An absent bucket is "the desk has nothing to show", which
+    // is the same shape as an empty array here — the pane still reports "unread" from `entries:null`
+    // above, so this branch never claims a missing shelf is empty.
+    const bucket = entries[kind];
+
+    if (!Array.isArray(bucket)) return [];
+
+    return [...bucket].sort(
         (left, right) => left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id)
     );
 }
@@ -1850,7 +1901,7 @@ export function selectionTitle(
 
     if (knowledgeSpec !== undefined) {
         const entry = knowledgeEntryById(knowledge, knowledgeSpec.key, selection.ref);
-        return entry ? `${knowledgeSpec.title} · ${entry.title}` : knowledgeSpec.title;
+        return entry ? `${knowledgeSpec.title} · ${entry.name}` : knowledgeSpec.title;
     }
 
     const folder = STORY_FOLDERS.find((candidate) => candidate.key === selection.panel);
@@ -1877,13 +1928,13 @@ function phraseEntryTitle(
     // ref handed in from elsewhere reads as the entry's own title rather than as an unresolved row.
     if (isPhraseSeedRef(ref)) return 'Seed';
 
-    // T2 — the three knowledge panels title their entry off the workspace frame. This branch sits FIRST because the
+    // T2 — the four knowledge panels title their entry off the workspace frame. This branch sits FIRST because the
     // panel keys are the only ones that resolve outside the Story payload, and the `characters` key still falls
     // through the phrase list above for its pane title.
     const knowledgeSpec = knowledgeSpecFor(phrase);
 
     if (knowledgeSpec !== undefined) {
-        return knowledgeEntryById(knowledge, knowledgeSpec.key, ref)?.title;
+        return knowledgeEntryById(knowledge, knowledgeSpec.key, ref)?.name;
     }
 
     if (phrase === 'summary') {
@@ -2392,6 +2443,15 @@ export interface DirectiveFocus {
      */
     knowledge?: WorkspaceKnowledgeCategory;
     /**
+     * T11 — THE ENTRY THE REQUEST IS ABOUT, when the rail has one open.
+     *
+     * It is the `target_id` half of the exact `(kind, target_id)` address, and it is set ONLY when the
+     * selected ref resolves to a row in the loaded frame. A shelf-level request (no ref, a stale ref,
+     * or an unread frame) has no target, and the press omits the key entirely rather than sending the
+     * selected string as an id the frame never proved.
+     */
+    target_id?: string;
+    /**
      * SEED-ONE-PRESS (2026-11-30) — THE SEED THIS BAR IS STANDING ON HAS NOT BEEN WRITTEN YET. R4's defect was an
      * affordance problem, not a wording one: with a phrase's Seed leaf open and no Seed in it, the bottom composer
      * looked like the input for that Seed (a textarea, labelled "... → Seed → Editor") while the press that actually
@@ -2521,13 +2581,19 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
 
     if (knowledgeSpec !== undefined) {
         const request = knowledgeRequestCopy(knowledgeSpec.key);
+        // T11 — THE OPEN ENTITY IS THE TARGET. The subject the Author types stays the authored text;
+        // the id is SEPARATE, and only a row the loaded frame can name is sent. An unread frame
+        // (`entries:null`) answers `undefined` from `knowledgeEntryById`, which is the honest "the
+        // desk has not fetched the row it was asked about" — not an invitation to send the ref anyway.
+        const entry = knowledgeEntryById(view.knowledge, knowledgeSpec.key, selection.ref);
 
         return {
             label: request.label,
             target: `the workspace’s ${knowledgeSpec.title.toLowerCase()} knowledge`,
             placeholder: request.placeholder,
             refs: [],
-            knowledge: knowledgeSpec.key
+            knowledge: knowledgeSpec.key,
+            ...(entry === undefined ? {} : { target_id: entry.id })
         };
     }
 
@@ -2642,8 +2708,8 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
     }
 
     const folder = STORY_FOLDERS.find((candidate) => candidate.key === selection.panel);
-    // WORKSPACE (2026-11-29), CLEARED OUT (IDEAS ROUND, SAME DAY) — Settings is the ONLY folder the rail draws, so
-    // it is the only entry this table can reach. The four retired destinations (Continuity, Goal, Ideas, Digest)
+    // WORKSPACE (2026-11-29), CLEARED OUT (IDEAS ROUND, SAME DAY) — Settings is the ONLY entry this table carries,
+    // so it is the only one this branch can reach. The four retired destinations (Continuity, Goal, Ideas, Digest)
     // used to keep example sentences here: the panel keys left `StoryPanelKey` with the folders, but
     // `StoryPhraseKey`'s `(string & {})` arm meant those dead keys still typechecked, so the table outlived the
     // panels and kept promising a screen the desk no longer has. Any phrase or knowledge pane that falls through

@@ -8,12 +8,18 @@
 // without pausing is refused naming D-37" an acceptance condition. A UI that pre-empts the
 // server with a disabled button hides the rule it exists to teach.
 //
+// T4 (2026-11-30) — THE AGGREGATE RESUME IS GONE. The footer used to hand the whole Story back to
+// the sweep from this pane; the request retires that verb because you can stop everything but you
+// cannot resume everything. Work resumes per piece, from the outline: one phrase instance or one
+// knowledge shelf at a time. This pane keeps its pause/stop and its editing behavior, and its
+// paused footer now gives that guidance instead of a button that does not exist.
+//
 // U-17's copy requirements are literal, so they are rendered literally:
 //   - Pause & edit states its cost: runs killed, dispatch halted.
 //   - While paused the pane says so at the top: "paused by you · N runs stopped".
-//   - Resume states what the edit will trigger: workspace memory re-derived, N dependents rechecked
-//     (D-37a) — N comes from the Story's declared dependency set (L-9), which is exactly the set
-//     propagation runs over (L-11a), and falls back to the generic line when the set is empty.
+//   - The hand-back sentence names the scoped route: the phrase is resumed from the outline.
+//     The old D-37a paragraph describing an aggregate Resume's re-derivation is retired with the
+//     verb; the guidance below sends the Author to the control that actually exists.
 //
 // P9 / T-2: a section the Author wrote is marked, because from that point agents may only
 // `proposeChange` against it — the mark is the Author seeing their own handwriting protected.
@@ -25,13 +31,17 @@ import type { Chapter, Proposal, Story } from '../../types';
 export interface ProseEditorProps {
     chapter: Chapter;
     story: Story;
-    /** D-37: the prose is live only while the Story is `stopped`. */
+    /** D-37: the prose is live while the server's Author-edit pause is in force (`stopped || author_stop`). */
     paused: boolean;
     /** U-17's banner count — the runs the pause actually stopped (S-3 records why each run ended). */
     killedRuns: number;
     /** Live runs, i.e. the ones Pause & edit will kill (P8). */
     liveRuns: number;
-    /** L-9: this chapter's declared dependents — the set D-37a's recheck walks. */
+    /**
+     * L-9: this chapter's declared dependents. Kept in the contract even though the aggregate Resume that read it is
+     * retired — the caller still supplies the chapter's dependency set, and a future scoped recheck can use it without
+     * this pane re-deriving the Story's graph.
+     */
     dependents: string[];
     /** Pending proposals against this chapter, rendered inline as diffs (U-5). */
     proposals: Proposal[];
@@ -42,7 +52,6 @@ export interface ProseEditorProps {
         text: string;
     }) => Promise<unknown> | unknown;
     onPauseAndEdit?: () => Promise<unknown> | unknown;
-    onResume?: () => Promise<unknown> | unknown;
     onAcceptProposal?: (proposalId: string) => Promise<unknown> | unknown;
     onRejectProposal?: (proposalId: string) => Promise<unknown> | unknown;
     onUndo?: (input: { targetRef: string; runRef?: string | null }) => Promise<unknown> | unknown;
@@ -54,11 +63,9 @@ export function ProseEditor({
     paused,
     killedRuns,
     liveRuns,
-    dependents,
     proposals,
     onEditSection,
     onPauseAndEdit,
-    onResume,
     onAcceptProposal,
     onRejectProposal,
     onUndo
@@ -105,9 +112,12 @@ export function ProseEditor({
             {paused ? (
                 // U-17: a Story that looks idle and is being edited by hand is a different thing
                 // from one the crew has drained (U-1c), so the pane has to say which it is.
+                //
+                // T4 — the hand-back is SCOPED now: resuming a phrase is what puts the crew back on this prose, and
+                // that press lives on the phrase's row in the outline. Naming the outline is the actionable fact.
                 <p className="sv-prose-banner">
                     paused by you · {killedRuns} run{killedRuns === 1 ? '' : 's'} stopped — the crew picks the book up
-                    exactly where it stands when you resume (D-37b)
+                    exactly where it stands when you resume the phrase from the outline (D-37b)
                 </p>
             ) : (
                 <p className="sv-prose-locked">
@@ -218,30 +228,13 @@ export function ProseEditor({
 
             <footer className="sv-prose-controls">
                 {paused ? (
-                    <button
-                        type="button"
-                        className="sv-prose-resume"
-                        disabled={!onResume}
-                        // D-37a: Resume is the hand-back, and the pane states what the hand-back triggers.
-                        //
-                        // CONTINUITY / DIGEST (2026-11-29) — "the Digest" BECOMES "the workspace memory". The write
-                        // is exactly the one D-12a names (the commit re-derives the derived record — it is still on
-                        // the wire, `api.ts:WorkspaceKnowledgeSurface`'s neighbours and `Digest` included); what the
-                        // workspace upgrade removed is the Digest PANEL that word used to name, and a consequence
-                        // sentence naming a destination the rail no longer draws teaches the Author to go looking
-                        // for it. Same for the recheck clause: it is the crew's cross-chapter consistency work, not
-                        // the retired Continuity board.
-                        title={
-                            dependents.length > 0
-                                ? `Resume re-arms the Story and processes your edit as a commit: the workspace memory is re-derived from it (D-12a) and ${dependents.length} dependent chapter${dependents.length === 1 ? '' : 's'} (${dependents.join(', ')}) are marked needs_recheck (D-37a, L-11a).`
-                                : 'Resume re-arms the Story and processes your edit as a commit: the workspace memory is re-derived from it (D-12a) and its dependents are marked needs_recheck (D-37a, L-11a). No dependents are declared for this chapter (L-9).'
-                        }
-                        onClick={() => void onResume?.()}
-                    >
-                        {dependents.length > 0
-                            ? `Resume — the workspace memory is re-derived and ${dependents.length} dependent chapter${dependents.length === 1 ? '' : 's'} marked for recheck (D-37a)`
-                            : 'Resume — the workspace memory is re-derived and its dependents are rechecked (D-37a)'}
-                    </button>
+                    // T4 — NO AGGREGATE RESUME. The old button re-armed the whole Story from this pane; the workspace
+                    // may be stopped as a whole but resumed only piece by piece, so the footer names where those
+                    // scoped controls are instead of offering a verb that cannot exist.
+                    <p className="sv-prose-guidance" data-testid="sv-prose-resume-guidance">
+                        The prose stays editable while the Story is stopped. Resume the relevant phrase or knowledge
+                        shelf from the outline when you want the crew to work again.
+                    </p>
                 ) : (
                     <button
                         type="button"

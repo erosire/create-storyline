@@ -34,7 +34,6 @@
 //
 import { useEffect, useRef, useState } from 'react';
 import {
-    STORY_FOLDERS,
     STORY_KNOWLEDGE,
     attentionFor,
     chaptersInOrder,
@@ -65,6 +64,11 @@ import {
     narrativeRailEntries,
     narrativeRailSurfaceOpen,
     narrativeReadyToStart,
+    // T11 — the workspace frame's own row model: creation order, exact-id lookup and the landing gate.
+    // The rail lists each shelf's children only when the read has LANDED; an unread frame draws the
+    // four shelf rows and nothing under them, which is the same U6 rule the panes follow.
+    knowledgeEntries,
+    knowledgeReadLanded,
     summaryGroupEntries,
     summaryReadyForReview,
     summaryRevisionRef,
@@ -80,7 +84,11 @@ import type {
 // T4 (AC2) — the WORKSPACE phrase catalog travels to the rail as the wire rows themselves: the rail flags
 // customs off `custom`, the add form sends `PhraseCreateInput` untouched, and nothing in between reshapes
 // what the server owns.
-import type { PhraseCatalogEntry, PhraseCreateInput, PhraseStartInput } from '../api';
+import type { PhraseCatalogEntry, PhraseCreateInput, PhraseStartInput, WorkspaceKnowledgeFrame } from '../api';
+// T4 (2026-11-30) — the knowledge shelf verbs speak the workspace's own category union, not a parallel string type.
+// F1 (2026-11-30) — the constant is the same four-kind list in the wire's order, reused for the legacy global-stop
+// fallback (a stopped Story with no stored holds still holds every shelf).
+import { WORKSPACE_KNOWLEDGE_CATEGORIES, type WorkspaceKnowledgeCategory } from '../../types';
 import {
     // S2 (2026-11-29) - which INSTANCE the frame's rows belong to: the rail lists record children only under that row,
     // and lights only that row. `phraseInstancesRead` separates "the read answered, there are no rows" from "the read
@@ -552,6 +560,38 @@ export interface StoryOutlineProps {
      * the standing rule that the rail only ever offers a press a real verb stands behind.
      */
     onRenamePhrase?: (phraseId: string, label: string) => void;
+    /**
+     * T4 (2026-11-30) — PER-PIECE LIFECYCLE.
+     *
+     * Each STARTED phrase instance owns an independent on/off hold (`PhraseInstanceRow.stopped`), and the rail draws
+     * STOP or RESUME on that row's own id. The workspace Stop stays the whole-book cord; these verbs are the scoped
+     * half, so a press on Summary 2 can never halt Summary 1, and the control is a SIBLING of the header button (a
+     * nested button is invalid markup and the header's click is fold-plus-navigate, which a lifecycle press must not
+     * steal). Absent means the host wires no verb, and the rail renders no press it cannot fulfil.
+     */
+    onStopPhrase?: (phraseId: string) => void;
+    /** T4 — re-arm ONE phrase instance (`PhraseInstanceRow.id`); the other holds stay stopped. */
+    onResumePhrase?: (phraseId: string) => void;
+    /**
+     * T11 — the OPEN workspace's Knowledge frame, passed beside the Story view.
+     *
+     * The rail navigates the shelves' ENTITY rows as well as the shelves themselves. It lists a shelf's
+     * children only when the read has landed (`knowledgeReadLanded`), and each child is addressed by
+     * `{panel:<shelf>, ref:<entry id>}` — never by name, because names are not unique across a shelf.
+     * Absent/unread is not empty: the four shelf rows stay, and no children are drawn, so the rail never
+     * claims the workspace has none.
+     */
+    knowledge?: WorkspaceKnowledgeFrame;
+    /**
+     * T4 — the KNOWLEDGE SHELVES' holds, read off `StoryRow.stopped_knowledge` and passed beside the view; the Story
+     * frame's optional copy (`Story.stopped_knowledge`) is the fallback when a host has only `view`. `undefined`/
+     * absent is the pre-lifecycle payload: no shelf is held, so every wired row draws Stop.
+     */
+    stoppedKnowledge?: WorkspaceKnowledgeCategory[];
+    /** T4 — stop ONE shelf (`characters` | `locations` | `items`); the other two shelves keep their own holds. */
+    onStopKnowledge?: (kind: WorkspaceKnowledgeCategory) => void;
+    /** T4 — resume ONE shelf; the other two shelves keep their own holds. */
+    onResumeKnowledge?: (kind: WorkspaceKnowledgeCategory) => void;
 }
 
 /**
@@ -921,7 +961,13 @@ export function StoryOutline({
     onCreatePhrase,
     onRemovePhrase,
     onStartPhrase,
-    onRenamePhrase
+    onRenamePhrase,
+    onStopPhrase,
+    onResumePhrase,
+    knowledge,
+    stoppedKnowledge: stoppedKnowledgeProp,
+    onStopKnowledge,
+    onResumeKnowledge
 }: StoryOutlineProps) {
     // U-21 — the phrases the Author has folded away. A Set of KEYS (not a boolean per phrase, not indices):
     // empty means every phrase is expanded, which is the default the rail had before this existed, so no
@@ -933,6 +979,11 @@ export function StoryOutline({
     // S2 (2026-11-29) - keyed by the ROW ADDRESS (`instance` id, or the kind key for a kind-level row), not by the
     // kind: two Summary instances are two rows, and folding "Summary 1" must not fold "Summary 2" behind it. A
     // kind-level row (no instance read yet) still folds by its key, which is the address it always had.
+    // T11 — THE FOUR KNOWLEDGE SHELVES START EXPANDED, unlike a phrase's fold state (which also starts
+    // empty). The product requirement is a VISIBLE entity list beside the shelf: the Author should not
+    // have to guess that a row has children. Each shelf grows its own disclosure button (a sibling of
+    // the navigation row, so a press on the chevron never steals the pane's selection), and the fold
+    // is keyed by the shelf's address so Skills cannot fold Items.
     const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set<string>());
 
     // WORKSPACE LABEL (2026-11-30) — THE START FORM'S OPEN STATE LIVES HERE NOW, because its trigger does: the `+` sits
@@ -1034,6 +1085,19 @@ export function StoryOutline({
     // The instance read FAILED. Absent is "not landed yet" (the rail keeps its kind rows silently); a sentence is the
     // actionable fact, and the fallback rail above it is then a fallback rather than a verdict about the book.
     const instancesFailed = (view.phraseInstancesError ?? '').trim();
+    // T4 (2026-11-30) — the knowledge shelves whose holds are stopped. The shell passes the LIST ROW's
+    // `stopped_knowledge` explicitly; when that prop is absent this surface derives the effective state itself.
+    //
+    // F1 (2026-11-30) — THE LEGACY GLOBAL STOP IS A GATE OVER EVERY SHELF. `status === 'stopped' || author_stop` is the
+    // server's own Author-edit pause predicate; a Story in that state holds Characters, Locations, Items and Skills even when
+    // the payload predates `stopped_knowledge`. Only once that gate clears (a piece resumed and the Story is ready) do
+    // the persisted/materialized holds drive the buttons individually — that is what keeps a scoped Resume from
+    // resuming every shelf. An explicit prop, including `[]`, is already the effective list projection and wins.
+    const globallyStopped = view.story.status === 'stopped' || view.story.author_stop === true;
+    const effectiveStoppedKnowledge: readonly WorkspaceKnowledgeCategory[] =
+        stoppedKnowledgeProp ??
+        (globallyStopped ? WORKSPACE_KNOWLEDGE_CATEGORIES : (view.story.stopped_knowledge ?? []));
+    const stoppedKnowledge = new Set<WorkspaceKnowledgeCategory>(effectiveStoppedKnowledge);
 
     return (
         <nav className="outline" aria-label="Story phrases" data-testid="story-outline">
@@ -1091,6 +1155,20 @@ export function StoryOutline({
                         // control: the host wired the verb, the row IS an instance, and the instance has started. Any
                         // half of that is a press with no row behind it, so the rail shows nothing at all.
                         const canRename = onRenamePhrase !== undefined && isInstance && phrase.started === true;
+                        // T4 (2026-11-30) — the per-instance lifecycle press. `PhraseInstanceRow.stopped` decides
+                        // Resume-vs-Stop, and the press addresses THIS row id; an unstarted kind row has no instance
+                        // row behind it, so it keeps its Start behavior and grows no lifecycle control.
+                        const phraseStopped = phrase.stopped === true;
+                        const phraseLifecycle: 'stop' | 'resume' | undefined =
+                            rowId === undefined
+                                ? undefined
+                                : phraseStopped
+                                  ? onResumePhrase === undefined
+                                      ? undefined
+                                      : 'resume'
+                                  : onStopPhrase === undefined
+                                    ? undefined
+                                    : 'stop';
                         // The row this frame's READS describe. Every frame-derived mark below (the ready tick, the
                         // overall score, the start/open prompts, the pending and unread lines) is computed from this
                         // frame's rows, so it belongs to the focused instance alone — a second Summary row wearing them
@@ -1405,6 +1483,36 @@ export function StoryOutline({
                                         onClick={() => setRenameRowId(rowId)}
                                     >
                                         label
+                                    </button>
+                                ) : null}
+
+                                {/* T4 (2026-11-30) — THE ROW'S OWN ON/OFF. It sits AFTER the header button, a sibling
+                                    for the same reason the label press does: a button inside a button is not markup and
+                                    the header's click is fold-plus-navigate. The visible word is exactly `Stop` or
+                                    `Resume`, driven by THIS row's `stopped` bit (never by the workspace status or a
+                                    transient run count), and the press addresses the row id so two Summary instances
+                                    stay independent. No `onSelect` is fired here. */}
+                                {phraseLifecycle !== undefined && rowId !== undefined ? (
+                                    <button
+                                        type="button"
+                                        className="outline-lifecycle"
+                                        data-action={phraseLifecycle}
+                                        data-testid={`outline-phrase-lifecycle-${rowId}`}
+                                        title={
+                                            phraseLifecycle === 'resume'
+                                                ? `resume ${phraseLabel(phrase)} — hand this phrase back to the sweep; every other hold stays stopped`
+                                                : `stop ${phraseLabel(phrase)} — halt dispatch and kill in-flight runs for this phrase only`
+                                        }
+                                        onClick={() => {
+                                            if (phraseLifecycle === 'resume') {
+                                                onResumePhrase?.(rowId);
+                                                return;
+                                            }
+
+                                            onStopPhrase?.(rowId);
+                                        }}
+                                    >
+                                        {phraseLifecycle === 'resume' ? 'Resume' : 'Stop'}
                                     </button>
                                 ) : null}
 
@@ -1730,7 +1838,7 @@ export function StoryOutline({
                 ) : null}
             </div>
 
-            {/* T2 (2026-11-28) — KNOWLEDGE: the workspace's three subdirectories, listed OUTSIDE the numbered
+            {/* T2 (2026-11-28) — KNOWLEDGE: the workspace's four subdirectories, listed OUTSIDE the numbered
                 pipeline and outside the per-Story folders. Through T-W4 this section was `Supplements` with one
                 entry — the per-Story cast sheet the crew builds from the Summary. The product word is now
                 KNOWLEDGE, and the rows are the WORKSPACE's: one Characters / Locations / Items set for the whole
@@ -1742,65 +1850,149 @@ export function StoryOutline({
             <div className="outline-group">
                 {/* NESTED UNDER ITS HEADING (2026-11-30) — "Characters, Locations, Items should be nested below
                     Knowledge". They already were, in reading order; what they were not was VISIBLE. The rail's section
-                    headings carry no weight of their own, so a flat list under a small uppercase word read as three
+                    headings carry no weight of their own, so a flat list under a small uppercase word read as four
                     more top-level destinations, and the Author could not tell which rows the heading owns. The phrase
                     tree solved the same problem two sections up: `flattenPhraseTree`'s depth paints an indent plus a
                     left guide line (`.outline-phase--depth-*`, `styles/app.css`), because an indented row with no line
                     reads as "further down the list". This list takes the SAME step at the same measure —
-                    `outline-folders--nested` is one indent (12px) and one guide line — so the three rows hang off
+                    `outline-folders--nested` is one indent (12px) and one guide line — so the four rows hang off
                     `Knowledge` at exactly the distance a child phrase hangs off its parent. The class rides the LIST
                     rather than each row: heading and rows are one group, and a guide line that broke between two rows
-                    would claim the three of them are unrelated. The Workspace/Settings list below keeps no indent
-                    because those rows are not a section's children — Settings is a destination of the whole workspace,
-                    and indenting it under a heading would claim it belongs to Knowledge. */}
+                    would claim the four of them are unrelated. Settings is not in this list at all (WORKSPACE
+                    SETTINGS, 2026-11-30): it rides the workspace row's gear, outside the shelves. */}
                 <h2 className="outline-heading">Knowledge</h2>
                 <ul className="outline-folders outline-folders--nested" data-testid="outline-knowledge">
                     {STORY_KNOWLEDGE.map((entry) => {
                         const knowledgeAttention = attentionFor(view, entry.key);
+                        // T4 (2026-11-30) — EACH SHELF HAS ITS OWN HOLD. The state is read from the workspace row's
+                        // `stopped_knowledge`, keyed by the category itself, so Locations' hold cannot flip Characters
+                        // and no individual knowledge entry is ever addressed.
+                        const knowledgeStopped = stoppedKnowledge.has(entry.key);
+                        const knowledgeAction: 'stop' | 'resume' | undefined = knowledgeStopped
+                            ? onResumeKnowledge === undefined
+                                ? undefined
+                                : 'resume'
+                            : onStopKnowledge === undefined
+                              ? undefined
+                              : 'stop';
+                        // T11 — THE SHELF'S ENTITY ROWS. `knowledgeEntries` answers `[]` for every unread or
+                        // unknown-kind frame, so this list exists only when the read landed AND named a row.
+                        // The fold is the same per-address mechanism the phrases use (`collapsed` is a Set
+                        // of panel keys), so folding Skills cannot fold Items, and a refetch does not reset it.
+                        const shelfEntries = knowledgeReadLanded(knowledge)
+                            ? knowledgeEntries(knowledge, entry.key)
+                            : [];
+                        const shelfCollapsed = collapsed.has(entry.key);
+                        const shelfChildrenShown = !shelfCollapsed && shelfEntries.length > 0;
+                        const shelfChildrenId = `outline-knowledge-children-${entry.key}`;
 
                         return (
-                            <li key={entry.key}>
+                            <li key={entry.key} className="outline-folder">
+                                {/* The navigation row and its compact presses share ONE flex line; the entity
+                                    children hang below the row as a block list. Keeping the flex wrapper a
+                                    div (rather than the li it used to be) is what lets a shelf have both. */}
+                                <div className="outline-folder-row">
                                 <button
                                     type="button"
                                     className={`outline-item outline-item--folder${isActive(selection, entry.key) ? ' outline-item--active' : ''}${attentionClass(knowledgeAttention)}`}
                                     aria-current={isActive(selection, entry.key) ? 'page' : undefined}
                                     data-attention={knowledgeAttention?.tone}
                                     title={knowledgeAttention?.label}
-                                    onClick={() => onSelect({ panel: entry.key })}
+                                    onClick={() => {
+                                        // Navigation only. The fold is the sibling chevron below: a shelf row
+                                        // that also folded would hide the list the moment the Author opened it,
+                                        // and the requirement is a VISIBLE entity list. A press on the row still
+                                        // drops an entity ref and returns to the shelf's overview.
+                                        onSelect({ panel: entry.key });
+                                    }}
                                     data-testid={`outline-knowledge-${entry.key}`}
                                 >
                                     <span className="outline-name">{entry.title}</span>
                                     {knowledgeAttention ? <AttentionMark attention={knowledgeAttention} /> : null}
                                 </button>
-                            </li>
-                        );
-                    })}
-                </ul>
-            </div>
+                                {/* T11 — THE SHELF'S DISCLOSURE. A sibling of the navigation button (nested
+                                    buttons are invalid), rendered only when the shelf HAS child rows: a chevron
+                                    on an empty shelf would promise a list that does not exist. It carries the
+                                    IDREF only while its list is in the DOM, so a collapsed shelf has no dangling
+                                    `aria-controls`. */}
+                                {shelfEntries.length > 0 ? (
+                                    <button
+                                        type="button"
+                                        className="outline-disclosure"
+                                        data-expanded={shelfChildrenShown ? 'true' : 'false'}
+                                        aria-expanded={shelfChildrenShown}
+                                        aria-controls={shelfChildrenShown ? shelfChildrenId : undefined}
+                                        aria-label={`${shelfCollapsed ? 'show' : 'hide'} ${entry.title} entries`}
+                                        title={
+                                            shelfCollapsed
+                                                ? `show the ${entry.title} rows`
+                                                : `hide the ${entry.title} rows`
+                                        }
+                                        data-testid={`outline-knowledge-fold-${entry.key}`}
+                                        onClick={() => toggleCollapsed(entry.key)}
+                                    >
+                                        {shelfCollapsed ? '▸' : '▾'}
+                                    </button>
+                                ) : null}
+                                {/* T4 — the shelf's Stop/Resume is a SIBLING of the navigation button (nested buttons
+                                    are invalid), and its visible label is exactly Stop or Resume. Clicking it does not
+                                    select the shelf: the row's own hold is the whole verb. */}
+                                {knowledgeAction !== undefined ? (
+                                    <button
+                                        type="button"
+                                        className="outline-lifecycle"
+                                        data-action={knowledgeAction}
+                                        data-testid={`outline-knowledge-lifecycle-${entry.key}`}
+                                        title={
+                                            knowledgeAction === 'resume'
+                                                ? `resume ${entry.title} — hand this shelf back to the sweep; the other shelves stay stopped`
+                                                : `stop ${entry.title} — halt this shelf's crew only`
+                                        }
+                                        onClick={() => {
+                                            if (knowledgeAction === 'resume') {
+                                                onResumeKnowledge?.(entry.key);
+                                                return;
+                                            }
 
-            <div className="outline-group">
-                {/* WORKSPACE (2026-11-29) — the heading is "Workspace", because that is what these rows are now: the
-                    destinations of the thing the rail is standing in, not folders of supporting views hanging under
-                    the phrases. Continuity, Goal, Ideas and Digest left the list (`story-nav.STORY_FOLDERS`), and
-                    Settings stayed — so one row, under a heading that says who it belongs to. */}
-                <h2 className="outline-heading">Workspace</h2>
-                <ul className="outline-folders">
-                    {STORY_FOLDERS.map((folder) => {
-                        const folderAttention = attentionFor(view, folder.key);
+                                            onStopKnowledge?.(entry.key);
+                                        }}
+                                    >
+                                        {knowledgeAction === 'resume' ? 'Resume' : 'Stop'}
+                                    </button>
+                                ) : null}
+                                </div>
 
-                        return (
-                            <li key={folder.key}>
-                                <button
-                                    type="button"
-                                    className={`outline-item outline-item--folder${isActive(selection, folder.key) ? ' outline-item--active' : ''}${attentionClass(folderAttention)}`}
-                                    aria-current={isActive(selection, folder.key) ? 'page' : undefined}
-                                    data-attention={folderAttention?.tone}
-                                    title={folderAttention?.label}
-                                    onClick={() => onSelect({ panel: folder.key })}
-                                >
-                                    <span className="outline-name">{folder.title}</span>
-                                    {folderAttention ? <AttentionMark attention={folderAttention} /> : null}
-                                </button>
+                                {/* T11 — THE ENTITY CHILDREN. Each is addressed by its ID, never its name:
+                                    two characters can share a name, and a name-keyed row could open the wrong
+                                    one. The row reuses the phrase-child classes, so indentation, focus and the
+                                    rail's leaf look are one language; the extra `data-knowledge-*` hooks let a
+                                    test prove which shelf a row belongs to. */}
+                                {shelfChildrenShown ? (
+                                    <ul
+                                        className="outline-children outline-knowledge-children"
+                                        id={shelfChildrenId}
+                                        data-testid={`outline-knowledge-entries-${entry.key}`}
+                                    >
+                                        {shelfEntries.map((child) => (
+                                            <li key={child.id}>
+                                                <button
+                                                    type="button"
+                                                    className={`outline-child${isActive(selection, entry.key, child.id) ? ' outline-child--active' : ''}`}
+                                                    data-testid={`outline-knowledge-entry-${child.id}`}
+                                                    data-knowledge-kind={entry.key}
+                                                    data-knowledge-id={child.id}
+                                                    data-importance={child.importance}
+                                                    title={`${child.name} · ${entry.title} · ${child.importance}`}
+                                                    onClick={() =>
+                                                        onSelect({ panel: entry.key, ref: child.id })
+                                                    }
+                                                >
+                                                    <span className="outline-name">{child.name}</span>
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : null}
                             </li>
                         );
                     })}

@@ -39,10 +39,15 @@ function otherWorkspaceEntries(): WorkspaceKnowledgeSurface {
     const oneOf = (kind: WorkspaceKnowledgeCategory): WorkspaceKnowledgeEntry[] => {
         const [first] = source[kind];
 
-        return [{ ...first, id: `kn-${kind}-other`, title: `The ${kind} this workspace knows only` }];
+        return [{ ...first, id: `kn-${kind}-other`, name: `The ${kind} this workspace knows only` }];
     };
 
-    return { characters: oneOf('characters'), locations: oneOf('locations'), items: oneOf('items') };
+    return {
+        characters: oneOf('characters'),
+        locations: oneOf('locations'),
+        items: oneOf('items'),
+        skills: oneOf('skills')
+    };
 }
 
 /**
@@ -57,7 +62,7 @@ function otherWorkspaceEntries(): WorkspaceKnowledgeSurface {
  * claim a press had landed while the desk still showed the old rows, which is the one thing the status list is
  * for. The entries route stays stateless: the desk must not gain a row from its own press.
  */
-async function mountDesk(overrides: Partial<ApiClient> = {}) {
+async function mountDesk(overrides: Partial<ApiClient> = {}, stoppedKnowledge: WorkspaceKnowledgeCategory[] = []) {
     /** The row the POST answered, kept so the re-read can include it the way the server would. */
     let created: WorkspaceKnowledgeRequest | undefined;
 
@@ -73,19 +78,18 @@ async function mountDesk(overrides: Partial<ApiClient> = {}) {
                 updated_at: '2026-11-09T11:00:00.000Z',
                 kind: input.kind,
                 subject: input.subject,
+                ...(input.target_id === undefined ? {} : { target_id: input.target_id }),
                 ...(input.brief === undefined ? {} : { brief: input.brief }),
                 // T4 (AC0) — the canonical row shape: `status`, and no `requested_by` field at all.
                 status: 'pending',
-                // D5 (2026-11-29) — the binding pair is on the row because the route puts it there, and W-DESK
+                // T19 — the canonical row always carries the origin and both projected read flags. W-DESK
                 // made the workspace an INPUT the client sends: the fake echoes the scope it was given rather
-                // than guessing the server's lowest-open-id binding (`routes.ts:2114`). C7 (2026-11-29) — the
-                // scope is REQUIRED on the wire body (S4) and only optional on the press this fake stands in for
-                // (`api.ts:KnowledgeRequestPress`), and the store stamps it before the verb is reached
-                // (`state.ts:requestKnowledge` files nothing with no workspace). So the `?? null` below is pure
-                // defence for a direct call that bypasses the store, and it answers what D5 says a HISTORICAL
-                // unbound row carries.
+                // than guessing the server's lowest-open-id binding (`routes.ts:2114`). The queue row is not
+                // armed by the create route, so `work_item_ref` is omitted (the real T18 probe's shape).
+                origin: 'author',
                 story_id: input.story_id ?? null,
-                work_item_ref: null
+                entry_missing: false,
+                target_missing: false
             };
 
             created = row;
@@ -109,7 +113,10 @@ async function mountDesk(overrides: Partial<ApiClient> = {}) {
     };
 
     const harness = fakeHarness(
-        [storyRow('story_1', { title: 'Hollow Sea' }), storyRow('story_2', { title: 'Salt Road' })],
+        [
+            storyRow('story_1', { title: 'Hollow Sea' }),
+            storyRow('story_2', { title: 'Salt Road', stopped_knowledge: stoppedKnowledge })
+        ],
         [],
         { ...knowledge, ...overrides }
     );
@@ -136,7 +143,10 @@ function callsOf(client: ApiClient, method: keyof ApiClient): unknown[][] {
 }
 
 /** Clicks a rail row of the Knowledge section and lets the desk settle. */
-async function openSubdirectory(container: HTMLElement, key: 'characters' | 'locations' | 'items'): Promise<void> {
+async function openSubdirectory(
+    container: HTMLElement,
+    key: 'characters' | 'locations' | 'items' | 'skills'
+): Promise<void> {
     await click(container.querySelector(`[data-testid="outline-knowledge-${key}"]`) as HTMLElement);
 }
 
@@ -222,7 +232,7 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
         expect(store.getSnapshot().workspaceKnowledge.story_1.entries).toEqual(fixtureKnowledgeEntries());
     });
 
-    // R9 — THE CONSISTENCY PROMISE, AT THE RAIL, IN THE DOM AND IN THE BAR. All three rows exist, all three
+    // R9 — THE CONSISTENCY PROMISE, AT THE RAIL, IN THE DOM AND IN THE BAR. All four rows exist, all four
     // panes carry the same affordances, and the bar at the foot of the column names the request for the
     // subdirectory the Author is standing in.
     it('gives every subdirectory the same affordances and points the bar at its own kind', async () => {
@@ -231,14 +241,15 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
         const REQUESTS = {
             characters: { label: 'Character Request', placeholder: 'Name or describe a character…' },
             locations: { label: 'Location Request', placeholder: 'Name or describe a location…' },
-            items: { label: 'Item Request', placeholder: 'Name or describe an item…' }
+            items: { label: 'Item Request', placeholder: 'Name or describe a physical object…' },
+            skills: { label: 'Skill Request', placeholder: 'Name or describe an ability…' }
         } as const;
 
-        for (const key of ['characters', 'locations', 'items'] as const) {
+        for (const key of ['characters', 'locations', 'items', 'skills'] as const) {
             await openSubdirectory(container, key);
 
             const pane = screen.getByRole('region', {
-                name: key === 'characters' ? 'Characters' : key === 'locations' ? 'Locations' : 'Items'
+                name: key === 'characters' ? 'Characters' : key === 'locations' ? 'Locations' : key === 'items' ? 'Items' : 'Skills'
             });
 
             // The pane keeps the requests list and drops the old in-pane "Ask the Researcher" form.
@@ -330,7 +341,7 @@ describe('the desk — a workspace the Author creates arrives with its Knowledge
     }
 
     /** The three rail rows, by the panel key the rail emits and the region name the pane prints. */
-    const RAIL_ROWS = { characters: 'Characters', locations: 'Locations', items: 'Items' } as const;
+    const RAIL_ROWS = { characters: 'Characters', locations: 'Locations', items: 'Items', skills: 'Skills' } as const;
 
     it('loads the Characters, Locations and Items rows of the workspace the create made active', async () => {
         const { client, container, store } = await mountCreateDesk();
@@ -353,7 +364,7 @@ describe('the desk — a workspace the Author creates arrives with its Knowledge
         // THE THREE SUBDIRECTORIES, opened one by one from the rail. Each prints its rows on the first frame, with
         // no "reading the workspace…" placeholder — the placeholder is what the Author used to be left with,
         // because the create refreshed the Story and the phrases but never the workspace's knowledge.
-        for (const key of ['characters', 'locations', 'items'] as const) {
+        for (const key of ['characters', 'locations', 'items', 'skills'] as const) {
             await openSubdirectory(container, key);
 
             const pane = screen.getByRole('region', { name: RAIL_ROWS[key] });
@@ -388,9 +399,12 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
             kind: 'locations',
             subject: 'the drowned gauge station',
             status: 'researching',
-            // D5 — the pair the route always answers: no open Story bound it, and no queue row has been armed.
+            // T19 — the actual wire row: required origin/read flags; a legal null `story_id` for the historical
+            // unbound case, and NO `work_item_ref` because no queue row has been armed.
+            origin: 'author',
             story_id: null,
-            work_item_ref: null,
+            entry_missing: false,
+            target_missing: false,
             note: 'a Researcher thread holds it'
         };
 
@@ -495,11 +509,14 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
             subject: 'the drowned gauge station',
             // T4 (AC0) — `status` is the wire field; the row carries no requester.
             status: 'fulfilled',
+            // T19 — required origin/read flags; the optional queue ref is absent, and the historical story
+            // column may be a literal null.
+            origin: 'author',
             entry_id: 'kn-item-gauge',
             note: 'The flood year is on the harbour record, 1888.',
-            // D5 — an unbound, undispatched row answers the pair as `null`, which is what the mirror now says.
             story_id: null,
-            work_item_ref: null
+            entry_missing: false,
+            target_missing: false
         };
 
         const { container } = await mountDesk({ listKnowledgeRequests: async () => [closed] });
@@ -517,7 +534,7 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
         expect(row.querySelector('.kn-request-note')?.textContent).toBe(
             'The flood year is on the harbour record, 1888.'
         );
-        expect(screen.getByTestId('knowledge-request-entry-kreq_gauge').textContent).toBe('→ kn-item-gauge');
+        expect(screen.getByTestId('knowledge-request-entry-kreq_gauge').textContent).toBe('→ kn-item-gauge — unavailable');
         // And the entries are still the workspace's own: a closed request does not write a row into the desk.
         expect(
             Array.from(container.querySelectorAll('.kn-card')).map((card) => (card as HTMLElement).dataset.knowledgeId)
@@ -527,7 +544,7 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
     it('files each subdirectory’s line under that subdirectory’s kind', async () => {
         const { client, container } = await mountDesk();
 
-        for (const kind of ['characters', 'locations', 'items'] as const) {
+        for (const kind of ['characters', 'locations', 'items', 'skills'] as const) {
             await openSubdirectory(container, kind);
             await pressRequest(`${kind} subject`);
         }
@@ -539,7 +556,8 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
         ).toEqual([
             [{ story_id: 'story_2', kind: 'characters', subject: 'characters subject' }],
             [{ story_id: 'story_2', kind: 'locations', subject: 'locations subject' }],
-            [{ story_id: 'story_2', kind: 'items', subject: 'items subject' }]
+            [{ story_id: 'story_2', kind: 'items', subject: 'items subject' }],
+            [{ story_id: 'story_2', kind: 'skills', subject: 'skills subject' }]
         ]);
     });
 
@@ -578,5 +596,198 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
             ]
         ]);
         expect(client.createKnowledgeRequest).not.toHaveBeenCalled();
+    });
+});
+
+describe('the desk — the rail lists entity rows and selects one by id (T11)', () => {
+    it('expands all four shelves and opens the clicked entity by its stable id', async () => {
+        const { container, store } = await mountDesk();
+
+        expect(store.getSnapshot().activeStoryId).toBe('story_2');
+
+        for (const key of ['characters', 'locations', 'items', 'skills'] as const) {
+            await openSubdirectory(container, key);
+
+            // The shelf's children are the OPEN workspace's rows, each addressed by its id.
+            const entries = container.querySelector(`[data-testid="outline-knowledge-entries-${key}"]`);
+
+            expect(entries).toBeTruthy();
+            expect(
+                Array.from(entries?.querySelectorAll<HTMLElement>('.outline-child') ?? []).map((row) => ({
+                    kind: row.dataset.knowledgeKind,
+                    id: row.dataset.knowledgeId
+                }))
+            ).toEqual([{ kind: key, id: `kn-${key}-other` }]);
+
+            await click(container.querySelector(`[data-testid="outline-knowledge-entry-kn-${key}-other"]`) as HTMLElement);
+
+            // The pane filters to the selected row, and the row it shows is the one the rail named.
+            expect(
+                Array.from(
+                    screen
+                        .getByRole('region', {
+                            name: key === 'characters' ? 'Characters' : key === 'locations' ? 'Locations' : key === 'items' ? 'Items' : 'Skills'
+                        })
+                        .querySelectorAll<HTMLElement>('.kn-card')
+                ).map((card) => card.dataset.knowledgeId)
+            ).toEqual([`kn-${key}-other`]);
+        }
+    });
+
+    it('follows a typed cross-category link and the derived backlink back', async () => {
+        const { container, store } = await mountDesk();
+
+        await act(async () => {
+            await store.openStory('story_1');
+        });
+        await openSubdirectory(container, 'characters');
+        await click(container.querySelector('[data-testid="outline-knowledge-entry-kn-char-hale"]') as HTMLElement);
+
+        // Hale's outgoing edge names the Locations row by the exact pair; the click moves the whole desk.
+        await click(screen.getByTestId('knowledge-link-kn-char-hale-locations-kn-loc-stack'));
+
+        expect(screen.getByRole('region', { name: 'Locations' })).toBeTruthy();
+        expect(screen.getByTestId('knowledge-entry-kn-loc-stack')).toBeTruthy();
+
+        // The reverse edge is not stored on the location: it is scanned from Hale's link, and it navigates.
+        await click(screen.getByTestId('knowledge-backlink-kn-loc-stack-kn-char-hale'));
+
+        expect(screen.getByRole('region', { name: 'Characters' })).toBeTruthy();
+        expect(screen.getByTestId('knowledge-entry-kn-char-hale')).toBeTruthy();
+    });
+
+    it('draws no entity children while the shelf read has not landed', async () => {
+        const { container } = await mountDesk({
+            getWorkspaceKnowledge: vi.fn(async () => {
+                throw new Error('the knowledge route is offline');
+            })
+        });
+
+        for (const key of ['characters', 'locations', 'items', 'skills'] as const) {
+            await openSubdirectory(container, key);
+
+            // The shelf row exists and says the read failed; no child row is invented from an unread frame.
+            const pane = screen.getByRole('region', {
+                name: key === 'characters' ? 'Characters' : key === 'locations' ? 'Locations' : key === 'items' ? 'Items' : 'Skills'
+            });
+
+            expect(pane.querySelector('[data-testid="knowledge-error"]')).toBeTruthy();
+            expect(container.querySelector(`[data-testid="outline-knowledge-entries-${key}"]`)).toBeNull();
+            expect(container.querySelector(`[data-testid="outline-knowledge-entry-kn-${key}-other"]`)).toBeNull();
+        }
+    });
+
+    it('stops and resumes the Skills shelf independently of the other three', async () => {
+        const stopping = await mountDesk();
+
+        await openSubdirectory(stopping.container, 'skills');
+
+        await click(stopping.container.querySelector('[data-testid="outline-knowledge-lifecycle-skills"]') as HTMLElement);
+
+        expect(callsOf(stopping.client, 'stopKnowledge')).toEqual([['story_2', 'skills']]);
+        expect(callsOf(stopping.client, 'stopKnowledge')).not.toContainEqual(['story_2', 'characters']);
+
+        const resuming = await mountDesk({}, ['skills']);
+
+        await openSubdirectory(resuming.container, 'skills');
+
+        expect(resuming.container.querySelector('[data-testid="outline-knowledge-lifecycle-skills"]')?.textContent).toBe(
+            'Resume'
+        );
+
+        await click(
+            resuming.container.querySelector('[data-testid="outline-knowledge-lifecycle-skills"]') as HTMLElement
+        );
+
+        expect(callsOf(resuming.client, 'resumeKnowledge')).toEqual([['story_2', 'skills']]);
+    });
+
+    it('files a Skills request from the bar with no target when only the shelf is selected', async () => {
+        const { client, container } = await mountDesk();
+
+        await openSubdirectory(container, 'skills');
+        fireEvent.change(screen.getByTestId('directive-input'), { target: { value: 'reading a sealed index' } });
+        await click(screen.getByTestId('directive-send'));
+
+        expect(
+            (client.createKnowledgeRequest as unknown as { mock: { calls: KnowledgeRequestInput[][] } }).mock.calls
+        ).toEqual([[{ story_id: 'story_2', kind: 'skills', subject: 'reading a sealed index' }]]);
+    });
+
+    it('adds the selected entity id as target_id while keeping the authored subject text', async () => {
+        const { client, container } = await mountDesk();
+
+        await openSubdirectory(container, 'characters');
+        await click(container.querySelector('[data-testid="outline-knowledge-entry-kn-characters-other"]') as HTMLElement);
+        fireEvent.change(screen.getByTestId('directive-input'), {
+            target: { value: 'what this figure wants from the flood' }
+        });
+        await click(screen.getByTestId('directive-send'));
+
+        expect(
+            (client.createKnowledgeRequest as unknown as { mock: { calls: KnowledgeRequestInput[][] } }).mock.calls
+        ).toEqual([
+            [
+                {
+                    story_id: 'story_2',
+                    kind: 'characters',
+                    subject: 'what this figure wants from the flood',
+                    target_id: 'kn-characters-other'
+                }
+            ]
+        ]);
+    });
+});
+
+describe('the desk — deleting the selected entity falls back to its shelf (T11)', () => {
+    it('removes the one row and lands the pane back on the shelf, with its siblings untouched', async () => {
+        const removed = new Set<string>();
+        const filtered = (surface: WorkspaceKnowledgeSurface): WorkspaceKnowledgeSurface => ({
+            ...surface,
+            characters: surface.characters.filter((row) => !removed.has(row.id)),
+            locations: surface.locations.filter((row) => !removed.has(row.id)),
+            items: surface.items.filter((row) => !removed.has(row.id)),
+            skills: surface.skills.filter((row) => !removed.has(row.id))
+        });
+
+        const { container, store } = await mountDesk({
+            getWorkspaceKnowledge: vi.fn(async (storyId: string) =>
+                filtered(storyId === 'story_2' ? otherWorkspaceEntries() : fixtureKnowledgeEntries())
+            ),
+            listKnowledgeRequests: vi.fn(async () => []),
+            deleteKnowledge: vi.fn(async (_storyId: string, _kind: WorkspaceKnowledgeCategory, entryId: string) => {
+                removed.add(entryId);
+
+                return { deleted: entryId };
+            })
+        });
+
+        await openSubdirectory(container, 'characters');
+        await click(container.querySelector('[data-testid="outline-knowledge-entry-kn-characters-other"]') as HTMLElement);
+
+        expect(store.getSnapshot().activeStoryId).toBe('story_2');
+
+        await click(screen.getByRole('button', { name: 'Delete character' }));
+        await click(screen.getByRole('button', { name: 'Confirm' }));
+        await act(async () => {
+            await Promise.resolve();
+        });
+
+        // The refreshed frame has no Characters row left, so the pane's selected ref resolves to the
+        // shelf's own overview: the empty state, not a dead card and not another kind's row.
+        const pane = screen.getByRole('region', { name: 'Characters' });
+
+        expect(pane.querySelectorAll('.kn-card')).toHaveLength(0);
+        expect(pane.querySelector('.kn-empty-title')?.textContent).toBe('No characters yet');
+        // The other shelves were not touched by the one delete, and the workspace frame still holds them.
+        expect(store.getSnapshot().workspaceKnowledge.story_2?.entries?.skills.map((row) => row.id)).toEqual([
+            'kn-skills-other'
+        ]);
+        expect(store.getSnapshot().workspaceKnowledge.story_2?.entries?.locations.map((row) => row.id)).toEqual([
+            'kn-locations-other'
+        ]);
+        expect(store.getSnapshot().workspaceKnowledge.story_2?.entries?.items.map((row) => row.id)).toEqual([
+            'kn-items-other'
+        ]);
     });
 });

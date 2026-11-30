@@ -38,8 +38,11 @@ import type {
     Verdict,
     // T2 (2026-11-28) — the workspace knowledge records (see `fixtureKnowledgeEntries`). `CastMember` is gone
     // with the `cast` collection it mirrored, so no fixture here pretends a Story owns its people.
+    KnowledgeImportance,
     WorkspaceKnowledgeCategory,
     WorkspaceKnowledgeEntry,
+    WorkspaceKnowledgeField,
+    WorkspaceKnowledgeLink,
     WorkspaceKnowledgeRequest,
     WorkspaceKnowledgeRequestState
 } from '../../types';
@@ -334,29 +337,56 @@ export function fixtureChapters(): Chapter[] {
  * knowledge row is whatever the Author or Editor asked for, not a verified fact, and a fixture set with no
  * such row would let a test assume "characters are invented".
  *
+ * T11 (2026-11-30) — THE FIXTURES ARE STRUCTURED. Each row carries the canonical `name`/`summary`/`fields`/
+ * `links` record, and the set deliberately covers every render arm: a string, a number, a boolean, `null`, a
+ * string list and an object value; a resolved cross-shelf link, a derived backlink and one DANGLING edge
+ * (`kn-char-curator` → `kn-char-missing`); a cited field; and the Skills shelf beside Items so the ability/
+ * object distinction has real rows behind it.
+ *
  * The ids are readable, not generated, because a test asserts them as selection refs
  * (`{panel:'locations', ref:'kn-loc-stack'}`) and as `data-testid` suffixes (`knowledge-entry-kn-item-bell`).
  */
 export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
+    const field = (
+        key: string,
+        value: WorkspaceKnowledgeField['value'],
+        sources?: WorkspaceKnowledgeField['sources']
+    ): WorkspaceKnowledgeField => ({ key, value, ...(sources === undefined ? {} : { sources }) });
+    const link = (
+        relation: string,
+        target_kind: WorkspaceKnowledgeCategory,
+        target_id: string
+    ): WorkspaceKnowledgeLink => ({ relation, target_kind, target_id });
     const entry = (
         id: string,
         kind: WorkspaceKnowledgeCategory,
-        title: string,
-        detail: string,
+        name: string,
+        summary: string,
+        fields: WorkspaceKnowledgeField[],
+        links: WorkspaceKnowledgeLink[],
+        importance: KnowledgeImportance,
         author: string,
         created: number,
         updated: number,
-        requestId?: string
+        extra: Partial<Pick<WorkspaceKnowledgeEntry, 'origin' | 'origin_story_id' | 'request_id' | 'retired'>> = {}
     ): WorkspaceKnowledgeEntry => ({
         id,
         rev: 1,
         created_at: ago(created),
         updated_at: ago(updated),
         kind,
-        title,
-        detail,
-        author,
-        ...(requestId === undefined ? {} : { request_id: requestId })
+        name,
+        summary,
+        fields,
+        links,
+        importance,
+        // The fixture's default origin is the Author's own desk write; individual rows override it when
+        // provenance is the point of the row (the Researcher's Vance, the Editor's stack).
+        origin: extra.origin ?? 'author',
+        origin_story_id: extra.origin_story_id ?? null,
+        ...(extra.request_id === undefined ? {} : { request_id: extra.request_id }),
+        ...(extra.retired === undefined ? {} : { retired: extra.retired }),
+        author
     });
 
     return {
@@ -365,19 +395,57 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
                 'kn-char-hale',
                 'characters',
                 'Hale',
-                'Wants the sealed stack opened; needs to admit she wrote the index herself. Arc: archivist → trespasser → author of the record. Voice: clipped, technical, cites everything, goes quiet when frightened. State now: holds the refusal citation and no longer trusts the badge system.',
+                'The archivist who sealed the index and now has to read it.',
+                [
+                    field('want', 'Wants the sealed stack opened.'),
+                    field('need', 'Needs to admit she wrote the index herself.'),
+                    field('arc', 'archivist → trespasser → author of the record'),
+                    field('voice', 'Clipped, technical, cites everything, goes quiet when frightened.'),
+                    field(
+                        'state_now',
+                        'holds the refusal citation and no longer trusts the badge system'
+                    ),
+                    // Every JSON arm in one fixture: a list of strings, an object with mixed values, a
+                    // boolean and a null. A renderer that only handles strings fails visibly here.
+                    field('aliases', ['H. Vale', 'the reader', 'the second archivist']),
+                    field('marks', { left_hand: 'ink stain', badge_revoked: true, clearance: null }),
+                    field('secret', null),
+                    field('case_open', true)
+                ],
+                [
+                    link('haunts', 'locations', 'kn-loc-stack'),
+                    link('holds', 'items', 'kn-item-citation')
+                ],
+                'critical',
                 'writer',
                 420,
-                90
+                90,
+                { origin: 'crew' }
             ),
             entry(
                 'kn-char-curator',
                 'characters',
                 'The Curator',
-                'Wants the cathedral sealed and the water out; needs to be read by someone who remembers the flood. Voice: warm, procedural, never angry. State now: answers before Hale touches the index.',
+                'The voice of the sealed cathedral, answering before anyone touches it.',
+                [
+                    field('want', 'Wants the cathedral sealed and the water out.'),
+                    field('need', 'Needs to be read by someone who remembers the flood.'),
+                    field('voice', 'Warm, procedural, never angry.'),
+                    field('state_now', 'answers before Hale touches the index.'),
+                    field('aliases', ['the keeper of the stacks'])
+                ],
+                [
+                    link('warden of', 'locations', 'kn-loc-stack'),
+                    // DELIBERATELY DANGLING: this target is on no shelf. The pane must print the id as
+                    // unavailable (never invent a same-named row), and the workspace export must list
+                    // the edge under `dangling_links`.
+                    link('remembers', 'characters', 'kn-char-missing')
+                ],
+                'high',
                 'writer',
                 400,
-                30
+                30,
+                { origin: 'editor' }
             ),
             // The one row that models a living reference: the subject is a real-world kind of person, written
             // as fiction, and the entry says so — the desk shows it exactly like the invented two.
@@ -385,11 +453,33 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
                 'kn-char-vance',
                 'characters',
                 'Professor Vance',
-                'Based on a living surveyor, written as fiction: the tide-survey method is theirs, the motives are the book’s. Cites the 1911 gauge table; will not discuss the flood year.',
+                'A living surveyor written as fiction; the tide-survey method is theirs, the motives are the book’s.',
+                [
+                    field('want', 'Wants the 1911 gauge table read as evidence, not as folklore.'),
+                    field('method', 'Cites the 1911 gauge table; will not discuss the flood year.', [
+                        {
+                            url_or_title: 'Harbour Gauge Table 1911',
+                            claim: 'The 1911 gauge table records the flood year at the harbour mouth.',
+                            accessed_at: ago(50)
+                        }
+                    ]),
+                    field('citations', [
+                        {
+                            url_or_title: 'City Water Bulletin 14',
+                            claim: 'The stacks resonate at 40 Hz when the pumps cycle.',
+                            accessed_at: ago(45)
+                        }
+                    ])
+                ],
+                [
+                    link('trained in', 'skills', 'kn-skill-surveying'),
+                    link('surveyed', 'locations', 'kn-loc-road')
+                ],
+                'high',
                 'researcher',
                 210,
                 120,
-                'kreq-vance'
+                { origin: 'researcher', origin_story_id: 's1', request_id: 'kreq-vance' }
             )
         ],
         locations: [
@@ -397,20 +487,44 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
                 'kn-loc-stack',
                 'locations',
                 'The sealed stack',
-                'The lower cathedral, bricked up after the flood. Dry air, no windows, one hatch that only opens from outside. What it forbids: any fire, and any second entry after dusk.',
+                'The lower cathedral, bricked up after the flood.',
+                [
+                    field('what_happens', 'Hale is refused entry and names the refusal.'),
+                    field(
+                        'how_it_reads',
+                        'Dry air, no windows, one hatch that only opens from outside.'
+                    ),
+                    field('forbids', ['any fire', 'any second entry after dusk']),
+                    field('hours', { opens: 'dusk', closes: 'dawn', exceptions: ['flood year'] }),
+                    field('access', null)
+                ],
+                [link('holds', 'items', 'kn-item-citation')],
+                'critical',
                 'editor',
                 380,
-                75
+                75,
+                { origin: 'editor' }
             ),
             entry(
                 'kn-loc-road',
                 'locations',
                 'The salt road',
-                'A causeway that runs only at low tide and collects a crossing toll in kind. What it forbids: a cart, and a second crossing on the same day.',
+                'A causeway that runs only at low tide and collects a crossing toll in kind.',
+                [
+                    field('what_happens', 'Crossings are bought, not given.'),
+                    field('how_it_reads', 'A white line of salt at the edge of the water.'),
+                    field('forbids', ['a cart', 'a second crossing on the same day']),
+                    field('tide', { open: 'low', close: 'high' })
+                ],
+                [
+                    link('carries', 'items', 'kn-item-bell'),
+                    link('needs', 'skills', 'kn-skill-surveying')
+                ],
+                'normal',
                 'researcher',
                 190,
                 100,
-                'kreq-road'
+                { origin: 'researcher', origin_story_id: 's1', request_id: 'kreq-road' }
             )
         ],
         items: [
@@ -418,27 +532,94 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
                 'kn-item-citation',
                 'items',
                 'The refusal citation',
-                'A badge record Hale signed against herself. Proves the index was sealed on purpose; can be read once in public before the seal breaks. Held by Hale.',
+                'A badge record Hale signed against herself.',
+                [
+                    field('what_it_is', 'A badge record Hale signed against herself.'),
+                    field('held_by', 'Hale'),
+                    field('can', ['be read once in public', 'prove the index was sealed on purpose']),
+                    field('cannot', ['survive the seal breaking', 'be copied']),
+                    field('provenance', 'Issued by the badge system, refused at the sealed stack.'),
+                    field('condition', null)
+                ],
+                [link('held by', 'characters', 'kn-char-hale')],
+                'critical',
                 'writer',
                 360,
-                60
+                60,
+                { origin: 'crew' }
             ),
             entry(
                 'kn-item-bell',
                 'items',
                 'The harbour tide bell',
-                'Rung from the harbour mouth to warn the salt road. Rings on the wrong tide once per chapter, which is a fault, not a metaphor. Held by the harbourmaster.',
+                'Rung from the harbour mouth to warn the salt road.',
+                [
+                    field('what_it_is', 'A bronze bell on the harbour mouth.'),
+                    field('held_by', 'the harbourmaster'),
+                    field('can', ['warn the salt road', 'ring on the wrong tide once per chapter']),
+                    field('cannot', ['be rung from inland']),
+                    field('provenance', { cast_by: 'the second foundry', year: 1888 }),
+                    field('condition', 'sound')
+                ],
+                [link('warns', 'locations', 'kn-loc-road')],
+                'normal',
                 'researcher',
                 150,
                 45,
-                'kreq-bell'
+                { origin: 'researcher', origin_story_id: 's1', request_id: 'kreq-bell' }
+            )
+        ],
+        skills: [
+            entry(
+                'kn-skill-indexing',
+                'skills',
+                'Index reading',
+                'The trained ability to read a sealed index without waking it.',
+                [
+                    field('ability', 'Reads a sealed index without waking it.'),
+                    field('trained_by', 'The cathedral’s own archive school.'),
+                    field('limits', ['cannot read a burned index', 'fails after a second reading in one night']),
+                    field('cost', { effort: 'exhausting', hours: 2 }),
+                    field('proficiency', 'expert')
+                ],
+                [
+                    link('requires', 'items', 'kn-item-citation'),
+                    link('practised at', 'locations', 'kn-loc-stack')
+                ],
+                'high',
+                'editor',
+                340,
+                80,
+                { origin: 'editor' }
+            ),
+            entry(
+                'kn-skill-surveying',
+                'skills',
+                'Tide surveying',
+                'The ability to read a tide table against a drowned shoreline.',
+                [
+                    field('ability', 'Reads a tide table against a shoreline that has moved.'),
+                    field('trained_by', 'Professor Vance'),
+                    field('limits', ['needs the 1911 gauge table', 'useless in fresh water']),
+                    field('cost', null),
+                    field('proficiency', 'competent')
+                ],
+                [
+                    link('taught by', 'characters', 'kn-char-vance'),
+                    link('measured at', 'locations', 'kn-loc-road')
+                ],
+                'normal',
+                'researcher',
+                170,
+                90,
+                { origin: 'researcher', origin_story_id: 's1' }
             )
         ]
     };
 }
 
 /**
- * The research REQUESTS the Knowledge panes list, one per status, across all three kinds.
+ * The research REQUESTS the Knowledge panes list, one per status, across the four shelves.
  *
  * Each row exists so a test can pin the status word the list prints rather than "a row appeared": the wire's
  * states are `pending`/`researching`/`fulfilled`/`refused` — under the field name `status`, the frozen
@@ -446,13 +627,11 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
  * the request→entry link is a fixture fact, not a form's local memory. The `dispatch` binding the server
  * answers a send with is exercised by the request-leg tests (`StorylineApp.knowledge.test.tsx`).
  *
- * D5 (2026-11-29) — `story_id`/`work_item_ref` are EMITTED, never conditionally spread. The mirror says
- * `string | null` (`types.ts:WorkspaceKnowledgeRequest`) because `GET /knowledge/requests` still answers rows
- * filed before the scope existed, and that column arrives as a literal `null`. C7 (2026-11-29) marks the null
- * HISTORICAL: since S4 the body's `story_id` is required, so a row the route writes today always names the
- * workspace the Author pressed in. Either way the factory's defaults are the nulls rather than absent keys — a
- * fixture that omitted them would be pinning the shape the desk just stopped claiming. Two rows name `s1` (one
- * with the queue row the sweep armed), and the rest answer unbound.
+ * T19 — THE FIXTURE SPEAKS THE ACTUAL `KnowledgeRequestRow`. `origin` and both read flags are required,
+ * flags defaulting to `false` because the projection always computes them; `story_id`/`work_item_ref` are
+ * optional and are spread only when a case supplies them (the real create route omits `work_item_ref`
+ * until the sweep arms it, and the probe proved that absence). `outcome` is the optional settled-pass
+ * sentence. Two rows name `s1`, one arms a queue row, and the rest omit the optional columns.
  */
 export function fixtureKnowledgeRequests(): WorkspaceKnowledgeRequest[] {
     const request = (
@@ -465,8 +644,13 @@ export function fixtureKnowledgeRequests(): WorkspaceKnowledgeRequest[] {
             brief?: string;
             note?: string;
             entryId?: string;
-            storyId?: string;
-            workItemRef?: string;
+            targetId?: string;
+            entryMissing?: boolean;
+            targetMissing?: boolean;
+            origin?: WorkspaceKnowledgeRequest['origin'];
+            storyId?: string | null;
+            workItemRef?: string | null;
+            outcome?: string;
             requestedAt?: number;
             resolvedAt?: number;
         } = {}
@@ -478,13 +662,21 @@ export function fixtureKnowledgeRequests(): WorkspaceKnowledgeRequest[] {
         kind,
         subject,
         status,
+        origin: fields.origin ?? 'author',
         ...(fields.brief === undefined ? {} : { brief: fields.brief }),
         ...(fields.note === undefined ? {} : { note: fields.note }),
+        ...(fields.outcome === undefined ? {} : { outcome: fields.outcome }),
         ...(fields.entryId === undefined ? {} : { entry_id: fields.entryId }),
-        // Required-with-null, per the mirror: `undefined` here means "this row is unbound", which is exactly
-        // what the server spells `null`, so the two inputs collapse to the one value the wire carries.
-        story_id: fields.storyId ?? null,
-        work_item_ref: fields.workItemRef ?? null,
+        // T11 — the exact entity the ask was about, and the server's read flags for a link it could not
+        // resolve. Only requests that name one carry the key; a shelf-level ask stays target-less.
+        ...(fields.targetId === undefined ? {} : { target_id: fields.targetId }),
+        // T19 — the projection always computes these, so the fixture states them on every row.
+        entry_missing: fields.entryMissing ?? false,
+        target_missing: fields.targetMissing ?? false,
+        // T19 — optional wire columns: present only when a case names them. In particular an unarmed
+        // request omits `work_item_ref`; the old `?? null` manufactured a key the server never sends.
+        ...(fields.storyId === undefined ? {} : { story_id: fields.storyId }),
+        ...(fields.workItemRef === undefined ? {} : { work_item_ref: fields.workItemRef }),
         ...(fields.requestedAt === undefined ? {} : { requested_at: ago(fields.requestedAt) }),
         ...(fields.resolvedAt === undefined ? {} : { resolved_at: ago(fields.resolvedAt) })
     });
@@ -493,6 +685,7 @@ export function fixtureKnowledgeRequests(): WorkspaceKnowledgeRequest[] {
         request('kreq-bell', 'items', 'the harbour tide bell', 'fulfilled', 160, {
             brief: 'what it signals, and when it lies',
             entryId: 'kn-item-bell',
+            targetId: 'kn-item-bell',
             storyId: 's1',
             requestedAt: 165,
             resolvedAt: 120
@@ -500,24 +693,35 @@ export function fixtureKnowledgeRequests(): WorkspaceKnowledgeRequest[] {
         request('kreq-road', 'locations', 'the salt road', 'fulfilled', 200, {
             brief: 'what a crossing costs',
             entryId: 'kn-loc-road',
+            targetId: 'kn-loc-road',
             requestedAt: 205,
             resolvedAt: 180
         }),
         request('kreq-vance', 'characters', 'Professor Vance', 'fulfilled', 220, {
             brief: 'a living surveyor, written as fiction',
+            // T19 — the settled pass's own sentence travels beside the row's `note`.
+            outcome: 'the pass reported no outside fact',
             entryId: 'kn-char-vance',
+            targetId: 'kn-char-vance',
             requestedAt: 225,
             resolvedAt: 200
         }),
         request('kreq-archive', 'locations', 'the drowned gauge station', 'researching', 40, {
             brief: 'whether the flood year is on the record',
             note: 'a Researcher thread holds it',
+            targetId: 'kn-loc-stack',
+            // T19 — a non-author origin, so the export proves the domain union rather than defaulting it.
+            origin: 'editor',
             storyId: 's1',
             workItemRef: 'wi_research_s1_archive',
             requestedAt: 45
         }),
+        // THE TWO MISSING-LINK STATES. `kreq-ledger` is resolved by nobody: its target is on no shelf, and
+        // the server's read flag says so outright. The pane must print an unavailable id, not a title.
         request('kreq-ledger', 'items', 'the sealed ledger of the second flood', 'pending', 20, {
             note: 'queued behind the standing briefs',
+            targetId: 'kn-item-ledger',
+            targetMissing: true,
             requestedAt: 22
         }),
         request('kreq-noise', 'characters', 'the harbourmaster’s brother', 'refused', 12, {
@@ -1854,7 +2058,26 @@ export function fixtureActions() {
 
     const actions: Required<StoryActions> = {
         stop: record('stop'),
-        resume: record('resume'),
+        // T4 (2026-11-30) — the per-piece lifecycle verbs, recorded like every other verb. A lifecycle test asserts
+        // the exact row id or knowledge category the press produced (`stopPhrase: [['s1', 'ph_summary_2']]`).
+        stopPhrase: record('stopPhrase'),
+        resumePhrase: record('resumePhrase'),
+        stopKnowledge: record('stopKnowledge'),
+        resumeKnowledge: record('resumeKnowledge'),
+        // T11 — the entry DELETE. Recorded like the shelf holds so a pane test asserts the exact
+        // `(storyId, kind, entryId, rev)` the Confirm press produced. It RESOLVES as the store does on
+        // success: a refusal is the test's own replacement (a rejected promise or an `{ok:false}` result),
+        // and a stub that always succeeded while the pane expected a sentence would hide that branch.
+        deleteKnowledge: async (
+            storyId: string,
+            kind: WorkspaceKnowledgeCategory,
+            entryId: string,
+            rev?: number
+        ) => {
+            (calls.deleteKnowledge ??= []).push([storyId, kind, entryId, ...(rev === undefined ? [] : [rev])]);
+
+            return { ok: true as const, deleted: entryId };
+        },
         lockPhase: record('lockPhase'),
         backtrack: record('backtrack'),
         editSection: record('editSection'),
@@ -1938,16 +2161,18 @@ export function fixtureActions() {
                 updated_at: NOW,
                 kind: input.kind,
                 subject: input.subject,
+                ...(input.target_id === undefined ? {} : { target_id: input.target_id }),
                 ...(input.brief === undefined ? {} : { brief: input.brief }),
                 // T4 (AC0) — the field is `status`, and there is no `requested_by`: the frozen contract's row
                 // carries no requester field, and the desk must not invent one.
                 status: 'pending',
-                // D5 (2026-11-29) — the binding pair is PRESENT and null. The real route always answers
-                // `story_id` (the book it bound, or `null` when no Story is open) and omits/`null`s
-                // `work_item_ref` until the sweep arms it; this stub does not model WHICH book the route
-                // would pick, so it says "unbound" rather than inventing an id no test asserts.
+                // T19 — the canonical row requires `origin` and both projected flags. This stub does not model
+                // WHICH book the route would pick, so it carries a literal `null` story_id (a legal canonical
+                // value) and OMITS `work_item_ref`, because no sweep has armed a queue row.
+                origin: 'author',
                 story_id: null,
-                work_item_ref: null
+                entry_missing: false,
+                target_missing: false
             };
         }
     };

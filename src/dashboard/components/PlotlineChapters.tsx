@@ -54,7 +54,7 @@ function plotlineFor(chapter: Chapter, plotlines: Plotline[]): Plotline | undefi
 export interface PlotlineChaptersProps {
     view: StoryViewData;
     actions: StoryActions;
-    /** D-37: prose editing requires the paused Story. */
+    /** D-37: prose editing requires the server's Author-edit pause (`stopped || author_stop`). */
     paused: boolean;
     /** The runs Pause & edit would kill (P8). */
     liveRuns: number;
@@ -367,11 +367,6 @@ export function PlotlineChapters({
                                                 }
                                                 onPauseAndEdit={
                                                     actions.stop ? () => void actions.stop?.(view.story.id) : undefined
-                                                }
-                                                onResume={
-                                                    actions.resume
-                                                        ? () => void actions.resume?.(view.story.id)
-                                                        : undefined
                                                 }
                                                 onAcceptProposal={
                                                     actions.acceptProposal

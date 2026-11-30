@@ -16,14 +16,14 @@ winner, a wave or a plateau are the legacy book's rules — retained, not delete
 
 **Read this first (2026-11-29) — where the Knowledge rows live, and what the pane is.** The `knowledge`
 collection §3.2 describes left the Story book on this date: the entries a Researcher writes are
-**workspace** rows now, stored on three shelves — `characters` · `locations` · `items` — beside a fourth
+**workspace** rows now, stored on four shelves — `characters` · `locations` · `items` · `skills` — beside a fourth
 collection of research **requests** (`packages/underload/storyline/src/shared/types.ts:2330`;
 `documents/specifications.md` §4.18 and §10.2's U-29 are the normative statement, and that file's opening
 note says where the server's tree lives). Nothing else in this document changed: the seven `kind` words,
 `importance`, `sources`, D-16's fingerprint dedupe, T-10's citation rule, §7.1's five tools and the
 byte-stable prompt compiler all still apply, because the fields moved VERBATIM onto
 `WorkspaceKnowledgeEntry` (`shared/types.ts:1369-1427`). Two consequences this document cannot state from
-its own date: the `kind` vocabulary **widened** (the three shelf words are the wire's words, and
+its own date: the `kind` vocabulary **widened** (the four shelf words are the wire's words, and
 `shared/types.ts:knowledgeKindOf` maps `person`→Characters, `place`→Locations and every other world fact
 to Items, total on purpose so a v4 row still lands on a shelf); and a research **request** is now an input
 the loop can act on **in any phase** — `POST /knowledge/requests` binds the row to an open Story and that
@@ -789,7 +789,7 @@ Author's three grouped verbs and their refusals are §17.9 of `specifications.md
 
 - `GET /stories/:id/knowledge` already exists; extend the projection with `importance`, `sources`
   and the entry ids so the pane can filter. The `knowledge` tool read path is unchanged.
-  **Superseded in its scope, 2026-11-29 (T2): the surface this bullet planned for reads a WORKSPACE route now.** The three shelves answer `GET /knowledge` — the whole workspace book as `{characters, locations, items}` — with the open questions on `GET /knowledge/requests` (`packages/underload/storyline/src/server/api/routes.ts:2007`/`:2034`), and `importance`, `sources` and the entry ids ride on each row there; they simply stopped belonging to one Story. **What did NOT happen is the other reading of this bullet: `GET /stories/:id/knowledge` was neither extended nor deleted** — it still answers the Story's own nine-section article tree, `knowledgeFor(storyId).tree(storyId)` (`routes.ts:2430` → `knowledge/story-knowledge.ts:StoryKnowledge.tree`, `:691`), whose Characters and Research legs are themselves built FROM the workspace book since T1 (`knowledge/story-knowledge.ts:58-61`, through `workspaceKnowledgeOf`; the Findings leg is not, because findings were never shelf rows) — the wave changed what that projection is fed from and left its route and its shape alone. The desk still refreshes it per Story (`state.ts:refreshKnowledge`, `:476`, refetched at `:715`/`:1053`/`:1089`) and no component reads that slot in this tree — the shell threads the workspace frame (`StorylineApp.tsx:350`) — so the honest state is one live route whose desk consumer is now only the store, not a retired read (specifications.md §4.18 and §10.1).
+  **Superseded in its scope, 2026-11-29 (T2): the surface this bullet planned for reads a WORKSPACE route now.** The four shelves answer `GET /knowledge` — the whole workspace book as `{characters, locations, items, skills}` — with the open questions on `GET /knowledge/requests` (`packages/underload/storyline/src/server/api/routes.ts:2007`/`:2034`), and `importance`, `sources` and the entry ids ride on each row there; they simply stopped belonging to one Story. **What did NOT happen is the other reading of this bullet: `GET /stories/:id/knowledge` was neither extended nor deleted** — it still answers the Story's own nine-section article tree, `knowledgeFor(storyId).tree(storyId)` (`routes.ts:2430` → `knowledge/story-knowledge.ts:StoryKnowledge.tree`, `:691`), whose Characters and Research legs are themselves built FROM the workspace book since T1 (`knowledge/story-knowledge.ts:58-61`, through `workspaceKnowledgeOf`; the Findings leg is not, because findings were never shelf rows) — the wave changed what that projection is fed from and left its route and its shape alone. The desk still refreshes it per Story (`state.ts:refreshKnowledge`, `:476`, refetched at `:715`/`:1053`/`:1089`) and no component reads that slot in this tree — the shell threads the workspace frame (`StorylineApp.tsx:350`) — so the honest state is one live route whose desk consumer is now only the store, not a retired read (specifications.md §4.18 and §10.1).
 - `GET /stories/:id` projection gains `seed_brief` (accepted row, read-only) and `sampling`
   (current round, samples, issue counts, selected id).
 - `GET /agents` gains the Researcher row.
@@ -801,13 +801,15 @@ Author's three grouped verbs and their refusals are §17.9 of `specifications.md
     never built that way: research is a Work Item, not a phrase, so it has no rail row. What the rail got
     is a `Knowledge` section outside the numbered pipeline — `components/story-nav.ts:STORY_KNOWLEDGE`
     rendered as `outline-knowledge-characters` / `-locations` / `-items` — and its rows are the
-    workspace's three shelves (specifications.md §10.1, U-29).**
-  - the Knowledge pane renders importance badges and sources; **SUPERSEDED on both halves: the pane is one
-    component, `components/knowledge-pane.tsx`, behind the three thin wrappers, and what it renders is an
-    entry's `title` — derived by `shared/types.ts:knowledgeSubjectOf`, a character's name or a researched
-    fact's topic — its `detail`, its `author`, and the request that produced it (`knowledge-entry-request-<id>`). `importance` and
-    `sources` are on the wire and are NOT printed: they feed prompts and the dedupe, not the shelf. The
-    footer ASKS instead of editing — one directive, and `POST /knowledge/requests`.**
+    workspace's four shelves (specifications.md §10.1, U-29, T11).**
+  - the Knowledge pane renders importance badges and sources; **SHIPPED in T11 (2026-11-30): the pane is one
+    component, `components/knowledge-pane.tsx`, behind four thin wrappers (`CharactersPane` / `LocationsPane` /
+    `ItemsPane` / `SkillsPane`). It renders the structured record — `name`, `summary`, deterministic `fields`
+    (every JSON arm), each field's `sources`, `importance`, `author`/`origin`, the request that produced it,
+    and typed `links`/derived backlinks — instead of the old `title`/`detail` prose. Its writes are one
+    Editor directive, the shell bar's `POST /knowledge/requests` (with an optional `target_id` for the
+    selected entity), and `DELETE /knowledge/:kind/:id` behind `ConfirmButton`; it never edits a field and
+    never optimistically removes a row.**
   - the revision comparison (U-13) shows `critical/high` counts per sample and which one the system
     chose;
   - a `Pipeline` badge on the Story view says `classic` or `research`. **NEVER SHIPPED as a badge: what the

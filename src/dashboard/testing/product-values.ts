@@ -703,7 +703,7 @@ export const SUMMARY_REVIEW_LIMIT = 20;
 
 /**
  * T2 (2026-11-28) — the WORKSPACE KNOWLEDGE categories, mirrored for fixtures and for any test that has to
- * enumerate the three subdirectories without importing the rail's vocabulary.
+ * enumerate the four subdirectories without importing the rail's vocabulary.
  *
  * WHY THIS IS A DERIVED COPY AND NOT A SECOND LIST. The canonical kinds are the wire mirror's
  * (`src/types.ts:WORKSPACE_KNOWLEDGE_CATEGORIES`), and the rail's labels are the rail's

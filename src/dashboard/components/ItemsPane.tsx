@@ -10,6 +10,7 @@
 // cards, the Editor directive, the requests list; the Researcher request is the shell bar's), so a fourth
 // kind the server adds is a category in the wire mirror plus a copy row — not a fourth pane to keep in sync.
 import type { WorkspaceKnowledgeFrame } from '../api';
+import type { StorySelection } from './story-nav';
 import type { StoryActions } from './story-contract';
 import { KnowledgePane } from './knowledge-pane';
 
@@ -21,11 +22,30 @@ export interface ItemsPaneProps {
     storyId?: string;
     /** The rail's selected entry, when the Author clicked one object. */
     selectedRef?: string;
+    /** The workspace id an export names (the wire's `story_id`); defaults to {@link storyId}. */
+    workspaceId?: string;
+    /** The rail's navigation verb, so links/backlinks/request rows can move the desk. */
+    onSelect?: (selection: StorySelection) => void;
 }
 
-export function ItemsPane({ knowledge, actions, storyId, selectedRef }: ItemsPaneProps) {
+export function ItemsPane({
+    knowledge,
+    actions,
+    storyId,
+    workspaceId,
+    selectedRef,
+    onSelect
+}: ItemsPaneProps) {
     return (
-        <KnowledgePane category="items" knowledge={knowledge} actions={actions} storyId={storyId} selectedRef={selectedRef} />
+        <KnowledgePane
+            category="items"
+            knowledge={knowledge}
+            actions={actions}
+            storyId={storyId}
+            workspaceId={workspaceId}
+            selectedRef={selectedRef}
+            onSelect={onSelect}
+        />
     );
 }
 

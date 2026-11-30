@@ -17,10 +17,10 @@
 //      preset; both controls are gone, and leaving them asserted would pin markup the workspace cannot use.
 //   4. DOES THE DIRECTIVE BAR STILL SPEAK THE PHRASE? Unchanged per kind, and every label comes off one
 //      vocabulary (`story-nav.selectionFocus`), which is the claim the two per-kind cases make.
-//   5. DOES THE WORKSPACE HAVE ITS OWN DESTINATION? Settings is a rail row outside the phrases (D4), and the
-//      content area answers it with the workspace's Settings pane.
+//   5. DOES THE WORKSPACE HAVE ITS OWN DESTINATION? Settings is the gear on the workspace list's row
+//      (WORKSPACE SETTINGS, 2026-11-30), and the content area answers it with the workspace's Settings pane.
 import { describe, expect, it, vi } from 'vitest';
-import { act, screen, within, type RenderResult } from '@testing-library/react';
+import { act, screen, type RenderResult } from '@testing-library/react';
 
 import { StorylineApp } from './StorylineApp';
 import { click, fakeHarness, renderWithStore, storyRow } from './testing/shell-fakes';
@@ -134,10 +134,10 @@ describe('the desk — the workspace ships three phrase kinds (WORKSPACE)', () =
         expect(container.querySelector('[data-testid="outline-phrase-create"]')).toBeNull();
         expect(container.querySelector('[data-testid="outline-remove-world-bible"]')).toBeNull();
         expect(container.querySelectorAll('.outline-remove')).toHaveLength(0);
-        // WHAT THE RAIL DOES OFFER besides the phrases: the workspace's three knowledge directories, then the one
-        // destination that configures the workspace itself. The retired folders (Continuity, Ideas, Digest) are not
-        // in the list, and the list is exactly this, in this order.
-        expect(railOtherNames(container)).toEqual(['Characters', 'Locations', 'Items', 'Settings']);
+        // WHAT THE RAIL DOES OFFER besides the phrases: the workspace's three knowledge directories. The retired
+        // folders (Continuity, Ideas, Digest) are not in the list, and neither is Settings — it is the gear on the
+        // workspace row now (WORKSPACE SETTINGS, 2026-11-30), outside the rail.
+        expect(railOtherNames(container)).toEqual(['Characters', 'Locations', 'Items', 'Skills']);
     });
 
     it('addresses the directive bar at the phrase the rail is standing on, in each kind’s own words', async () => {
@@ -160,16 +160,16 @@ describe('the desk — the workspace ships three phrase kinds (WORKSPACE)', () =
         expect(screen.getByTestId('directive-bar').getAttribute('data-focus')).toBe('Plotlines → Editor');
     });
 
-    it('opens the workspace’s own Settings destination, and nothing else beside it', async () => {
-        const { container } = await mountDesk();
+    it('opens the workspace’s own Settings destination from the workspace row’s gear', async () => {
+        await mountDesk();
 
-        const rail = container.querySelector('[data-testid="story-outline"]') as HTMLElement;
-
-        await click(within(rail).getByRole('button', { name: 'Settings' }));
+        // WORKSPACE SETTINGS (2026-11-30) — the gear took the corner the `stopped` badge used to own on the workspace
+        // row, and it is the only press that opens this pane now (the rail's worded Settings row is gone).
+        await click(screen.getByTestId('story-row-settings-story_1'));
 
         expect(screen.getByRole('region', { name: 'Settings' })).toBeTruthy();
         // The folders the upgrade retired leave no pane behind either: a deep link that still names one resolves to
-        // no surface, so a second telling of the phrase's work cannot appear under the workspace's own row.
+        // no surface, so a second telling of the phrase's work cannot appear under the workspace's own destination.
         for (const retired of ['Digest', 'Ideas', 'Continuity', 'Goal']) {
             expect(screen.queryByRole('region', { name: retired })).toBeNull();
         }

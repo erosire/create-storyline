@@ -111,7 +111,7 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         expect(container.textContent).not.toContain('Phrase 1');
 
         // Plotlines is a rail row and Characters — which left the numbered rail — is a row of the KNOWLEDGE
-        // section (T2: the workspace's three subdirectories), still one click and still the same
+        // section (T2/T11: the workspace's four subdirectories), still one click and still the same
         // `{panel:'characters'}` selection. Chapters is not on the rail at all: it was not before this phase
         // either (the rail reaches it from a pane's own link), and T-W4 does not change that.
         for (const shown of ['plotlines', 'Characters']) {
@@ -128,7 +128,7 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         expect(screen.getByText('Knowledge')).toBeTruthy();
         // Phrase ② is Plotlines, not Characters: the numbered rail's second row is the one the loop writes.
         // T6 (2026-11-28) adds PHRASE ③ — Narrative, the chapter prose, which IS phase 3 — so the numbered rail is
-        // three rows deep. `Chapters` is still absent: it has no rail row (it is the loop's phase word and the
+        // four rows deep. `Chapters` is still absent: it has no rail row (it is the loop's phase word and the
         // classic-lane pane), and Characters is workspace knowledge, not a phrase.
         expect(
             Array.from(document.querySelectorAll<HTMLElement>('.outline-item--phrase')).map(
@@ -138,14 +138,14 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
 
         // WORKSPACE (2026-11-29) — THE DESTINATIONS OUTSIDE THE PHRASES ARE THE WORKSPACE'S OWN. Continuity, Ideas
         // and Digest restated what the phrase panes already print, and the Goal was not deleted but MOVED: it is a
-        // phrase's Requirements now, and it rides inside the phrase pane (`StoryView.tsx:684`). So the rail's folder
-        // list is `story-nav.STORY_FOLDERS` — Settings, one row, under the heading that says who it belongs to —
-        // beside the three Knowledge directories the section above owns.
+        // phrase's Requirements now, and it rides inside the phrase pane (`StoryView.tsx:684`). WORKSPACE SETTINGS
+        // (2026-11-30) then moved Settings out of the rail entirely: it is the gear on the workspace list's row, so
+        // the folder-class rows left are exactly the three Knowledge directories the section above owns.
         expect(
             Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).map(
                 (row) => row.querySelector('.outline-name')?.textContent
             )
-        ).toEqual(['Characters', 'Locations', 'Items', 'Settings']);
+        ).toEqual(['Characters', 'Locations', 'Items', 'Skills']);
 
         // THE RETIRED WORDS ARE NOT ON THE RAIL AT ALL. A row is a promise that the content area opens something,
         // and a deep link to any of these keys answers with an empty frame (`StoryView`'s retired-panel rule) —
@@ -271,15 +271,15 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         // A sampling book's rows are its Revisions (U1 keeps that rail for books the group model never took
         // over), and the row's ref is the draft's own id — the address the pane and the override both use.
         fireEvent.click(getByText('Revision 1'));
-        // WORKSPACE (2026-11-29) — `Settings` is the folder this case clicks (Digest and Findings are both off the
-        // rail now), and the point of the case is unchanged: the SHAPE of what a destination row emits is a bare
-        // panel with no ref, because a destination has no record behind it.
-        const workspaceFolder = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).find(
-            (element) => element.textContent?.includes('Settings')
+        // WORKSPACE SETTINGS (2026-11-30) — Settings is the workspace row's gear now, so the destination row this case
+        // clicks is a Knowledge one. The point of the case is unchanged: the SHAPE of what a destination row emits is
+        // a bare panel with no ref, because a destination has no record behind it.
+        const destination = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).find(
+            (element) => element.textContent?.includes('Characters')
         )!;
-        fireEvent.click(workspaceFolder);
+        fireEvent.click(destination);
 
-        expect(selections).toEqual([{ panel: 'summary', ref: 'revision:rv-sum-a' }, { panel: 'settings' }]);
+        expect(selections).toEqual([{ panel: 'summary', ref: 'revision:rv-sum-a' }, { panel: 'characters' }]);
     });
 
     it('files each Writer round as a flat Revision 1…N entry with its outstanding-findings badge', () => {
@@ -827,16 +827,15 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
         // heading, between Phrases and Folders. The knowledge rows deliberately reuse the folder row's class
         // (`outline-item--folder`) because they are un-numbered one-click panes — the same claim the folders make —
         // and the count below is what catches a fourth subdirectory appearing without a wire kind behind it.
-        // WORKSPACE (2026-11-29) — the FOLDERS list is down to Settings, so the folder-class total is FOUR: three
-        // knowledge subdirectories + one workspace destination (`story-nav.ts:STORY_FOLDERS`). Continuity, Goal,
-        // Ideas and Digest are not rows any more, which is the same removal the section above pins from the other
-        // direction.
+        // WORKSPACE SETTINGS (2026-11-30) — the FOLDERS list is gone with Settings (it is the workspace row's gear
+        // now), so the folder-class total is THREE: the three knowledge subdirectories. Continuity, Goal, Ideas and
+        // Digest are not rows any more, which is the same removal the section above pins from the other direction.
         expect(container.querySelectorAll('.outline-item--folder')).toHaveLength(4);
         expect(
             Array.from(container.querySelectorAll('[data-testid="outline-knowledge"] .outline-item--folder')).map(
                 (row) => row.querySelector('.outline-name')?.textContent
             )
-        ).toEqual(['Characters', 'Locations', 'Items']);
+        ).toEqual(['Characters', 'Locations', 'Items', 'Skills']);
         // THE RAIL IS THE WIRE'S KIND LIST, rendered. `KNOWLEDGE_CATEGORY_ROWS` rows the canonical kinds
         // (`types.ts:WORKSPACE_KNOWLEDGE_CATEGORIES`) against the rail's labels, and comparing the section to it —
         // rather than to another hand-typed array — is what fails when the rail offers a subdirectory no route
@@ -1171,7 +1170,7 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
         expect(empty.queryByTestId('outline-plotlines-pending')).toBeNull();
     });
 
-    // T2 (2026-11-28) — R1. The three subdirectories left the numbered rail's vocabulary but did not disappear:
+    // T2 (2026-11-28) — R1. The four subdirectories left the numbered rail's vocabulary but did not disappear:
     // each is one click away in the KNOWLEDGE section, and each emits byte-for-byte the selection its pane
     // answers, so the panes and their tests need no change. The row carries NO phrase number — a "Phrase 2"
     // beside Characters (or a number beside Locations/Items) is the claim T-W4 retired and T2 keeps retired.
@@ -1206,32 +1205,38 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// T2 (2026-11-28) — R1: THE RAIL'S KNOWLEDGE SECTION.
+// T2 (2026-11-28) — R1: THE RAIL'S KNOWLEDGE SECTION, AS T11 REQUIRES IT.
 //
-// The section replaced "Supplements", and the rule behind it is the one the acceptance names: three
-// subdirectories, one click each, and NOTHING story-shaped about them. Two things make this section
-// different from the phrase list, and both are pinned here rather than left to a screenshot:
-//   - the rows come from the WIRE's kind list (`WORKSPACE_KNOWLEDGE_CATEGORIES`), so the rail cannot offer a
-//     fourth subdirectory the desk has no route for, and a kind the server adds shows up without a client edit;
-//   - the rows are FLAT. An entry is not a rail row: the pane lists entries, and a rail that listed them too
-//     would grow a second, unsynchronised copy of `GET /knowledge` in the sidebar — and imply a per-story
-//     filter by counting them next to a book.
-// The frame is deliberately NOT part of the Story payload, and the rail is not handed it AT ALL: the section's
-// rows are the wire's kinds, never the rows themselves (the pane owns the entry list, and a rail that counted
-// entries beside a book would imply the per-story filter T2 forbids).
+// The section replaced "Supplements", and its rule is now the one the acceptance names: FOUR shelves
+// (Characters, Locations, Items, Skills), each with a VISIBLE collapsible list of that shelf's entity
+// rows once the workspace frame has landed, and NOTHING story-shaped about them.
+//
+// THE OLD PIN IS DELIBERATELY GONE, not amended. Through T2 a test here asserted "no entries under the
+// section, in any book", because the rail was never handed the frame at all. T11 hands it the frame:
+// an entity row is a rail row now, clickable as `{panel:<shelf>, ref:<id>}`. The surviving half of the
+// old rule is the honest one — an UNREAD frame still draws no children, because "no children" there
+// means "the desk has not fetched the rows", not "the workspace has none".
 // ---------------------------------------------------------------------------
-describe("StoryOutline — the rail's Knowledge section (T2, R1)", () => {
-    /** The section as the rail draws it, over any story frame the caller names. */
-    function renderKnowledge(view: StoryViewData = fixtureView()) {
+describe("StoryOutline — the rail's Knowledge section (T2, R1, T11)", () => {
+    /** The section as the rail draws it, over any story frame and (optionally) landed workspace frame. */
+    function renderKnowledge(
+        view: StoryViewData = fixtureView(),
+        knowledge?: ReturnType<typeof fixtureKnowledgeFrame>
+    ) {
         const selections: StorySelection[] = [];
         const rendered = render(
-            <StoryOutline view={view} selection={DEFAULT_STORY_SELECTION} onSelect={(next) => selections.push(next)} />
+            <StoryOutline
+                view={view}
+                selection={DEFAULT_STORY_SELECTION}
+                onSelect={(next) => selections.push(next)}
+                knowledge={knowledge}
+            />
         );
 
         return { ...rendered, selections };
     }
 
-    it('replaces the Supplements section with Knowledge and its three subdirectories, in the wire kind order', () => {
+    it('replaces the Supplements section with Knowledge and its four subdirectories, in the wire kind order', () => {
         const { container } = renderKnowledge();
 
         // The old heading and its testid are GONE, not hidden: a rail that still printed "Supplements" next to
@@ -1243,10 +1248,10 @@ describe("StoryOutline — the rail's Knowledge section (T2, R1)", () => {
             Array.from(container.querySelectorAll('[data-testid="outline-knowledge"] button')).map(
                 (row) => row.querySelector('.outline-name')?.textContent
             )
-        ).toEqual(['Characters', 'Locations', 'Items']);
+        ).toEqual(['Characters', 'Locations', 'Items', 'Skills']);
         // One row per kind, and the row's testid is the kind — a test that clicks a subdirectory never
         // reaches for a positional selector.
-        for (const key of ['characters', 'locations', 'items']) {
+        for (const key of ['characters', 'locations', 'items', 'skills']) {
             expect(container.querySelectorAll(`[data-testid="outline-knowledge-${key}"]`)).toHaveLength(1);
         }
         // No phrase number anywhere in the section (the claim T-W4 retired, restated for all three kinds).
@@ -1256,19 +1261,63 @@ describe("StoryOutline — the rail's Knowledge section (T2, R1)", () => {
     it('opens each subdirectory with its own selection, and marks the open one', () => {
         const { container, selections } = renderKnowledge();
 
-        for (const key of ['characters', 'locations', 'items'] as const) {
+        for (const key of ['characters', 'locations', 'items', 'skills'] as const) {
             fireEvent.click(container.querySelector(`[data-testid="outline-knowledge-${key}"]`) as HTMLElement);
         }
 
-        expect(selections).toEqual([{ panel: 'characters' }, { panel: 'locations' }, { panel: 'items' }]);
+        expect(selections).toEqual([
+            { panel: 'characters' },
+            { panel: 'locations' },
+            { panel: 'items' },
+            { panel: 'skills' }
+        ]);
     });
 
-    // The rail is a NAVIGATOR here, not a counter, and the section draws no children for ANY book: the entry
-    // list belongs to the pane, which is the only surface that can also say "unread" honestly. Three different
-    // story frames — the fixture book, a book with no rows of its own, and a book with no Summary yet — all
-    // render the same three rows, because the rail is never handed the knowledge frame at all (its props have no
-    // such field). A count beside a subdirectory would be the per-story claim R1 removes.
-    it('lists no entries and no counts under the section, in any book (the pane owns the rows)', () => {
+    // T11 — THE VISIBLE ENTITY LIST. The frame lands once the workspace opens, and the rail lists each
+    // shelf's rows by id, in the server's creation order. Clicking a child sends the id, never the name;
+    // the disclosure folds the list without stealing the row's navigation.
+    it('lists each landed shelf’s entity rows by id, and collapses them on the disclosure press', () => {
+        const { container, selections } = renderKnowledge(fixtureView(), fixtureKnowledgeFrame());
+
+        expect(
+            Array.from(
+            container.querySelectorAll<HTMLElement>('[data-testid="outline-knowledge"] .outline-child')
+        ).map((row) => ({
+                kind: row.dataset.knowledgeKind,
+                id: row.dataset.knowledgeId,
+                name: row.querySelector('.outline-name')?.textContent
+            }))
+        ).toEqual([
+            { kind: 'characters', id: 'kn-char-hale', name: 'Hale' },
+            { kind: 'characters', id: 'kn-char-curator', name: 'The Curator' },
+            { kind: 'characters', id: 'kn-char-vance', name: 'Professor Vance' },
+            { kind: 'locations', id: 'kn-loc-stack', name: 'The sealed stack' },
+            { kind: 'locations', id: 'kn-loc-road', name: 'The salt road' },
+            { kind: 'items', id: 'kn-item-citation', name: 'The refusal citation' },
+            { kind: 'items', id: 'kn-item-bell', name: 'The harbour tide bell' },
+            { kind: 'skills', id: 'kn-skill-indexing', name: 'Index reading' },
+            { kind: 'skills', id: 'kn-skill-surveying', name: 'Tide surveying' }
+        ]);
+
+        fireEvent.click(container.querySelector('[data-testid="outline-knowledge-entry-kn-loc-road"]') as HTMLElement);
+        expect(selections).toEqual([{ panel: 'locations', ref: 'kn-loc-road' }]);
+
+        const disclosure = container.querySelector('[data-testid="outline-knowledge-fold-locations"]') as HTMLElement;
+
+        expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+        fireEvent.click(disclosure);
+
+        // The list leaves the DOM (the rail gets shorter), and the fold did NOT navigate.
+        expect(container.querySelector('[data-testid="outline-knowledge-entries-locations"]')).toBeNull();
+        expect(disclosure.getAttribute('aria-expanded')).toBe('false');
+        expect(selections).toEqual([{ panel: 'locations', ref: 'kn-loc-road' }]);
+    });
+
+    // THE UNREAD HALF SURVIVES THE T11 CHANGE: the frame is absent (or has not landed), so the rail draws
+    // the four shelf rows and NO children. It is not entitled to say the workspace has none — the pane
+    // owns that sentence, and only a LANDED empty shelf may print it. Three story frames differ here for
+    // the same reason they did before: the rail's shelf list is workspace vocabulary, not a book slice.
+    it('draws no entity children and no counts while the shelf read has not landed', () => {
         const books: Array<[string, StoryViewData]> = [
             ['the fixture book', fixtureView()],
             [
@@ -1282,18 +1331,24 @@ describe("StoryOutline — the rail's Knowledge section (T2, R1)", () => {
             const { container, unmount } = renderKnowledge(view);
             const section = container.querySelector('[data-testid="outline-knowledge"]') as HTMLElement;
 
-            expect(section.querySelectorAll('button')).toHaveLength(3);
-            // No child rows of any kind (`outline-child` is what a phrase's entries are), and no count chip.
+            expect(section.querySelectorAll('button')).toHaveLength(4);
+            // No child rows of any kind, and no count chip. The four shelf rows are still all there.
             expect(section.querySelectorAll('.outline-child, .outline-ready, .outline-start')).toHaveLength(0);
-            // And the three rows are still exactly the three kinds, so an unread frame is not a hidden frame.
             expect(Array.from(section.querySelectorAll('.outline-name')).map((name) => name.textContent)).toEqual([
                 'Characters',
                 'Locations',
-                'Items'
+                'Items',
+                'Skills'
             ]);
 
             unmount();
         }
+
+        // `entries: null` is the explicit unread frame, and it draws exactly the same shape.
+        const { container } = renderKnowledge(fixtureView(), fixtureKnowledgeFrame({ entries: null }));
+
+        expect(container.querySelectorAll('[data-testid="outline-knowledge"] .outline-child')).toHaveLength(0);
+        expect(container.querySelectorAll('[data-testid^="outline-knowledge-fold-"]')).toHaveLength(0);
     });
 });
 

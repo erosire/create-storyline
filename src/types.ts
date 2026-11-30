@@ -248,6 +248,14 @@ export interface Story extends StoredRecord {
     /** Phase ①: how many Critics critique each Summary draft before the Editor sees it (default 5). */
     summary_critics?: number;
     /**
+     * T4 / PER-PIECE LIFECYCLE (2026-11-30) — the knowledge shelves whose crew holds are stopped.
+     *
+     * The projection's authoritative list lives on `StoryRow.stopped_knowledge` (`dashboard/api.ts`); this optional copy
+     * exists because the Story record rides inside the `GET /stories/:id` frame, and a surface holding only that frame
+     * must still be able to answer which shelves are held. Absent means "no hold recorded" — never "every shelf held".
+     */
+    stopped_knowledge?: WorkspaceKnowledgeCategory[];
+    /**
      * SUMMARY PHRASE (additive, §4 allows adding fields): which Summary authoring model this Story
      * uses.
      *
@@ -1123,8 +1131,8 @@ export interface KnowledgeEntry extends StoredRecord {
 // WHY THIS IS NOT `KnowledgeEntry` ABOVE, and why the names differ on purpose. §3.2's
 // `KnowledgeEntry` is the RESEARCHER's per-Story artifact: it carries `story_id`, a `topic`/`claim`
 // dedupe pair, an `importance` for the prompt compiler's filter, and it dies with the book. The
-// surface below is the workspace's: three canonical kinds the Author and the Editor browse —
-// Characters, Locations, Items — one row per subject, shared by every Story, and it SURVIVES a Story
+// surface below is the workspace's: four canonical kinds the Author and the Editor browse —
+// Characters, Locations, Items (objects) and Skills (abilities) — one row per subject, shared by every Story, and it SURVIVES a Story
 // deletion precisely because no row names a Story. A single name for both would make
 // `GET /knowledge` and `GET /stories/:id/knowledge` ({@link StoryKnowledgeTree}, the 9-section story
 // projection in `api.ts`) look like two routes over one record. They are not.
@@ -1135,46 +1143,110 @@ export interface KnowledgeEntry extends StoredRecord {
 
 /**
  * The canonical knowledge kinds the workspace rail offers as subdirectories: `characters`,
- * `locations`, `items`.
+ * `locations`, `items`, `skills`.
  *
  * A knowledge row is whatever the Author or the Editor asked for, NOT a verified real-world thing: a
  * "character" may be invented, or a portrait of someone alive written as fiction, and a "location"
  * may be a room in a house that does not exist. The kind says which SHEET the subject belongs on,
- * never whether it is true.
+ * never whether it is true. `items` holds PHYSICAL objects and `skills` holds ABILITIES — the two
+ * shelves are separate because a sword and the training to use it are different things to look up
+ * while writing.
  */
-export type WorkspaceKnowledgeCategory = 'characters' | 'locations' | 'items';
+export type WorkspaceKnowledgeCategory = 'characters' | 'locations' | 'items' | 'skills';
 
 /**
- * The three kinds in rail order (Characters, Locations, Items). Exported as data so the rail's
- * subdirectories, the request form's selector and the fixtures all enumerate the wire vocabulary from
- * one place — the same reason `CollectionName` is a union rather than three hand-written lists.
+ * The four kinds in rail order (Characters, Locations, Items, Skills). Exported as data so the rail's
+ * subdirectories, the request copy and the fixtures all enumerate the wire vocabulary from one place
+ * — the same reason `CollectionName` is a union rather than four hand-written lists.
  */
 export const WORKSPACE_KNOWLEDGE_CATEGORIES: readonly WorkspaceKnowledgeCategory[] = [
     'characters',
     'locations',
-    'items'
+    'items',
+    'skills'
 ];
 
 /**
- * One workspace knowledge row: a subject, and what the workspace knows about it.
+ * One JSON value a structured Knowledge field may carry.
  *
- * `kind` + `title` + `detail` is the whole contract the desk needs, and the desk renders exactly that:
- * a character's want/need/arc, a location's geography, an item's provenance all arrive as `detail`
- * text, so a pane never has to know the shape of one kind's payload to show it. `author` is the
- * attribution the desk prints (P11's rule: the Author sees who wrote the row); `request_id` is the
- * research request that produced it, when one did — the desk links a fulfilled row back to the request
- * without a second join.
+ * The field value is deliberately NOT narrowed to prose: a character's `want` is a string, their
+ * `aliases` are a list, a location's `hours` is an object, and a row that has no answer for a key
+ * stores `null`. The desk renders every arm; a client that cast this to `string` would print
+ * `[object Object]` (or crash) on the first structured row the server writes.
+ */
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+/** One named fact on a Knowledge entry, with its citations when the Researcher supplied any. */
+export interface WorkspaceKnowledgeField {
+    /** The wire's key (`want`, `state_now`, `aliases`, …). The desk HUMANIZES it; it never invents one. */
+    key: string;
+    value: JsonValue;
+    /** The claims this ONE field rests on (T-10: a source backs one named claim, not the whole entry). */
+    sources?: KnowledgeSource[];
+}
+
+/**
+ * A typed edge from one Knowledge entry to another.
+ *
+ * The address is the EXACT pair `(target_kind, target_id)`: names are not unique across shelves (a
+ * character and a skill can both be called "Reading"), so resolving by name is how a link lands on
+ * the wrong row. A target that is absent from the frame is rendered as unavailable WITH its id —
+ * never replaced by a same-named entry and never silently dropped.
+ */
+export interface WorkspaceKnowledgeLink {
+    /** How the target relates to this row ("holds", "trained in", "haunted by", …) — humanized by the desk. */
+    relation: string;
+    target_kind: WorkspaceKnowledgeCategory;
+    target_id: string;
+}
+
+/**
+ * Who wrote a Knowledge entry. Mirrors the server's `KNOWLEDGE_ORIGINS` verbatim: the union is the
+ * wire's, and a type that dropped a member would make a row from that author unrepresentable.
+ *
+ * `cast` is retained in the union for old rows even though fresh runs never mint one; the desk does
+ * not migrate or reinterpret it, it prints the provenance it is given.
+ */
+export type KnowledgeEntryOrigin = 'cast' | 'researcher' | 'editor' | 'author' | 'crew';
+
+/**
+ * One structured workspace knowledge row: a subject, what the workspace knows about it, and its edges.
+ *
+ * THE CANONICAL WIRE NAMES ARE `name`/`summary`/`fields`/`links`. The desk once mirrored a prose-only
+ * `title`/`detail` row; that shape is retired (fresh runs only, no migration) and every surface now
+ * reads the structured record. `fields` is the entry's facts in the order the server wrote them, and
+ * the desk renders that order deterministically (known keys first, then the rest by key) rather than
+ * trusting object-key enumeration.
+ *
+ * `author` is attribution (P11); `origin` is provenance and is a different question (`author` may be
+ * "writer" while the row originated in the Researcher's book). `request_id` names the research
+ * request that produced the row, when one did. `retired` is the server's marker for an entry kept
+ * for history rather than deleted.
  */
 export interface WorkspaceKnowledgeEntry extends StoredRecord {
     kind: WorkspaceKnowledgeCategory;
     /** The subject as the workspace names it ("Hale", "The sealed stack", "The refusal citation"). */
-    title: string;
-    /** What is known about the subject. Absent means the row was opened without content yet. */
-    detail?: string;
-    /** Who wrote it last: an employee role, or `author` for an Author's own note. */
-    author?: string;
+    name: string;
+    /** What is known about the subject in one line. Absent means no summary was written. */
+    summary?: string;
+    /** The entry's structured facts, in the server's order. */
+    fields: WorkspaceKnowledgeField[];
+    /** Typed edges to other entries, addressed by `(target_kind, target_id)`. */
+    links: WorkspaceKnowledgeLink[];
+    /** The Researcher's triage scale, ordered most to least load-bearing. */
+    importance: KnowledgeImportance;
+    /** Which book/tool wrote the row (`KnowledgeEntryOrigin`). */
+    origin: KnowledgeEntryOrigin;
+    /** Provenance ONLY: the Story that first produced the entry. It is never a scope or a filter. */
+    origin_story_id?: string | null;
     /** The `WorkspaceKnowledgeRequest` that produced this row, when research answered one. */
     request_id?: string;
+    /** The pre-upgrade id this row was migrated from, when one had to change. */
+    migrated_from?: string;
+    /** Who wrote it last: an employee role, or `author` for an Author's own note. */
+    author?: string;
+    /** True when the server kept the row for history rather than deleting it. */
+    retired?: boolean;
 }
 
 /**
@@ -1190,15 +1262,33 @@ export interface WorkspaceKnowledgeEntry extends StoredRecord {
 export type WorkspaceKnowledgeRequestState = 'pending' | 'researching' | 'fulfilled' | 'refused';
 
 /**
+ * T19 — WHERE A KNOWLEDGE REQUEST CAME FROM. Mirrors the canonical server domain union
+ * (`shared/types.ts:KNOWLEDGE_REQUEST_ORIGINS` / `KnowledgeRequestOrigin`) verbatim:
+ * `author` is the desk/HTTP press, `editor` is the Story Editor asking mid-cycle, and `crew`
+ * is a Researcher (or another crew role) filing the request itself.
+ *
+ * THIS IS NOT `KnowledgeEntryOrigin`, and deliberately not widened to it: an entry may be
+ * `cast`/`researcher`, while a request has its own three-word domain. The server declaration
+ * is mirrored manually here; production never imports server code across packages.
+ */
+export type KnowledgeRequestOrigin = 'author' | 'editor' | 'crew';
+
+/**
  * A request for knowledge, from the Author's pane or the Editor's directive: "find out about X".
  *
  * It is the desk's only write into the knowledge surface — the desk never edits an entry itself, which
  * is the same rule the cast sheet lived by (a pane may ask, the crew writes). The ROW is workspace-scoped
  * (it is not keyed by a Story and it survives one), while the WORK is bound: a `POST /knowledge/requests`
  * answers the request plus a `dispatch` naming the workspace it landed in, and `story_id`/`work_item_ref`
- * here are that binding read back. C7 (2026-11-29) marks the half that moved: since S4 the workspace is the
- * AUTHOR'S binding — the body's `story_id` is required and the dispatch's equals it — so the row's
- * `story_id` names the book the question was asked FOR, not one the server picked.
+ * here are that binding read back.
+ *
+ * T19 — THIS IS THE PUBLIC `KnowledgeRequestRow` WIRE SHAPE, checked against the real server during T18
+ * rather than inferred from assignability. The canonical row is
+ * `Omit<WorkspaceKnowledgeRequest, 'status'> & { status: KnowledgeRequestStatus; entry_missing: boolean;
+ * target_missing: boolean }`, and `knowledgeRequestRowView` spreads the stored row (projecting `status`
+ * and computing the two flags). Consequently: `origin` is REQUIRED; `story_id`/`work_item_ref` are
+ * OPTIONAL and nullable (the route spreads the stored columns, and an unarmed request omits
+ * `work_item_ref`); `outcome` is OPTIONAL; and BOTH read flags are REQUIRED booleans on every wire row.
  */
 export interface WorkspaceKnowledgeRequest extends StoredRecord {
     kind: WorkspaceKnowledgeCategory;
@@ -1207,6 +1297,12 @@ export interface WorkspaceKnowledgeRequest extends StoredRecord {
     /** Optional scope: what the answer has to be good for. */
     brief?: string;
     /**
+     * The entry this request is ABOUT, when the Author asked from an open entity rather than for a
+     * whole shelf (T11). It is the `target_kind` = `kind` half of an exact Knowledge address: the
+     * request list resolves it against the loaded frame and navigates, or says the target is missing.
+     */
+    target_id?: string;
+    /**
      * T4 (2026-11-29) — THE FIELD IS `status`, NOT `state`. The desk mirrored `state` through T2 and the
      * canonical wire says `status`; the four WORDS are unchanged (`WorkspaceKnowledgeRequestState`). The
      * rename is not cosmetic: a row that arrives carrying `status` and is read as `.state` renders an EMPTY
@@ -1214,43 +1310,39 @@ export interface WorkspaceKnowledgeRequest extends StoredRecord {
      * (`knowledge-pane.tsx`, the fixtures, the fakes) now says `status` too.
      */
     status: WorkspaceKnowledgeRequestState;
+    /** T19 — REQUIRED provenance on the canonical row (the projection spreads it; it is not defaulted). */
+    origin: KnowledgeRequestOrigin;
+    /**
+     * T19 — PROVENANCE, NOT A REQUIRED KEY. The canonical stored field is `story_id?: string | null`;
+     * the row projection spreads the column, so a wire row may omit the key, name a workspace, or carry
+     * `null` for a row filed before the scope existed. Do not normalise absence to `null`: the export
+     * preserves whichever spelling the server sent.
+     */
+    story_id?: string | null;
+    /**
+     * T19 — THE QUEUE ROW, ONCE THE SWEEP ARMS IT. Canonical `work_item_ref?: string | null`: the create
+     * route writes no queue row, so an unarmed request OMITS the key entirely (proved by the real T18
+     * probe). `null` remains a legal value for a stored row; `undefined`/absent is not "null invented by
+     * the desk" and must stay absent through export.
+     */
+    work_item_ref?: string | null;
+    /**
+     * T19 — the settled pass's own sentence (`reportNoResearch`'s text or the engine's evidence summary).
+     * Optional on the canonical stored row; the row view may also fold it into `note`, but when the column
+     * is present it travels on the request and therefore on an export.
+     */
+    outcome?: string;
     /** The entry research produced, once the request is `fulfilled`. */
     entry_id?: string;
+    /**
+     * T19 — REQUIRED READ FLAGS. `knowledgeRequestRowView` computes both for every row (the stored type
+     * has no such columns), so a wire row always carries a boolean. `false` is a proved "the referenced
+     * row exists / no reference was claimed", not "the server said nothing"; exports must keep `false`.
+     */
+    entry_missing: boolean;
+    target_missing: boolean;
     /** The server's own sentence for a refusal or an open wait (L-13: quoted, never rewritten). */
     note?: string;
-    /**
-     * R2 — the workspace the request was filed against. C7 (2026-11-29) REWRITES HOW IT GETS ITS VALUE: the
-     * Author's form still sends no scope (`api.ts:KnowledgeRequestPress` is the question — kind, subject, brief),
-     * but the DESK resolves it before the request leaves — the shell binding stamps the workspace its rail is
-     * standing in, and the store refuses a press with no workspace to name. The SERVER no longer binds one: the
-     * body's `story_id` is required (S4, `server/api/contract.ts:KnowledgeRequestBody`) and a request that names
-     * none is a 400, the old "explicit story, else the lowest-id open story" fallback being exactly the guess the
-     * scoping removed.
-     *
-     * D5 (2026-11-29) — it is `string | null`, NOT optional, and the null is now HISTORICAL. Every row the route
-     * writes names a workspace (`routes.ts` builds the row from the scope it validated), while `GET
-     * /knowledge/requests` also answers rows filed before the scope existed, and the row view spreads that column
-     * verbatim (`api/projections.ts:knowledgeRequestRowView`), so an old row answers a LITERAL `null` rather than
-     * omitting the key. An optional prop models "the server said nothing" as a legal read, which is how a consumer
-     * ends up printing `undefined` where the wire said `null` — the same drift D4 closed on the dispatch half of
-     * the receipt, where the field is NOT nullable (S4: every dispatch names the workspace it landed in; the two
-     * fields are different rules, and `api.ts:KnowledgeRequestDispatch` says so). Consumers that only ask "is it
-     * bound?" keep working: `null` is falsy.
-     */
-    story_id: string | null;
-    /**
-     * D5 (2026-11-29) — the queue row research hangs off, and "none yet" is a VALUE here, not a missing prop.
-     * The canonical server shape is `story_id?`/`work_item_ref?: string | null`
-     * (`packages/underload/storyline/src/shared/types.ts:1459`/`:1461`); the create route writes `story_id`
-     * ALWAYS — and since S4 (2026-11-29) always with a real workspace, because the scope is validated before the
-     * row is written — while the row view spreads that column verbatim
-     * (`api/projections.ts:knowledgeRequestRowView`), so a row filed before the scope existed answers `null`
-     * rather than omitting the key. `work_item_ref` is the one key the wire may still leave off, before the loop's
-     * sweep arms it; both readings mean "unbound", so the desk mirror pins the pair as required `string | null`: a
-     * consumer of an unbound row gets `null` (falsy, printable as "none") instead of a THIRD state spelled
-     * `undefined`, and a fixture has to say which one it means.
-     */
-    work_item_ref: string | null;
     /** When the request was filed, in the server's words; `created_at` stays the row's own revision instant. */
     requested_at?: string;
     /** When it reached `fulfilled`/`refused`; absent while the row is still open. */

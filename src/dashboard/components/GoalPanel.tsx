@@ -4,11 +4,11 @@
 //
 // WORKSPACE (2026-11-29) — THE PANEL IS CALLED REQUIREMENTS NOW, AND IT LIVES INSIDE A PHRASE. The upgrade moved
 // the Goal off the story-level Folders rail and into the phrase it belongs to — "the Goals become the Phrase's
-// Requirements: the Summary's are C-14/C-15, the Plotlines have their own set" — so this component is mounted once
-// per phrase pane (`StoryView.tsx`) and reads the criteria of THAT phrase's level, not of whichever phase the
-// pointer happens to sit on. The exported name stays `GoalPanel`: the wire object is still `Goal`, the route is
-// still `PATCH /stories/:id/goal`, and renaming the component would rename the verb, the props and eleven tests
-// for a word that appears nowhere on the wire.
+// Requirements: the Summary's are C-14/C-15, the Plotlines have their own set" — so this component is mounted under
+// the phrase's own overview (`StoryView.tsx`; never under one of its section entries) and reads the criteria of
+// THAT phrase's level, not of whichever phase the pointer happens to sit on. The exported name stays `GoalPanel`:
+// the wire object is still `Goal`, the route is still `PATCH /stories/:id/goal`, and renaming the component would
+// rename the verb, the props and eleven tests for a word that appears nowhere on the wire.
 //
 // G-2 is the rule that decides most of this file's shape: progress renders as the server's own
 // string ("4/7 · failing: C-4, C-5"), **per phase**, with every failure naming its `fix_hint`,
@@ -84,10 +84,10 @@ export function requirementsPhaseOf(phraseKey: string): StoryPhase | undefined {
 /**
  * W-DESK C1 (2026-11-29) — ARE THESE REQUIREMENTS THE ONES THE SERVER HAS JUDGED?
  *
- * THE DEFECT THIS CLOSES: `StoryView` mounts one panel per phrase and hands every one of them the SAME global
- * `view.goal.failing` / `view.goal.phase_progress`, which are phrase-blind. On an inactive phrase that read marked
- * a criterion `✓` merely because it was absent from ANOTHER phase's failing list — an unevaluated bar presented as
- * a passed one — and printed another phase's progress number beside it.
+ * THE DEFECT THIS CLOSES: `StoryView` mounts one panel per phrase overview and hands every one of them the SAME
+ * global `view.goal.failing` / `view.goal.phase_progress`, which are phrase-blind. On an inactive phrase that read
+ * marked a criterion `✓` merely because it was absent from ANOTHER phase's failing list — an unevaluated bar
+ * presented as a passed one — and printed another phase's progress number beside it.
  *
  * The rule is deliberately presentational, not a new endpoint: the server has no per-phrase goal read, so a phrase
  * whose phase is not the current one is shown as NOT YET EVALUATED (no glyph, no progress line), never as green.

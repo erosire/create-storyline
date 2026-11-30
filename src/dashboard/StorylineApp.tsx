@@ -91,7 +91,7 @@ function Shell() {
         // record rather than resolved here at the top because the shell reads it in two places (the content pane and
         // the Directive bar's focus), and the rule "the frame of the workspace on screen, unread when the store has
         // no key" belongs in ONE function — see `activeWorkspaceKnowledge` below. What has not changed is the
-        // threading: the rail's Knowledge section and the three subdirectory panes take the frame BESIDE `storyData`,
+        // threading: the rail's Knowledge section and the four subdirectory panes take the frame BESIDE `storyData`,
         // never inside it, so nothing can mistake a workspace row for a per-Story slice.
         workspaceKnowledge,
         // T4 (2026-11-29) — the WORKSPACE phrase catalog. Like the knowledge frame it belongs to no Story: the
@@ -114,6 +114,15 @@ function Shell() {
     /** Which phrase or folder the content area is showing (the rail's one piece of UI state). */
     const [selection, setSelection] = useState<StorySelection>(DEFAULT_STORY_SELECTION);
     /**
+     * WORKSPACE SETTINGS (2026-11-30) — the workspace whose Settings pane the row's gear asked for.
+     *
+     * The gear sits on every workspace row, including rows the Author has not opened. Pressing one of those is two
+     * moves at once — open that workspace, then stand the centre on its Settings — and the second move has to wait for
+     * the first to make it the active workspace. This is that wait, one id wide; `null` means no gear press is
+     * pending. A press on the ALREADY active row never sets it: there is nothing to wait for.
+     */
+    const [settingsStoryId, setSettingsStoryId] = useState<string | null>(null);
+    /**
      * The home desk's tab: it labels the input when no workspace is open.
      *
      * C4 / WORKSPACE (2026-11-29) — IT OPENS ON CREATE. The comment above this line has promised that since the
@@ -130,6 +139,17 @@ function Shell() {
     useEffect(() => {
         setSelection(DEFAULT_STORY_SELECTION);
     }, [activeStoryId]);
+
+    // WORKSPACE SETTINGS (2026-11-30) — THE GEAR'S LANDING, and it is declared AFTER the reset on purpose: effects run
+    // in declaration order, so the reset writes the Summary first and this writes the Settings pane last. The pair
+    // cannot be folded into one effect (`settingsStoryId` clearing itself would re-run that effect and reset the pane
+    // the Author just asked for), and two ordered writers are the smaller rule.
+    useEffect(() => {
+        if (settingsStoryId === null || settingsStoryId !== activeStoryId) return;
+
+        setSelection({ panel: 'settings' });
+        setSettingsStoryId(null);
+    }, [settingsStoryId, activeStoryId]);
 
     // R1 (W2) — WHERE THE DESK LANDS after a create that started a phrase.
     //
@@ -227,6 +247,26 @@ function Shell() {
     };
 
     /**
+     * WORKSPACE SETTINGS (2026-11-30) — the gear on a workspace row: the row's own Settings pane.
+     *
+     * On the open workspace this is one selection. On any other row it opens the row first and lets the landing effect
+     * above put the centre on Settings once the open has made that workspace active. An employee's thread surface is
+     * dismissed for the same reason a rail press dismisses it: Settings is a destination of the open workspace, not a
+     * second layer over a thread view.
+     */
+    const openSettings = (storyId: string): void => {
+        void store.selectAgent(null);
+
+        if (storyId === activeStoryId) {
+            setSelection({ panel: 'settings' });
+            return;
+        }
+
+        setSettingsStoryId(storyId);
+        void store.openStory(storyId);
+    };
+
+    /**
      * The left rail is navigation too: opening a phrase or folder changes the centre, so an
      * employee's thread surface must stop being the selected thing at the same moment.
      */
@@ -308,7 +348,12 @@ function Shell() {
                     and the panel's test ids keep the old names; the AUTHOR-facing word is the upgrade's. */}
                 <aside className="region region--stories" data-region="stories" aria-label="Workspaces">
                     <div className="region__body region__body--stack">
-                        <StoriesPanel />
+                        <StoriesPanel
+                            // WORKSPACE SETTINGS (2026-11-30) — Settings left the rail's text rows and became the
+                            // gear on the workspace list's rows. The shell owns the selection, so it owns the verb.
+                            onOpenSettings={openSettings}
+                            settingsOpen={selection.panel === 'settings'}
+                        />
                         {activeStoryId ? (
                             <StoryOutline
                                 view={storyData}
@@ -319,6 +364,11 @@ function Shell() {
                                 // verbs are no longer bound to the rail (the store still owns them — the catalog is
                                 // where a pane's title and the crew line's attribution come from).
                                 phrases={phraseCatalog}
+                                // T11 — THE OPEN WORKSPACE'S KNOWLEDGE FRAME, resolved once in
+                                // `activeWorkspaceKnowledge` above. The rail lists each shelf's entity
+                                // children only when this frame has landed; an unread frame draws the
+                                // four shelf rows and no children, which is the U6 rule the panes share.
+                                knowledge={activeWorkspaceKnowledge}
                                 // S2 (2026-11-29) - "+ phrase" on the rail STARTS AN INSTANCE. The kinds are fixed
                                 // now, and starting a row of one is the only phrase act the rail offers — which is
                                 // also where the Seed choice lives (`StoryOutline.InstanceStartForm`).
@@ -336,6 +386,26 @@ function Shell() {
                                 // in one workspace carry two names.
                                 onRenamePhrase={(phraseId, label) =>
                                     void store.renamePhrase(activeStoryId ?? '', phraseId, label)
+                                }
+                                // T4 (2026-11-30) — PER-PIECE LIFECYCLE, bound on the rail because that is where the
+                                // decision is made. A phrase press names the row's id; a shelf press names the
+                                // category. The store's `mutate` fan-out re-reads the Story row (which carries the
+                                // shelf holds), the phrase instances and the Story's knowledge read, so the row's
+                                // Stop/Resume flips without a hand-patch. The workspace row's `stopped_knowledge` is
+                                // the shelf state (the field lives there); `StoryOutline` falls back to the Story
+                                // frame's optional copy when the list row has not carried it yet.
+                                stoppedKnowledge={story?.stopped_knowledge}
+                                onStopPhrase={(phraseId) =>
+                                    void store.stopPhrase(activeStoryId ?? '', phraseId)
+                                }
+                                onResumePhrase={(phraseId) =>
+                                    void store.resumePhrase(activeStoryId ?? '', phraseId)
+                                }
+                                onStopKnowledge={(kind) =>
+                                    void store.stopKnowledge(activeStoryId ?? '', kind)
+                                }
+                                onResumeKnowledge={(kind) =>
+                                    void store.resumeKnowledge(activeStoryId ?? '', kind)
                                 }
                             />
                         ) : null}

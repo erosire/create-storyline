@@ -62,8 +62,12 @@ lives in the separate `@underload/storyline` package/repository and is never imp
   the retired gates print as advisories beside the receipt (U-31) — and the reviewed Summary pane lists
   every clean combination the instance produced, labelled by its per-group numbers (U-32). The findings a phrase
   raised are listed on that phrase's pane, not in a story-level tray, and a **Knowledge** section opens the
-  workspace's three shelves — Characters, Locations, Items — where the Author may ask for research
-  (`POST /knowledge/requests`) but never edits a row. The chapter-count
+  workspace's four shelves — Characters, Locations, Items (physical objects) and Skills (abilities). Each
+  shelf lists its entity rows in the sidebar and renders them as structured records: named fields in a
+  deterministic order, typed links resolved by exact `(kind, id)` and derived backlinks, citations,
+  importance and provenance. The Author may ask for research (`POST /knowledge/requests`), export one entity
+  or the whole workspace as JSON, and delete one entry through a two-step Confirm; a delete re-reads the
+  shelf instead of optimistically removing a row. The chapter-count
   box is optional and an empty box means "the Editor decides" rather than zero; the proofread switch is off by
   default and spends no model call while off; the Seed pane shows the phrase's copied Seed in full. It holds no authoritative state:
   components render store snapshots, and `src/dashboard/api.ts` is the only transport.
@@ -75,7 +79,10 @@ lives in the separate `@underload/storyline` package/repository and is never imp
   (`STORYLINE_DEV_TARGET`, default `http://127.0.0.1:5000`), and `GET /v1/storyline/stream` is the SSE
   feed the store follows. Listing reads are requested in chunks (`?limit=&offset=`, default 50 rows);
   Stories, the queue, runs and employee threads each append the next chunk from a "Load more" control
-  instead of fetching the whole workspace up front. The OpenAPI contract lives with the server
+  instead of fetching the whole workspace up front. A structured `question` row in the queue renders the
+  server's option ids and labels as a native radio group next to a labelled custom-answer box; only the
+  explicit Answer press POSTs `/stories/:storyId/questions/:questionId/answer`, while an operational
+  escalation keeps its free-text directive. The OpenAPI contract lives with the server
   (`@underload/storyline`'s `src/storyline-server.swagger.yaml`).
 - **The product contract** — `documents/specifications.md`. The server package's `knowledge.md` is the
   map to it, and the code here cites the same requirement ids (`L-`, `D-`, `U-`, `S-`, `T-`, `G-`, `E-`,

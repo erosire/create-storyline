@@ -32,9 +32,9 @@ import {
 // thing in every suite (`key: 'world-bible'`, `custom: true`).
 import { PHRASE_CUSTOM_ROW } from '../testing/product-values';
 
-// T2 — the three subdirectory titles, spelled here so a R9 loop can name the region it expects without
+// T2/T11 — the four subdirectory titles, spelled here so a R9 loop can name the region it expects without
 // importing the rail's table (which is pinned by name in `story-nav.groups.test.ts`).
-const KNOWLEDGE_TITLES = { characters: 'Characters', locations: 'Locations', items: 'Items' } as const;
+const KNOWLEDGE_TITLES = { characters: 'Characters', locations: 'Locations', items: 'Items', skills: 'Skills' } as const;
 
 function renderView(props: Partial<Parameters<typeof StoryView>[0]> = {}) {
     const harness = fixtureActions();
@@ -1405,7 +1405,7 @@ describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
                 actions={harness.actions}
                 now={NOW}
                 selection={{ panel: 'characters' }}
-                knowledge={fixtureKnowledgeFrame({ entries: { characters: [], locations: [], items: [] } })}
+                knowledge={fixtureKnowledgeFrame({ entries: { characters: [], locations: [], items: [], skills: [] } })}
             />
         );
 
@@ -1429,8 +1429,8 @@ describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
             />
         );
 
-        // The fixture's Characters rows, by name, and the prose the cast sheet used to split into fields: the
-        // knowledge entry's `detail` carries want/need/arc/voice/state as one paragraph (the wire has no fields).
+        // The fixture's Characters rows, by name. Since T11 the wire DOES carry fields, and the pane renders
+        // this entry's want/need/arc/voice/state as separate labelled facts rather than one `detail` paragraph.
         expect(screen.getByTestId('knowledge-entry-kn-char-hale').textContent).toContain('Hale');
         expect(screen.getByTestId('knowledge-entry-kn-char-hale').textContent).toContain(
             'archivist → trespasser → author of the record'
@@ -1446,8 +1446,8 @@ describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
     // R9 — THE CONSISTENCY RULE, PINNED AS A LOOP. Three hand-written panes is how one keeps the request form
     // and another quietly loses it, so the assertion is the same for all three kinds and it asserts the SHAPE
     // (identical class family, identical testids), not just three titles.
-    it('gives all three subdirectories the identical edit affordances (R9)', () => {
-        for (const panel of ['characters', 'locations', 'items'] as const) {
+    it('gives all four subdirectories the identical edit affordances (R9)', () => {
+        for (const panel of ['characters', 'locations', 'items', 'skills'] as const) {
             const { unmount } = render(
                 <StoryView
                     view={fixtureView()}

@@ -36,9 +36,10 @@ afterEach(() => {
 describe('api — the workspace knowledge surface (T2, R1, W-DESK)', () => {
     it('reads ONE workspace\'s grouped entries from GET /v1/storyline/knowledge?story_id=', async () => {
         const surface = {
-            characters: [{ id: 'kn-char-hale', kind: 'characters', title: 'Hale' }],
-            locations: [{ id: 'kn-loc-stack', kind: 'locations', title: 'The sealed stack' }],
-            items: [{ id: 'kn-item-bell', kind: 'items', title: 'The harbour tide bell' }]
+            characters: [{ id: 'kn-char-hale', kind: 'characters', name: 'Hale' }],
+            locations: [{ id: 'kn-loc-stack', kind: 'locations', name: 'The sealed stack' }],
+            items: [{ id: 'kn-item-bell', kind: 'items', name: 'The harbour tide bell' }],
+            skills: [{ id: 'kn-skill-indexing', kind: 'skills', name: 'Index reading' }]
         };
 
         respondWith(surface);
@@ -56,7 +57,7 @@ describe('api — the workspace knowledge surface (T2, R1, W-DESK)', () => {
     // name a Story, so the difference lives in WHERE the id sits: a query for the workspace, a path for the
     // book. Two reads of one Story id, two different URLs, pinned side by side so a refactor cannot merge them.
     it("keeps the workspace read apart from the Story's 9-section knowledge tree", async () => {
-        respondWith({ characters: [], locations: [], items: [] });
+        respondWith({ characters: [], locations: [], items: [], skills: [] });
         await api.getWorkspaceKnowledge('story_1');
         const workspace = lastFetch();
 
@@ -72,7 +73,7 @@ describe('api — the workspace knowledge surface (T2, R1, W-DESK)', () => {
     // put a bare `?story_id=` on the wire and read as "filtered by nothing" against a route that treats an empty
     // scope as no scope. The client still asks — the blank is the caller's bug, and the URL says so plainly.
     it('sends no scope segment at all for a blank Story id, rather than a bare `?story_id=`', async () => {
-        respondWith({ characters: [], locations: [], items: [] });
+        respondWith({ characters: [], locations: [], items: [], skills: [] });
 
         await api.getWorkspaceKnowledge('   ');
 
@@ -82,7 +83,7 @@ describe('api — the workspace knowledge surface (T2, R1, W-DESK)', () => {
     // The scope goes through `URLSearchParams`, so an id that needs encoding is encoded — the same rule every
     // other query in the client follows, and the reason the value is never interpolated by hand.
     it('encodes the Story id in the scope parameter', async () => {
-        respondWith({ characters: [], locations: [], items: [] });
+        respondWith({ characters: [], locations: [], items: [], skills: [] });
 
         await api.getWorkspaceKnowledge('story 1');
 
@@ -105,8 +106,13 @@ describe('api — the workspace knowledge surface (T2, R1, W-DESK)', () => {
             subject: 'the harbour tide bell',
             brief: 'what it signals, and when it lies',
             // T4 — the row's field is `status`, and the canonical row carries NO requester field.
+            // T19 — `origin` and both projected read flags are required on the actual wire; the create
+            // route has not armed a queue row yet, so `work_item_ref` is omitted entirely.
             status: 'pending',
+            origin: 'author',
             story_id: 's1',
+            entry_missing: false,
+            target_missing: false,
             requested_at: '2026-11-09T10:00:00.000Z'
         };
 
@@ -133,6 +139,27 @@ describe('api — the workspace knowledge surface (T2, R1, W-DESK)', () => {
             // and the optional `brief` spread on, so a body that always carried `brief: undefined` would
             // serialise as a missing key either way — and the test below pins the no-brief case separately.
             body: '{"story_id":"s1","kind":"items","subject":"the harbour tide bell","brief":"what it signals, and when it lies"}'
+        });
+    });
+
+    // T11 — AN ENTITY ASK CARRIES THE ROW ID SEPARATELY. `target_id` is optional on the wire and
+    // sits between the subject and the brief, so a consumer of the body can tell "asked about this
+    // shelf" from "asked about this row"; the category-only body above sends no key at all.
+    it('carries an optional target_id after the subject, and omits it for a shelf-level ask', async () => {
+        respondWith({ request: { id: 'kreq_new', kind: 'items', subject: 'the bell', status: 'pending' } });
+
+        await api.createKnowledgeRequest({
+            story_id: 's1',
+            kind: 'items',
+            subject: 'the bell',
+            target_id: 'kn-item-bell',
+            brief: 'what it signals'
+        });
+
+        expect(lastFetch()).toEqual({
+            url: `${API_ROOT}/knowledge/requests`,
+            method: 'POST',
+            body: '{"story_id":"s1","kind":"items","subject":"the bell","target_id":"kn-item-bell","brief":"what it signals"}'
         });
     });
 
@@ -184,6 +211,37 @@ describe('api — the workspace knowledge surface (T2, R1, W-DESK)', () => {
         });
     });
 
+    // T11 — THE ENTRY DELETE AT THE WIRE. The shelf and the row are PATH segments (both encoded), the
+    // workspace and optional revision are QUERY parameters, and the answer is `{deleted:<id>}`. The
+    // revision is a row guard, not a page window: it rides after `story_id` and only when supplied.
+    it('deletes one entry from /knowledge/:kind/:id with the workspace and optional rev in the query', async () => {
+        respondWith({ deleted: 'kn-item-bell' });
+
+        expect(await api.deleteKnowledge('story_1', 'items', 'kn item/bell', 4)).toEqual({
+            deleted: 'kn-item-bell'
+        });
+        expect(lastFetch()).toEqual({
+            url: `${API_ROOT}/knowledge/items/kn%20item%2Fbell?story_id=story_1&rev=4`,
+            method: 'DELETE'
+        });
+
+        // No revision is no `rev` at all — the route's unconditional delete, not `rev=0`.
+        respondWith({ deleted: 'kn-char-hale' });
+        await api.deleteKnowledge('story_1', 'characters', 'kn-char-hale');
+        expect(lastFetch()).toEqual({
+            url: `${API_ROOT}/knowledge/characters/kn-char-hale?story_id=story_1`,
+            method: 'DELETE'
+        });
+
+        // The scope is dropped only when blank, exactly like the reads (`knowledgeQuery`'s rule).
+        respondWith({ deleted: 'kn-skill-indexing' });
+        await api.deleteKnowledge('   ', 'skills', 'kn-skill-indexing');
+        expect(lastFetch()).toEqual({
+            url: `${API_ROOT}/knowledge/skills/kn-skill-indexing`,
+            method: 'DELETE'
+        });
+    });
+
     // W-DESK's scope rule at the client: every knowledge verb named here takes the workspace, so no caller can
     // read or log Knowledge outside one. `getStoryKnowledge` keeps its path scope because it is the Story
     // projection's article tree, not the workspace's rows.
@@ -194,15 +252,26 @@ describe('api — the workspace knowledge surface (T2, R1, W-DESK)', () => {
             'getStoryKnowledge',
             'getWorkspaceKnowledge',
             'createKnowledgeRequest',
-            'listKnowledgeRequests'
+            'listKnowledgeRequests',
+            // T11 — the entry DELETE. It is a knowledge verb by name and by route, and it takes the
+            // workspace as its first argument (the query's `story_id`), so the rule below must name it.
+            'deleteKnowledge',
+            // T4 (2026-11-30) — the two category-level hold verbs. They are knowledge verbs by NAME and by route
+            // (`/stories/:id/knowledge/:kind/...`), so the scope rule below must account for them explicitly.
+            'stopKnowledge',
+            'resumeKnowledge'
         ]);
         // Arity is the proof: 1 (the workspace) and 1 (the body, which carries `story_id`) and 2 (the workspace
-        // plus page options). `api.ts` declares them as object-literal arrows, so `.length` counts real params.
+        // plus page options) and 2 (the Story plus the shelf kind). `api.ts` declares them as object-literal arrows,
+        // so `.length` counts real params.
         expect([
             api.getWorkspaceKnowledge.length,
             api.createKnowledgeRequest.length,
-            api.listKnowledgeRequests.length
-        ]).toEqual([1, 1, 2]);
+            api.listKnowledgeRequests.length,
+            api.stopKnowledge.length,
+            api.resumeKnowledge.length,
+            api.deleteKnowledge.length
+        ]).toEqual([1, 1, 2, 2, 2, 4]);
         expect(api.getStoryKnowledge.length).toBe(1);
     });
 });

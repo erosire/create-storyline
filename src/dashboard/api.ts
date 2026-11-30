@@ -130,6 +130,16 @@ export interface StoryRow {
     auto_approve: Cost[];
     active_runs: number;
     completion_proposed: boolean;
+    /**
+     * T4 / PER-PIECE LIFECYCLE (2026-11-30) — the knowledge shelves whose crew holds are stopped, as the WORKSPACE
+     * kind names them (`WorkspaceKnowledgeCategory`: `characters`, `locations`, `items`, `skills`).
+     *
+     * THE HOLD IS CATEGORY-LEVEL, NOT PER ENTRY. Characters, Locations, Items and Skills each have one independent on/off
+     * state: a Stop on a shelf materializes its holds and a Resume on that shelf re-arms only that shelf, so this list
+     * is what the rail reads to decide Resume-vs-Stop. The wire always sends an array (`[]` when nothing is held);
+     * the desk's row helper defaults it to `[]` so a pre-lifecycle fixture is the honest "no shelf held" frame.
+     */
+    stopped_knowledge: WorkspaceKnowledgeCategory[];
 }
 
 /**
@@ -1316,6 +1326,15 @@ export interface PhraseInstanceRow {
     started?: boolean;
     /** Whether THIS instance is signed off — the accept's per-instance half. */
     signed_off: boolean;
+    /**
+     * T4 / PER-PIECE LIFECYCLE (2026-11-30) — whether THIS phrase instance's crew hold is stopped.
+     *
+     * THE ROW ID IS THE ADDRESS. Two Summary instances may carry opposite states, so the rail's Stop/Resume control
+     * reads this boolean off the row it is drawn for and posts to `/phrases/:phraseId/stop|resume` with that same id.
+     * Optional for the additive-field convention: an older payload omits it, and the rail then treats the row as
+     * running (Stop), never as stopped-by-default.
+     */
+    stopped?: boolean;
     signed_off_at?: string | null;
     signed_off_by?: 'author' | 'auto' | null;
     /** This instance's own Seed provenance (`'custom'` paste | `'compiled'` copy). */
@@ -1710,7 +1729,8 @@ export interface LevelHistoryRow {
 }
 
 /**
- * §10.2 U-10 — the flavours the Author's queue can carry (findings, escalations, tool gaps).
+ * §10.2 U-10 — the flavours the Author's queue can carry (findings, escalations, tool gaps, structured
+ * questions).
  *
  * IDEAS (2026-11-29, final correction) — `'idea'` IS OFF THIS UNION, IN LOCKSTEP WITH THE SERVER. The kind used
  * to stay listed on the theory that an older server might still put one on the list, and the desk carried a
@@ -1718,27 +1738,73 @@ export interface LevelHistoryRow {
  * `server/api/contract.ts:QueueItemKind` — the contract this file mirrors — took the member out of its enum on
  * the same day, along with the swagger enum. It is safe in a way a STORED token is not (`pending_kind`'s
  * `'idea_selection'` stays, because books written before the change carry that word): a queue item is DERIVED
- * from findings, escalations and tool gaps at read time and is never stored, so a legacy book contributes no
- * `idea` item and there is no old row to read tolerantly.
+ * from findings, escalations, tool gaps and structured questions at read time and is never stored, so a legacy book
+ * contributes no `idea` item and there is no old row to read tolerantly.
+ *
+ * T12 (2026-11-30) — `'question'` APPENDS without disturbing the three operational kinds. A question is a
+ * DERIVED queue row like the others, and its payload is the structured `QueueQuestion` below rather than prose
+ * parsed out of `detail`. The member is added last so the existing order (`finding`, `escalation`, `tool_gap`)
+ * remains the order older surfaces already pin; the server's `QueueItemKind` contract gains the same member.
  *
  * WHY THE DESK STILL IGNORES A KIND IT CANNOT NAME (`AuthorQueue.tsx`): this list is also the desk's membership
  * test, so a row from an older build is dropped rather than drawn as a title over no controls — the same honest
  * outcome as before the rename, now with no dead `'idea'` branch to maintain.
  */
-export const QUEUE_ITEM_KINDS = ['finding', 'escalation', 'tool_gap'] as const;
+export const QUEUE_ITEM_KINDS = ['finding', 'escalation', 'tool_gap', 'question'] as const;
 export type QueueItemKind = (typeof QUEUE_ITEM_KINDS)[number];
 
 /**
- * U-10 / U-10a — one item on the Author's desk, aggregated across Stories. `title`/`detail`
- * are the EDITOR's rewrite (D-34a): the claim in the Author's reading surface, not the
- * reviewer's wording, because the queue is the loop-engineering aimed at the human.
+ * T12 — WHO a structured question is addressed to.
+ *
+ * `'author'` is the only target this desk may answer; the agent targets are carried so a question row can be
+ * rendered defensively (`waiting on <target>`) without inventing a second client-side audience model. The
+ * server's target-aware delivery and agent answer passes are a separate worker's scope.
+ */
+export type QuestionTarget = 'author' | 'writer' | 'editor' | 'critic' | 'reader' | 'researcher';
+
+/**
+ * T12 — one selectable answer a question offers. `id` is the LITERAL the server validates on the answer route,
+ * so the desk submits this value — never the option's array index, which is not an identity.
+ */
+export interface QuestionOption {
+    id: string;
+    label: string;
+}
+
+/**
+ * T12 — the structured question payload a `QueueItem` of kind `'question'` carries.
+ *
+ * WHY IT IS NOT PARSED FROM THE ROW'S PROSE: the escalation path printed a free-text request and accepted a
+ * sentence in reply; a numbered list embedded in `detail` would make the option literals the desk submits depend
+ * on client-side parsing. The wire names the prompt, its optional context, the target, and the exact option ids
+ * and labels, so the form renders one native radio per option and sends the chosen `id` verbatim.
+ *
+ * `asker_role` is never `'author'` (an Author does not ask itself), and `asker_role_name` is the server's display
+ * string for that role when the row needs to name who asked.
+ */
+export interface QueueQuestion {
+    prompt: string;
+    context?: string;
+    target: QuestionTarget;
+    options: QuestionOption[];
+    asker_role?: Exclude<QuestionTarget, 'author'>;
+    asker_role_name?: string;
+}
+
+/**
+ * U-10 / U-10a — one item on the Author's desk, aggregated across Stories. For the operational kinds,
+ * `title`/`detail` are the EDITOR's rewrite (D-34a): the claim in the Author's reading surface, not the
+ * reviewer's wording, because the queue is the loop-engineering aimed at the human. A `question` row is the
+ * exception with its own structured payload (`question`): its prompt and context are rendered from there, not
+ * from the operational `title`/`detail` fields.
  */
 export interface QueueItem {
     kind: QueueItemKind;
     /**
      * T5 (additive) — the FINDING's claim type, on the `finding` rows only. It cannot be called `kind`:
      * that field is already this row's queue discriminator (`QUEUE_ITEM_KINDS`: 'finding' | 'escalation' |
-     * 'tool_gap'). Absent on the other two flavours, and `'issue'` for a finding raised before the field existed.
+     * 'tool_gap' | 'question'). Absent on the other flavours, and `'issue'` for a finding raised before the field
+     * existed.
      *
      * T3 — typed as the dashboard's `FindingKindWire` rather than the shared enum, for the reason named
      * there: the proposal token is mid-rename server-side, and this row's ONLY consumer is
@@ -1753,6 +1819,47 @@ export interface QueueItem {
     evidence: string;
     cost?: Cost;
     created_at: string;
+    /**
+     * T12 — the structured payload of a `kind: 'question'` row. Optional on the type because the queue is a
+     * discriminated union carried by a flat record: every other kind answers no `question`, and a question row
+     * from an older build may carry none at all. The desk renders a question from THIS field and never parses
+     * `title`/`detail` into options; a missing payload is dropped by the queue's served-row filter.
+     */
+    question?: QueueQuestion;
+}
+
+/**
+ * T12 — the body of `POST /stories/:storyId/questions/:questionId/answer`.
+ *
+ * BOTH FIELDS ARE OPTIONAL ON THE WIRE because the answer may be one option, free text, or both. The desk
+ * builds the body with the keys it actually has: it OMITS `option_id` when no radio is selected and OMITS
+ * `custom` when the trimmed text is blank. An empty body is refused client-side; the server owns literal,
+ * staleness and ownership validation.
+ */
+export interface AnswerQuestionInput {
+    option_id?: string;
+    custom?: string;
+}
+
+/**
+ * T12 — what the answer route answers: the settled question, its task, and the answer record the server wrote.
+ *
+ * `state: 'done'` is the one receipt state this client accepts; `directive_id` is the delivery leg the server
+ * owns, and `answer.option_id` is `null` when the Author answered in prose only.
+ */
+export interface AnswerQuestionReceipt {
+    question_id: string;
+    task_id: string;
+    state: 'done';
+    answer: {
+        option_id: string | null;
+        custom: string;
+        answered_by: string;
+        answered_by_run?: string;
+        answered_at: string;
+        directive_id?: string;
+    };
+    directive_id: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -1945,7 +2052,7 @@ export interface StoryKnowledgeTree {
 // ---------------------------------------------------------------------------
 // T2 (2026-11-28) / W-DESK (2026-11-29) — THE WORKSPACE KNOWLEDGE SURFACE
 //
-// THREE ROUTES, ONE SURFACE, AND ONE WORKSPACE PER CALL:
+// FOUR ROUTES, ONE SURFACE, AND ONE WORKSPACE PER CALL:
 //   * `GET  /knowledge?story_id=`           → the entries, grouped by canonical kind
 //   * `POST /knowledge/requests`            → a request for knowledge the Researcher has not been asked for
 //   * `GET  /knowledge/requests?story_id=`  → every request and where it stands
@@ -1993,6 +2100,8 @@ export interface WorkspaceKnowledgeSurface {
     characters: WorkspaceKnowledgeEntry[];
     locations: WorkspaceKnowledgeEntry[];
     items: WorkspaceKnowledgeEntry[];
+    /** T11 — the abilities shelf. REQUIRED like its three siblings: a missing key is a broken read. */
+    skills: WorkspaceKnowledgeEntry[];
     /** True when the knowledge store could not answer at all (the read is a partial, not an empty). */
     degraded?: boolean;
 }
@@ -2025,6 +2134,12 @@ export interface KnowledgeRequestInput {
     story_id: string;
     kind: WorkspaceKnowledgeCategory;
     subject: string;
+    /**
+     * T11 — the entry the ask is ABOUT, when the Author asked from an open entity. It is the id half
+     * of the exact `(kind, target_id)` address: the server records it on the request, and the requests
+     * list resolves it against the loaded frame. A shelf-level request omits it entirely.
+     */
+    target_id?: string;
     brief?: string;
 }
 
@@ -2110,7 +2225,7 @@ export interface KnowledgeRequestList {
 }
 
 /**
- * The frame the three knowledge panes and the request form read: the entries (or `null` while the read
+ * The frame the four knowledge panes and the request bar read: the entries (or `null` while the read
  * has not landed / refused), the requests, and the read's own refusal.
  *
  * WHY A SEPARATE FRAME OBJECT RATHER THAN FIELDS ON `StoryViewData`. `StoryViewData` is one STORY's
@@ -2631,7 +2746,41 @@ export interface ApiClient {
     setGlobalMaxConcurrent(limit: number): Promise<LoopSettings>;
     patchStory(storyId: string, patch: StoryPatch): Promise<StoryRow>;
     stop(storyId: string): Promise<StoryRow>;
-    resume(storyId: string): Promise<StoryRow>;
+    /**
+     * T4 (2026-11-30) — STOP ONE PHRASE INSTANCE (`POST /stories/:id/phrases/:phraseId/stop`).
+     *
+     * The per-piece half of P8. A Stop on the workspace halts everything, but the Author also stops one row without
+     * stopping its siblings: the id is the `PhraseInstanceRow.id`, never the phrase kind, because two instances of
+     * one kind carry two independent holds. The route refreshes the normal Story/phrase state; this client types the
+     * body as `unknown` because the store's `mutate` re-reads every projection the UI renders.
+     */
+    stopPhrase(storyId: string, phraseId: string): Promise<unknown>;
+    /** T4 — RESUME ONE PHRASE INSTANCE (`POST /stories/:id/phrases/:phraseId/resume`); the other holds stay stopped. */
+    resumePhrase(storyId: string, phraseId: string): Promise<unknown>;
+    /**
+     * T4 — STOP ONE KNOWLEDGE SHELF (`POST /stories/:id/knowledge/:kind/stop`).
+     *
+     * `kind` is the workspace category (`WorkspaceKnowledgeCategory`), not an entry id: Characters, Locations and
+     * Items and Skills are the four independent holds. Invalid kinds are the route's refusal, never a client-side guess.
+     */
+    stopKnowledge(storyId: string, kind: WorkspaceKnowledgeCategory): Promise<unknown>;
+    /** T4 — RESUME ONE KNOWLEDGE SHELF (`POST /stories/:id/knowledge/:kind/resume`). */
+    resumeKnowledge(storyId: string, kind: WorkspaceKnowledgeCategory): Promise<unknown>;
+    /**
+     * T11 — DELETE ONE KNOWLEDGE ENTRY (`DELETE /knowledge/:kind/:id?story_id=&rev=`).
+     *
+     * The id is the ENTRY's, never a name: two shelves can hold two rows called "Reading", and a
+     * delete addressed by name would remove whichever the server happened to find first. `rev` is
+     * optional and, when supplied, is the revision the Author was looking at — the route's own
+     * concurrency guard. The answer is `{deleted:<id>}`, which the store uses to re-read the frame
+     * and the request list; the desk never removes the row optimistically.
+     */
+    deleteKnowledge(
+        storyId: string,
+        kind: WorkspaceKnowledgeCategory,
+        entryId: string,
+        rev?: number
+    ): Promise<{ deleted: string }>;
     clearPending(storyId: string): Promise<StoryRow>;
     /**
      * U-16 / S2 — signs the CURRENT phase (or the named instance). The route refuses NOTHING except L-33's phase
@@ -2675,6 +2824,15 @@ export interface ApiClient {
      * even when the sentence never spells out a chapter or plotline.
      */
     sendDirective(storyId: string, text: string, refs?: string[]): Promise<StoryRow>;
+    /**
+     * T12 — answer ONE structured question, addressed by the question row's `id`.
+     *
+     * The body is the wire's own `AnswerQuestionInput`: the caller omits `option_id` when no option was chosen
+     * and omits `custom` when the prose box is blank. This route is the question form's only write — it records
+     * the answer (and the server's delivery directive) without the client calling `sendDirective`, which stays
+     * the operational escalation's channel. The route answers the receipt the form treats as success.
+     */
+    answerQuestion(storyId: string, questionId: string, input: AnswerQuestionInput): Promise<AnswerQuestionReceipt>;
     /** L-26 — the Author's acceptance is what closes the leftovers (L-25b). */
     acceptCompletion(storyId: string): Promise<StoryRow>;
     /** D-17b — the assignment list, replaceable wholesale (the count is the Author's call). */
@@ -2790,6 +2948,23 @@ function knowledgeQuery(storyId?: string, options?: PageOptions): string {
     const scope = (storyId ?? '').trim();
 
     return queryString({ ...pageParams(options), story_id: scope.length === 0 ? undefined : scope });
+}
+
+/**
+ * T11 — the scope plus optional revision for the entry DELETE.
+ *
+ * KEY ORDER IS THE CONTRACT: `story_id` first, then `rev` only when a finite number was supplied.
+ * `rev` is deliberately not folded into `PageOptions` (it is a row revision, not a window) and is
+ * never coerced from a string: a caller with no revision sends no `rev`, which is the route's
+ * unconditional delete rather than a guess at `0`.
+ */
+function knowledgeDeleteQuery(storyId?: string, rev?: number): string {
+    const scope = (storyId ?? '').trim();
+
+    return queryString({
+        story_id: scope.length === 0 ? undefined : scope,
+        rev: typeof rev === 'number' && Number.isFinite(rev) ? String(rev) : undefined
+    });
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -3126,6 +3301,14 @@ export const api: ApiClient = {
         request<KnowledgeRequestList>(`/knowledge/requests${knowledgeQuery(storyId, options)}`).then(
             (answer) => answer.requests
         ),
+    // T11 — THE ENTRY DELETE, and the address is `(kind, id)`, never a name. The path carries the
+    // shelf and the row (both encoded), and the workspace plus optional revision ride the query
+    // (`knowledgeDeleteQuery`). The route answers `{deleted:<id>}`; the store uses that answer and
+    // then re-reads both workspace reads, so a refusal leaves every row exactly where it was.
+    deleteKnowledge: (storyId, kind, entryId, rev) =>
+        del<{ deleted: string }>(
+            `/knowledge/${encodeURIComponent(kind)}/${encodeURIComponent(entryId)}${knowledgeDeleteQuery(storyId, rev)}`
+        ),
     listAgents: () => request<AgentStatusRow[]>('/agents'),
     listAgentModels: () => request<AgentModelCatalog>('/agents/models'),
     listAgentThreads: (kind, options) =>
@@ -3137,7 +3320,17 @@ export const api: ApiClient = {
     setGlobalMaxConcurrent: (limit) => patch<LoopSettings>('/loop', { global_max_concurrent: limit }),
     patchStory: (storyId, body) => patch<StoryRow>(storyPath(storyId), body),
     stop: (storyId) => post<StoryRow>(storyPath(storyId, '/stop')),
-    resume: (storyId) => post<StoryRow>(storyPath(storyId, '/resume')),
+    // T4 (2026-11-30) — THE PER-PIECE LIFECYCLE ROUTES. Each one POSTs to the exact row/category it acts on and
+    // carries no body: the address IS the payload. The old whole-Story `/resume` verb is deliberately absent — the
+    // workspace can be stopped as a whole but resumed only piece by piece.
+    stopPhrase: (storyId, phraseId) =>
+        post<unknown>(storyPath(storyId, `/phrases/${encodeURIComponent(phraseId)}/stop`)),
+    resumePhrase: (storyId, phraseId) =>
+        post<unknown>(storyPath(storyId, `/phrases/${encodeURIComponent(phraseId)}/resume`)),
+    stopKnowledge: (storyId, kind) =>
+        post<unknown>(storyPath(storyId, `/knowledge/${encodeURIComponent(kind)}/stop`)),
+    resumeKnowledge: (storyId, kind) =>
+        post<unknown>(storyPath(storyId, `/knowledge/${encodeURIComponent(kind)}/resume`)),
     clearPending: (storyId) => post<StoryRow>(storyPath(storyId, '/clear-pending')),
     // T12 — the row PLUS `lock_receipt` (additive, see `PhaseLockReceipt`). The desk reads the receipt for the
     // accept's own account and its advisories (`story-contract.phaseLockReceiptNotice` / `signoffAdvisoriesOf`).
@@ -3190,6 +3383,12 @@ export const api: ApiClient = {
         post<StoryRow>(storyPath(storyId, '/summary/revise'), note === undefined ? {} : { note }),
     sendDirective: (storyId, text, refs) =>
         post<StoryRow>(storyPath(storyId, '/directives'), refs && refs.length > 0 ? { text, refs } : { text }),
+    // T12 — the structured question's ONLY write. The path carries the exact question row id; the body is the
+    // caller's discriminated answer (`option_id` and/or `custom`, both omitted when absent), and the route answers
+    // the `AnswerQuestionReceipt` the form clears its choice on. No `refs` and no directive body: the server owns
+    // delivery, and an operational escalation keeps using `sendDirective` above.
+    answerQuestion: (storyId, questionId, input) =>
+        post<AnswerQuestionReceipt>(storyPath(storyId, `/questions/${encodeURIComponent(questionId)}/answer`), input),
     acceptCompletion: (storyId) => post<StoryRow>(storyPath(storyId, '/complete')),
     assignTemplates: (storyId, template_ids) => post<StoryRow>(storyPath(storyId, '/templates'), { template_ids }),
     patchGoal: (storyId, body) => patch<GoalSurface>(storyPath(storyId, '/goal'), body),

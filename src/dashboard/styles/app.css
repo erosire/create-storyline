@@ -820,6 +820,40 @@
     cursor: pointer;
 }
 
+/* WORKSPACE SETTINGS (2026-11-30) — the gear owns the row's second column, so the title/badge half stops at it
+   instead of running underneath. The row still reads as one line: title left, gear right, controls below. */
+.story-row--settings .story-row__open {
+    grid-column: 1;
+}
+
+.story-row__settings {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.story-row__settings:hover,
+.story-row__settings:focus-visible {
+    border-color: var(--line-strong);
+    color: var(--text-strong);
+}
+
+.story-row__settings[data-active='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
 .story-row__title {
     flex: 1;
     min-width: 0;
@@ -923,10 +957,6 @@
 
 .badge--completed {
     color: var(--finished);
-}
-
-.badge--stopped {
-    color: var(--halt);
 }
 
 .levels {
@@ -1259,6 +1289,64 @@
     flex: 1;
     min-width: 0;
     padding: 7px 9px;
+    font-size: 12px;
+}
+
+/* T12 — a structured question's surface. The radio group is a real fieldset/legend (the legend is the group's
+   accessible name), one row per wire option in the order the server sent, and the custom box sits under it as an
+   alternative or an addition. The existing `.queue-item__answer` row is reused so the input and Answer button keep
+   the escalation's shape; only the vertical stack in front of it is new. */
+.queue-item__question-answer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.queue-item__question-answer .queue-item__answer {
+    margin-top: 0;
+}
+
+.queue-item__options {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.queue-item__options-legend {
+    padding: 0;
+    color: var(--dim);
+    font-size: 10.5px;
+    font-weight: 650;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.queue-item__option {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.queue-item__option input {
+    margin: 2px 0 0;
+    accent-color: var(--accent);
+}
+
+.queue-item__option input:disabled {
+    cursor: default;
+}
+
+/* T12 — an agent-target question that reached this desk defensively: it names the target and carries no form. */
+.queue-item__waiting {
+    margin: 6px 0 0;
+    color: var(--muted);
     font-size: 12px;
 }
 
@@ -2186,6 +2274,113 @@
 .outline-rename:focus-visible {
     color: var(--text-strong);
     border-color: var(--accent);
+}
+
+/* T4 (2026-11-30) — THE PER-ROW STOP/RESUME PRESS.
+
+   It is a SIBLING of the phrase header (nested buttons are invalid) and sits in the same top-right action cluster
+   as the label press. The colour is the action's own — urgent for Stop, finished for Resume — so the state survives
+   greyscale, and the visible word is exactly `Stop` / `Resume`; the tooltip names the row. On a knowledge shelf row it
+   is an in-flow control beside the navigation button, because the row is a flex row and there is no absolute cluster
+   to share. */
+.outline-lifecycle {
+    padding: 1px 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    font: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+        color 120ms linear,
+        border-color 120ms linear,
+        background 120ms linear;
+}
+
+.outline-phase > .outline-lifecycle {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+}
+
+/* The label press is already at the right edge; the lifecycle press takes the slot left of it. A row with only the
+   lifecycle press (a host that wires no rename) keeps the corner. */
+.outline-phase:has(.outline-rename) > .outline-lifecycle {
+    right: 54px;
+}
+
+/* Reserve the cluster's width inside the header so a long name is ellipsised rather than printed underneath the
+   presses. The 96px is the two compact buttons plus their gutter at this type size. */
+.outline-phase:has(> .outline-lifecycle) > .outline-item--phrase {
+    padding-right: 60px;
+}
+
+.outline-phase:has(.outline-rename) > .outline-item--phrase {
+    padding-right: 100px;
+}
+
+.outline-lifecycle[data-action='stop'] {
+    border-color: var(--urgent);
+    color: var(--urgent);
+}
+
+.outline-lifecycle[data-action='stop']:hover,
+.outline-lifecycle[data-action='stop']:focus-visible {
+    background: var(--urgent-bg);
+}
+
+.outline-lifecycle[data-action='resume'] {
+    border-color: var(--finished);
+    color: var(--finished);
+}
+
+.outline-lifecycle[data-action='resume']:hover,
+.outline-lifecycle[data-action='resume']:focus-visible {
+    background: var(--finished-bg);
+}
+
+/* T4 — a knowledge shelf is its navigation button plus its own hold, on ONE line. The button keeps the row's full
+   width minus the compact press; the press never shrinks and never overlaps the name. */
+.outline-folder-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.outline-folder-row > .outline-item {
+    flex: 1;
+    min-width: 0;
+}
+
+/* T11 — the shelf row is a block: its navigation row is the flex line (`outline-folder-row`) and its entity
+   children are a block list below it. The disclosure is a compact sibling of the navigation button, so a press
+   on it folds WITHOUT selecting the shelf (the requirement is a visible list that can be collapsed). */
+.outline-folder {
+    display: block;
+    list-style: none;
+}
+
+.outline-disclosure {
+    flex: 0 0 auto;
+    width: 18px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.outline-disclosure:hover,
+.outline-disclosure:focus-visible {
+    color: var(--text-strong);
+}
+
+.outline-folder-row > .outline-lifecycle {
+    flex: none;
 }
 
 /* A row with BOTH presses (a started CUSTOM phrase: label, delete) — the delete takes the slot left of the label

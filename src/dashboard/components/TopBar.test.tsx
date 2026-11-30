@@ -1,9 +1,10 @@
 // U-3 (the cord is always reachable) + U-11 (progress reads as story, never as an idle spinner) +
 // L-34's split of the waits. The header is ONE WORD ("Idle" / "Working" / "Awaiting you" /
 // "Stuck"); the click opens the dialog with the to-do list and the kill switch.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { TopBar } from './TopBar';
+import { ApiError } from '../api';
 import { click, renderShell, storyRow } from '../testing/shell-fakes';
 
 function rows() {
@@ -203,5 +204,25 @@ describe('TopBar — one word, and the dialog behind it (U-3 / U-11)', () => {
 
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(screen.getByTestId('crew-status').getAttribute('aria-expanded')).toBe('false');
+    });
+
+    // T15 — the shell's one asynchronous refusal line is a live status, not painted prose. `role="alert"` makes
+    // the server's sentence announced when it lands; the existing dismiss verb still removes it.
+    it('announces the refusal line as an alert and dismisses it through the existing verb', async () => {
+        const { store } = await renderShell(<TopBar />, rows(), [], {
+            listStories: vi.fn(async () => {
+                throw new ApiError(503, 'the workspace list refused');
+            })
+        });
+
+        const alert = screen.getByRole('alert');
+
+        expect(alert.getAttribute('data-testid')).toBe('error-line');
+        expect(alert.textContent).toContain('the workspace list refused');
+
+        await click(within(alert).getByRole('button', { name: 'dismiss' }));
+
+        expect(store.getSnapshot().error).toBeNull();
+        expect(screen.queryByRole('alert')).toBeNull();
     });
 });

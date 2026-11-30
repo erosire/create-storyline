@@ -142,7 +142,45 @@ export function sortStories(stories: StoryRow[]): StoryRow[] {
     return [...stories].sort((a, b) => storyRank(a) - storyRank(b) || a.id.localeCompare(b.id));
 }
 
-export function StoriesPanel() {
+/**
+ * The gear that opens the workspace's Settings pane.
+ *
+ * WORKSPACE SETTINGS (2026-11-30) — Settings used to be a worded row at the foot of the rail. It configures the
+ * WORKSPACE, so it belongs on the workspace's own row, in the corner the status badge used to share. A gear needs no
+ * word: the row is already named by its title, and the destination is the same `{panel:'settings'}` the old row
+ * emitted. Accessible, not decorative — the button around it carries the name.
+ */
+function SettingsGear() {
+    return (
+        <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            focusable="false"
+        >
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+    );
+}
+
+export interface StoriesPanelProps {
+    /**
+     * The gear's verb: open the Settings pane of `storyId`'s workspace. Unbound means no gear is drawn, the same rule
+     * every other optional rail verb follows.
+     */
+    onOpenSettings?: (storyId: string) => void;
+    /** One workspace is on screen with its Settings pane open. */
+    settingsOpen?: boolean;
+}
+
+export function StoriesPanel({ onOpenSettings, settingsOpen = false }: StoriesPanelProps = {}) {
     const store = useDashboardStore();
     const { stories, storiesHasMore, activeStoryId, selectedAgent } = useDashboard();
     // WORKSPACE CREATE (2026-11-30) — the dialog's open state lives HERE, with the press that opens it, the same way
@@ -196,7 +234,7 @@ export function StoriesPanel() {
                     return (
                         <li
                             key={row.id}
-                            className="story-row"
+                            className={`story-row${onOpenSettings === undefined ? '' : ' story-row--settings'}`}
                             data-story={row.id}
                             data-tone={tone}
                             data-phase={row.phase}
@@ -241,15 +279,39 @@ export function StoriesPanel() {
                                     <span className="story-row__attention" data-tone={attention.tone}>
                                         {attention.label}
                                     </span>
-                                ) : (
+                                ) : row.status === 'stopped' ? null : (
                                     <span className={`badge badge--${row.status}`} data-tone={tone}>
                                         {STATUS_LABELS[row.status]}
                                     </span>
                                 )}
                             </button>
 
+                            {/* WORKSPACE SETTINGS (2026-11-30) — the gear takes the corner the `stopped` badge
+                                used to occupy. It is a sibling of the open button, never a child: a button inside a
+                                button is not a control a browser will fire on its own, and the gear is a verb about
+                                the workspace rather than a second way to open it. */}
+                            {onOpenSettings === undefined ? null : (
+                                <button
+                                    type="button"
+                                    className="story-row__settings"
+                                    data-testid={`story-row-settings-${row.id}`}
+                                    data-active={active && settingsOpen ? 'true' : 'false'}
+                                    aria-label="Settings"
+                                    title={`${row.title} settings — the auto-approve dial, the Editor lock and the Plotlines pipeline`}
+                                    onClick={() => onOpenSettings(row.id)}
+                                >
+                                    <SettingsGear />
+                                </button>
+                            )}
+
                             {/* U-3 / P1: the row is navigation; its controls are for the Story the
-                                Author has actually opened. A closed Story needs no Stop/Delete row. */}
+                                Author has actually opened. A closed Story needs no Stop/Delete row.
+
+                                T4 (2026-11-30) — NO WORKSPACE-LEVEL RESUME. A workspace can be STOPPED as a whole
+                                (the cord halts every piece and materializes every hold), but there is nothing to
+                                "resume everything" back to: each phrase instance and each knowledge shelf is resumed
+                                on its own row in the outline. The old button here re-armed the whole Story, which is
+                                the aggregate resume the request retires. */}
                             {active ? (
                                 <span className="story-row__controls" data-slot="controls">
                                     {row.status === 'ready' || row.active_runs > 0 ? (
@@ -260,16 +322,6 @@ export function StoriesPanel() {
                                             onClick={() => void store.stop(row.id)}
                                         >
                                             Stop
-                                        </button>
-                                    ) : null}
-                                    {row.status === 'stopped' ? (
-                                        <button
-                                            type="button"
-                                            className="button button--resume"
-                                            title="hand the workspace back to the sweep (L-27)"
-                                            onClick={() => void store.resume(row.id)}
-                                        >
-                                            Resume
                                         </button>
                                     ) : null}
                                     {row.status === 'pending' && row.pending_kind !== 'drained' ? (

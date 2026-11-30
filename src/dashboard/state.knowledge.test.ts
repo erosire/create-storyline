@@ -3,7 +3,7 @@ import { ApiError, UNREAD_WORKSPACE_KNOWLEDGE, type ApiClient, type WorkspaceKno
 // The two ROW types are the dashboard's canonical mirrors (`types.ts`), not `api.ts` exports: `api.ts` imports them
 // to describe its own verbs, and a test that asked `api.ts` for them would be reading a wire module for a shape the
 // wire module only borrows.
-import type { WorkspaceKnowledgeEntry, WorkspaceKnowledgeRequest } from '../types';
+import type { WorkspaceKnowledgeCategory, WorkspaceKnowledgeEntry, WorkspaceKnowledgeRequest } from '../types';
 import { fakeHarness, storyRow } from './testing/shell-fakes';
 import { fixtureKnowledgeEntries, fixtureKnowledgeRequests } from './testing/story-fixtures';
 
@@ -48,6 +48,16 @@ async function flush(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+/** A promise whose settlement the test owns — used to hold a pre-delete read in flight across the delete. */
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((settle) => {
+        resolve = settle;
+    });
+
+    return { promise, resolve };
+}
+
 /**
  * `s1` answers with the fixture rows; `s2` answers with THE SAME ROWS TAGGED, so a frame that leaked rows between
  * workspaces is visible as an exact-equality failure rather than as two arrays that happen to look alike.
@@ -60,13 +70,14 @@ function surfaceFor(storyId: string): WorkspaceKnowledgeSurface {
     const stamp = (row: WorkspaceKnowledgeEntry): WorkspaceKnowledgeEntry => ({
         ...row,
         id: `${row.id}@${storyId}`,
-        title: `${row.title} (${storyId})`
+        name: `${row.name} (${storyId})`
     });
 
     return {
         characters: base.characters.map(stamp),
         locations: base.locations.map(stamp),
-        items: base.items.map(stamp)
+        items: base.items.map(stamp),
+        skills: base.skills.map(stamp)
     };
 }
 
@@ -104,6 +115,23 @@ function knowledgeHarness() {
 
             return requests[storyId] ?? requestsFor(storyId);
         }),
+        // T11 — THE ENTRY DELETE MUTATES THE FAKE SERVER, not just the store. The assertion "exactly
+        // one row left and its siblings stayed" is only meaningful if the refreshed GET disagrees with
+        // the old frame; a fake that returned the same surface would pass whichever row the store
+        // removed by hand. The request list is re-read too, and is deliberately left unchanged here so
+        // the test can prove the delete did not rewrite a fulfilment id.
+        deleteKnowledge: vi.fn(
+            async (storyId: string, kind: WorkspaceKnowledgeCategory, entryId: string) => {
+                const current = surfaces[storyId] ?? surfaceFor(storyId);
+
+                surfaces[storyId] = {
+                    ...current,
+                    [kind]: current[kind].filter((row) => row.id !== entryId)
+                };
+
+                return { deleted: entryId };
+            }
+        ),
         // The stream double keeps the callback so a case below can fire a tick by hand instead of racing an poll.
         subscribeEvents: vi.fn((listener: (kind: string, storyId?: string) => void) => {
             streamListener = listener;
@@ -217,7 +245,7 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
         const extra: WorkspaceKnowledgeEntry = {
             ...surfaces.s1.characters[0]!,
             id: 'kn-char-marlow',
-            title: 'Marlow',
+            name: 'Marlow',
             rev: 2
         };
 
@@ -400,6 +428,33 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
             expect(store.getSnapshot().workspaceKnowledge).toEqual({ s1: frame('s1'), s2: frame('s2') });
         });
 
+        it('forwards the selected entity id as target_id, and omits it for a category-only ask', async () => {
+            const { client, store } = knowledgeHarness();
+
+            await store.openStory('s1');
+            await flush();
+
+            await store.requestKnowledge({
+                kind: 'items',
+                subject: 'what the bell signals',
+                target_id: 'kn-item-bell'
+            });
+            await store.requestKnowledge({ kind: 'items', subject: 'another tide bell' });
+            await flush();
+
+            expect(callsOf(client, 'createKnowledgeRequest')).toEqual([
+                [
+                    {
+                        kind: 'items',
+                        subject: 'what the bell signals',
+                        target_id: 'kn-item-bell',
+                        story_id: 's1'
+                    }
+                ],
+                [{ kind: 'items', subject: 'another tide bell', story_id: 's1' }]
+            ]);
+        });
+
         it('files nothing when no workspace is open, and re-reads nothing', async () => {
             const { client, store } = knowledgeHarness();
 
@@ -418,6 +473,179 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
             expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([]);
             expect(callsOf(client, 'listKnowledgeRequests')).toEqual([]);
             expect(store.getSnapshot().workspaceKnowledge).toEqual({});
+        });
+    });
+
+    describe('the entry delete (T11)', () => {
+        it('removes exactly the addressed row from the refreshed frame and leaves its siblings standing', async () => {
+            const { client, store, surfaces } = knowledgeHarness();
+
+            await store.openStory('s1');
+            await flush();
+
+            const outcome = await store.deleteKnowledge('s1', 'characters', 'kn-char-hale', 1);
+
+            // The client got the whole address, revision included. No name, no index, no second row.
+            expect(callsOf(client, 'deleteKnowledge')).toEqual([['s1', 'characters', 'kn-char-hale', 1]]);
+            expect(outcome).toEqual({ ok: true, deleted: 'kn-char-hale' });
+            // Both workspace reads re-ran — the entries because one row left, the requests because a
+            // fulfilled request may now point at nothing.
+            expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s1']]);
+            expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s1']]);
+
+            // The refreshed frame: ONE character gone, the other two standing, and the other shelves
+            // byte-identical. The fake server was mutated, so this is the read's answer, not a patch.
+            expect(store.getSnapshot().workspaceKnowledge.s1?.entries?.characters.map((row) => row.id)).toEqual([
+                'kn-char-curator',
+                'kn-char-vance'
+            ]);
+            expect(store.getSnapshot().workspaceKnowledge.s1?.entries?.locations).toEqual(
+                surfaces.s1.locations
+            );
+            expect(store.getSnapshot().workspaceKnowledge.s1?.entries?.items).toEqual(surfaces.s1.items);
+            expect(store.getSnapshot().workspaceKnowledge.s1?.entries?.skills).toEqual(surfaces.s1.skills);
+            // The request list is the server's, not rewritten to drop a reference to the deleted row.
+            expect(store.getSnapshot().workspaceKnowledge.s1?.requests).toEqual(requestsFor('s1'));
+        });
+
+        it('settles a pre-delete refresh before starting the post-delete read, so stale rows cannot win', async () => {
+            const { client, store, surfaces, requests } = knowledgeHarness();
+
+            await store.openStory('s1');
+            await flush();
+
+            const staleEntries = deferred<WorkspaceKnowledgeSurface>();
+            const staleRequests = deferred<WorkspaceKnowledgeRequest[]>();
+            const freshEntries = deferred<WorkspaceKnowledgeSurface>();
+            const freshRequests = deferred<WorkspaceKnowledgeRequest[]>();
+            const preDeleteEntries = surfaces.s1;
+            const preDeleteRequests = requests.s1;
+            let entryReads = 0;
+            let requestReads = 0;
+
+            // Two calls per route are expected: the held pre-delete refresh, then the delete's own
+            // post-delete read. `freshEntries` stays open until the test releases it.
+            client.getWorkspaceKnowledge = vi.fn(() => {
+                entryReads += 1;
+
+                return entryReads === 1 ? staleEntries.promise : freshEntries.promise;
+            });
+            client.listKnowledgeRequests = vi.fn(() => {
+                requestReads += 1;
+
+                return requestReads === 1 ? staleRequests.promise : freshRequests.promise;
+            });
+
+            // A refresh is already in flight BEFORE the delete; its answers are the pre-delete snapshot.
+            void store.readWorkspaceKnowledge('s1');
+            await flush();
+            expect({ entryReads, requestReads }).toEqual({ entryReads: 1, requestReads: 1 });
+
+            const latestRequests = requestsFor('s1').map((row) => ({
+                ...row,
+                note: 're-read after the delete',
+                updated_at: '2026-12-01T00:00:00.000Z'
+            }));
+
+            client.deleteKnowledge = vi.fn(
+                async (storyId: string, kind: WorkspaceKnowledgeCategory, entryId: string) => {
+                    const current = surfaces[storyId] ?? surfaceFor(storyId);
+
+                    surfaces[storyId] = {
+                        ...current,
+                        [kind]: current[kind].filter((row) => row.id !== entryId)
+                    };
+                    requests[storyId] = latestRequests;
+
+                    return { deleted: entryId };
+                }
+            );
+
+            let deletionSettled = false;
+            const deletion = store.deleteKnowledge('s1', 'characters', 'kn-char-hale', 1).then((outcome) => {
+                deletionSettled = true;
+
+                return outcome;
+            });
+
+            await flush();
+            // The delete succeeded server-side, but the store is waiting on the stale flight instead of
+            // coalescing its replacement into it; no post-delete request has been issued yet.
+            expect(deletionSettled).toBe(false);
+            expect({ entryReads, requestReads }).toEqual({ entryReads: 1, requestReads: 1 });
+
+            // Release the stale answers. Their patches land first — the deleted row is visible again — and
+            // only then does the delete start genuinely fresh reads.
+            staleEntries.resolve(preDeleteEntries);
+            staleRequests.resolve(preDeleteRequests);
+            await flush();
+
+            expect(store.getSnapshot().workspaceKnowledge.s1?.entries?.characters.map((row) => row.id)).toContain(
+                'kn-char-hale'
+            );
+            expect(store.getSnapshot().workspaceKnowledge.s1?.requests).toEqual(preDeleteRequests);
+            expect(deletionSettled).toBe(false);
+            expect({ entryReads, requestReads }).toEqual({ entryReads: 2, requestReads: 2 });
+
+            // The post-delete answers are the last words: the row stays gone and the newest requests win.
+            freshEntries.resolve(surfaces.s1);
+            freshRequests.resolve(latestRequests);
+
+            await expect(deletion).resolves.toEqual({ ok: true, deleted: 'kn-char-hale' });
+            await flush();
+
+            expect(store.getSnapshot().workspaceKnowledge.s1?.entries?.characters.map((row) => row.id)).toEqual([
+                'kn-char-curator',
+                'kn-char-vance'
+            ]);
+            expect(store.getSnapshot().workspaceKnowledge.s1?.requests).toEqual(latestRequests);
+        });
+
+        it('preserves the frame and returns the server sentence when the route refuses', async () => {
+            const { client, store } = knowledgeHarness();
+
+            await store.openStory('s1');
+            await flush();
+
+            client.deleteKnowledge = vi.fn(async () => {
+                throw new ApiError(409, 'the deciding entry cannot be deleted while a request holds it');
+            });
+
+            const outcome = await store.deleteKnowledge('s1', 'characters', 'kn-char-hale', 2);
+
+            expect(outcome).toEqual({
+                ok: false,
+                error: 'the deciding entry cannot be deleted while a request holds it'
+            });
+            // A refusal performs no refresh: the frame the Author was reading is exactly where it was.
+            expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1']]);
+            expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1']]);
+            expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
+            // The sentence is in the shell's one line as well (L-13), for a host that prints it at the top.
+            expect(store.getSnapshot().error).toBe(
+                'the deciding entry cannot be deleted while a request holds it'
+            );
+        });
+
+        it('files nothing when the workspace or the entry id is blank', async () => {
+            const { client, store } = knowledgeHarness();
+
+            await store.openStory('s1');
+            await flush();
+
+            const noWorkspace = await store.deleteKnowledge('   ', 'characters', 'kn-char-hale');
+            const noEntry = await store.deleteKnowledge('s1', 'characters', '   ');
+
+            expect(noWorkspace).toEqual({
+                ok: false,
+                error: 'a knowledge delete needs a workspace and an entry id'
+            });
+            expect(noEntry).toEqual({
+                ok: false,
+                error: 'a knowledge delete needs a workspace and an entry id'
+            });
+            expect(callsOf(client, 'deleteKnowledge')).toEqual([]);
+            expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1']]);
         });
     });
 

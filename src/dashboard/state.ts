@@ -36,6 +36,10 @@ import {
     type CreateTemplateInput,
     type AssistantRequest,
     type RevisionMergeRequest,
+    // T12 — the structured question's answer body and receipt. The store forwards the body verbatim through
+    // `mutate`, so both halves are named here rather than inferred from the client method.
+    type AnswerQuestionInput,
+    type AnswerQuestionReceipt,
     type AgentStatusRow,
     type AgentThreadRecord,
     type LoopSettings,
@@ -71,7 +75,7 @@ import {
     // R7 — the store's cleanup verb hands the PROPOSAL back to the card that asked (see the verb below).
     type SeedCleanupProposal,
     type StoryKnowledgeTree,
-    // T2 (2026-11-28) — the workspace knowledge FRAME (the frame the three panes read) and the request BODY the
+    // T2 (2026-11-28) — the workspace knowledge FRAME (the frame the four panes read) and the request BODY the
     // store forwards. Distinct from `StoryKnowledgeTree` above (the per-Story 9-section article tree), which is
     // why nothing here is named just `Knowledge*`. The grouped surface type is not imported: the store only ever
     // handles the whole frame, and `getWorkspaceKnowledge` answers the surface into it.
@@ -86,7 +90,7 @@ import type { ProjectedRun } from './api';
 // lives in the wire mirror (`../types`), not in `./api` — `./api` only declares the SURFACE shapes it assembles
 // from it. The kind list (`WORKSPACE_KNOWLEDGE_CATEGORIES`) is likewise not imported here: the store does not
 // re-validate a kind the panes and the contract already enumerate.
-import { type Cost, type Template, type WorkspaceKnowledgeRequest } from '../types';
+import { type Cost, type Template, type WorkspaceKnowledgeCategory, type WorkspaceKnowledgeRequest } from '../types';
 // SEED-ONE-PRESS (2026-11-30) — the ONE predicate that decides whether a Seed press has to write the workspace's
 // premise before it may start a phrase. It lives in the contract module (`components/story-contract.ts`) because the
 // desk's other phrase rules live there, and that module imports only `./api` and `../../types` — so this edge cannot
@@ -612,6 +616,34 @@ export function createDashboardStore(client: ApiClient = api) {
             // can render honestly).
             return (current) => patchWorkspaceFrame(current, storyId, { requests });
         });
+
+    /** The two coalesced read keys that fill ONE workspace's knowledge frame. */
+    const knowledgeRefreshKeys = (storyId: string): string[] => [
+        `workspaceKnowledge:${storyId}`,
+        `knowledgeRequests:${storyId}`
+    ];
+
+    /**
+     * T15 — WAIT FOR READS THAT WERE ALREADY RUNNING BEFORE STARTING THEIR REPLACEMENT.
+     *
+     * `refresh` collapses a second call into the flight already in the map. After a successful delete that is
+     * exactly wrong: a pre-delete `GET /knowledge` still in flight is returned to the delete, its stale patch
+     * commits (re-adding the deleted row), and no genuinely new read ever starts. Awaiting the map's current
+     * flights first makes their commits land BEFORE the replacement read is issued; only then does the delete
+     * call `refresh*` again, so the new request starts after the server's delete and its commit is the last word.
+     *
+     * This is a ONE-SHOT snapshot, not a loop: a flight that starts after this barrier was started after the
+     * delete response, so it is already a post-delete read and may legitimately coalesce with the replacement.
+     * A caller must not await a flight that has already settled and left the map — `refresh`'s `finally` removes
+     * entries only after their patch committed, which is the ordering this barrier relies on.
+     */
+    const settleKnowledgeReads = async (storyId: string): Promise<void> => {
+        const running = knowledgeRefreshKeys(storyId)
+            .map((key) => inFlight.get(key))
+            .filter((flight): flight is Promise<void> => flight !== undefined);
+
+        await Promise.allSettled(running);
+    };
 
     /**
      * WORKSPACE (2026-11-29) — the two knowledge reads OF THE WORKSPACE THE AUTHOR IS STANDING IN.
@@ -1675,7 +1707,19 @@ export function createDashboardStore(client: ApiClient = api) {
             });
         },
         stop: stopStory,
-        resume: (storyId: string) => mutate(() => client.resume(storyId), storyId),
+        // T4 (2026-11-30) — THE PER-PIECE LIFECYCLE VERBS. Each posts to the one row/category it names and runs the
+        // same `mutate` choreography as the workspace Stop: the store does not patch the hold by hand, it re-reads the
+        // Story row (which carries `stopped_knowledge`), the phrase instances and the Story's knowledge read, so the
+        // rail's Stop/Resume control flips in the frame the Author pressed it in. Scoped Resume leaves every other
+        // hold exactly where it was.
+        stopPhrase: (storyId: string, phraseId: string) =>
+            mutate(() => client.stopPhrase(storyId, phraseId), storyId),
+        resumePhrase: (storyId: string, phraseId: string) =>
+            mutate(() => client.resumePhrase(storyId, phraseId), storyId),
+        stopKnowledge: (storyId: string, kind: WorkspaceKnowledgeCategory) =>
+            mutate(() => client.stopKnowledge(storyId, kind), storyId),
+        resumeKnowledge: (storyId: string, kind: WorkspaceKnowledgeCategory) =>
+            mutate(() => client.resumeKnowledge(storyId, kind), storyId),
         clearPending: (storyId: string) => mutate(() => client.clearPending(storyId), storyId),
         // Phase ①'s "not final yet": queue another three-draft round without touching history. This is
         // the WHOLE-Summary verb, so it belongs to a `summary_mode:'sampling'` book only — the route 409s
@@ -2067,6 +2111,16 @@ export function createDashboardStore(client: ApiClient = api) {
             mutate(() => client.approveChapterFindings(storyId, chapterId, why), storyId),
         discardFinding: (storyId: string, findingId: string, why: string) =>
             mutate(() => client.discardFinding(storyId, findingId, why), storyId),
+        // T12 — the structured question's answer. It runs through `mutate` like every other Author write, so a
+        // success re-reads the queue (the settled question leaves it), the Story view and the runs; a refusal or
+        // exception files the server's sentence in `error` and returns `null`, which is exactly what the form
+        // keeps the Author's choice and prose for. The receipt is returned so the form can clear ONLY on success.
+        answerQuestion: (
+            storyId: string,
+            questionId: string,
+            input: AnswerQuestionInput
+        ): Promise<AnswerQuestionReceipt | null> =>
+            mutate(() => client.answerQuestion(storyId, questionId, input), storyId),
         selectIdea: (storyId: string, ideaId: string, note: string) =>
             mutate(() => client.selectIdea(storyId, ideaId, note), storyId),
         discardIdea: (storyId: string, ideaId: string) => mutate(() => client.discardIdea(storyId, ideaId), storyId),
@@ -2252,6 +2306,59 @@ export function createDashboardStore(client: ApiClient = api) {
             return Promise.all([refreshWorkspaceKnowledge(scope), refreshKnowledgeRequests(scope)]).then(
                 () => undefined
             );
+        },
+        /**
+         * T11 — DELETE ONE KNOWLEDGE ENTRY, never more and never optimistically.
+         *
+         * The address is the exact `(kind, id)` pair the pane holds; the optional `rev` is the row the
+         * Author was looking at. On success the store re-reads BOTH workspace reads — the entries
+         * because one row left the shelf, the requests because a fulfilled request's `entry_id` can
+         * now point at nothing — and commits no hand-made removal: the server's refreshed frame is the
+         * only authority. A refusal returns its SERVER SENTENCE to the caller AND rides the shell's
+         * error line, so the pane can print it beside the button without losing the selection.
+         *
+         * WHY NOT `mutate`: that helper answers `null` on refusal and keeps the sentence only in the
+         * shell line. The pane needs the sentence as data to render it in place, so this verb's
+         * outcome is a small discriminated result. It deliberately does NOT refresh the Story: no
+         * Story field, phrase row or other entity is touched by an entry delete.
+         */
+        deleteKnowledge: async (
+            storyId: string,
+            kind: WorkspaceKnowledgeCategory,
+            entryId: string,
+            rev?: number
+        ): Promise<{ ok: true; deleted: string } | { ok: false; error: string }> => {
+            const scope = storyId.trim();
+            const entry = entryId.trim();
+
+            if (scope === '' || entry === '') {
+                const error = 'a knowledge delete needs a workspace and an entry id';
+
+                commit({ error });
+
+                return { ok: false, error };
+            }
+
+            try {
+                const answer = await client.deleteKnowledge(scope, kind, entry, rev);
+
+                // T15 — THE STALE-READ BARRIER. A coalesced read that began before this response would be handed
+                // back by the calls below and its pre-delete patch could re-add the deleted row after the delete
+                // succeeded. Settle the flights that are already running (their commits land first), THEN issue
+                // genuinely new reads, whose requests start after the server's delete and whose patches therefore
+                // commit last. No force/parallel read: only this serialized replacement can win the frame.
+                await settleKnowledgeReads(scope);
+                await Promise.all([refreshWorkspaceKnowledge(scope), refreshKnowledgeRequests(scope)]);
+                commit({ error: null });
+
+                return { ok: true, deleted: answer.deleted };
+            } catch (error) {
+                const sentence = failureText(error);
+
+                commit({ error: sentence });
+
+                return { ok: false, error: sentence };
+            }
         },
         dismissError(): void {
             commit({ error: null });

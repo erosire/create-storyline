@@ -3,11 +3,9 @@
 //
 // The rules pinned here: the prose is READ-ONLY while the Story runs and the pane says why (D-37);
 // Pause & edit states the price on its face (P8); a section write is a direct Author write (D-20a);
-// proposals render as DIFFS with accept/reject/undo (U-5); and Resume names what the hand-back
-// triggers, because D-37a re-derives the workspace memory the commit feeds (the derived record the
-// engine still writes) and rechecks the declared dependents (L-9). WORKSPACE (2026-11-29): the words
-// said "the Digest", which was also a rail destination until the upgrade removed that panel; the
-// write is the same, the screen it pointed at is not.
+// proposals render as DIFFS with accept/reject/undo (U-5); and the paused footer gives scoped guidance
+// instead of an aggregate Resume (T4, 2026-11-30 — you can stop everything, but you resume a phrase or
+// knowledge shelf one piece at a time from the outline).
 import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { ProseEditor } from './ProseEditor';
@@ -55,18 +53,16 @@ describe('ProseEditor — the lock, the pause, and the diff (U-17, U-5, D-37, P1
 
     it('opens the prose from a pause, states what the pause already stopped, and writes a section directly', async () => {
         const edits: Array<{ storyId: string; chapterId: string; sectionId: string; text: string }> = [];
-        const { actions, calls } = fixtureActions();
         renderEditor({
             paused: true,
             dependents: ['c4', 'c5'],
-            onEditSection: (input) => void edits.push(input),
-            onResume: () => void actions.resume?.('s1')
+            onEditSection: (input) => void edits.push(input)
         });
 
         // U-17: a hand-edited Story is not a drained one, so the banner says which it is.
         expect(
             screen.getByText(
-                /paused by you · 1 run stopped — the crew picks the book up exactly where it stands when you resume/
+                /paused by you · 1 run stopped — the crew picks the book up exactly where it stands when you resume the phrase from the outline/
             )
         ).toBeTruthy();
         expect(sectionField('s3').readOnly).toBe(false);
@@ -82,18 +78,12 @@ describe('ProseEditor — the lock, the pause, and the diff (U-17, U-5, D-37, P1
         ]);
         expect(screen.getByText('saved')).toBeTruthy();
 
-        // D-37a / L-9: Resume names the re-derivation and the dependents it rechecks.
-        await click(
-            screen.getByRole('button', {
-                name: 'Resume — the workspace memory is re-derived and 2 dependent chapters marked for recheck (D-37a)'
-            })
+        // T4 (2026-11-30) — THE AGGREGATE RESUME IS GONE from the pane. Its footer names the scoped controls that
+        // replaced it, and no `Resume` button is rendered anywhere in the editor.
+        expect(screen.queryByRole('button', { name: /^Resume/ })).toBeNull();
+        expect(screen.getByTestId('sv-prose-resume-guidance').textContent).toBe(
+            'The prose stays editable while the Story is stopped. Resume the relevant phrase or knowledge shelf from the outline when you want the crew to work again.'
         );
-        expect(calls.resume).toEqual([['s1']]);
-        expect(
-            screen.getByTitle(
-                'Resume re-arms the Story and processes your edit as a commit: the workspace memory is re-derived from it (D-12a) and 2 dependent chapters (c4, c5) are marked needs_recheck (D-37a, L-11a).'
-            )
-        ).toBeTruthy();
     });
 
     it('shows the audit line for every paragraph — which run changed it, and why (P11)', () => {

@@ -460,6 +460,9 @@ describe('StoryView — the rail’s group ref opens that group and closes the O
         expect(screen.queryByTestId('summary-overview')).toBeNull();
         // The gate belongs to the Summary as a whole, so a group's pane does not carry it.
         expect(container.querySelector('.sv-phase-controls')).toBeNull();
+        // WORKSPACE (2026-11-30) — and neither does it carry the phrase's Requirements: the bar answers for the
+        // Summary, not for the one group (Premise, Promise, Theme, …) the Author opened.
+        expect(container.querySelector('[data-testid="requirements-pane"]')).toBeNull();
         // …and no other phrase or folder crept in with it.
         expect(container.querySelector('.sv-ideas')).toBeNull();
         expect(container.querySelector('.sv-chapters')).toBeNull();

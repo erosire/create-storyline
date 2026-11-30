@@ -212,7 +212,10 @@ export function TopBar() {
             {/* L-13: a refusal says why, in the server's own words. U-11's no-noise rule is
                 about idle animation, not about hiding a rejection. */}
             {error ? (
-                <p className="topbar__error" data-testid="error-line">
+                // T15 — the refusal line is an ASYNC status message, not decoration: `role="alert"` makes the
+                // browser announce the server's sentence when it lands, without adding a second error surface to
+                // the shell. The line still disappears only through the existing dismiss verb.
+                <p className="topbar__error" data-testid="error-line" role="alert">
                     <span className="topbar__error-text">{error}</span>
                     <button type="button" className="button button--ghost" onClick={() => store.dismissError()}>
                         dismiss

@@ -441,12 +441,16 @@ describe('StorylineApp — the rail lists two phrases and keeps the two addresse
         // A knowledge subdirectory wears the folder row's class, not the phrase row's: the tick and the phrase
         // state belong to the pipeline, and Characters has neither.
         expect(characters?.className).not.toContain('outline-item--phrase');
-        // T2 — and the section is THREE rows deep, in the wire's kind order, with the old heading gone.
+        // T2/T11 — and the SHELF rows are four deep, in the wire's kind order, with the old heading gone. The
+        // entity children (Hale, the stack, …) intentionally hang under each shelf now; this pin names the
+        // navigation rows themselves so an entity is never mistaken for a shelf.
         expect(
-            Array.from(outline.querySelectorAll('[data-testid="outline-knowledge"] .outline-name')).map(
-                (row) => row.textContent
-            )
-        ).toEqual(['Characters', 'Locations', 'Items']);
+            Array.from(
+                outline.querySelectorAll(
+                    '[data-testid="outline-knowledge"] > .outline-folder > .outline-folder-row > .outline-item .outline-name'
+                )
+            ).map((row) => row.textContent)
+        ).toEqual(['Characters', 'Locations', 'Items', 'Skills']);
         expect(outline.textContent).not.toContain('Supplements');
     });
 
@@ -461,7 +465,7 @@ describe('StorylineApp — the rail lists two phrases and keeps the two addresse
 
         // `3:6` — the three entry buckets and the six requests the fake workspace answered. Not `absent` (the
         // shell forgot to thread it) and not `unread` (the shell never asked).
-        expect(desk()).toContain('knowledge:3:6');
+        expect(desk()).toContain('knowledge:4:6');
         expect(desk()).toContain('knowledgeError:none');
         // The frame is not a field of the Story frame, and the retired `cast` slice is not back either.
         expect(desk()).toContain('viewHasKnowledge:no');

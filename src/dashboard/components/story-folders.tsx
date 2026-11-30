@@ -2,7 +2,8 @@
 // holds what is LEFT of the old folder stack after Folders, Continuity, Ideas and Digest were removed from the
 // product: the per-phrase Requirements panel (`GoalPanel`, its own module), the per-phrase Findings list below, the
 // Seed pane, and the Settings pane — which is no longer a folder under the phrases but the workspace's fourth
-// destination, mounted by `StoryView` when `panel === 'settings'` (the rail lists it under `Workspace`).
+// destination, mounted by `StoryView` when `panel === 'settings'` (the workspace row's gear in `StoriesPanel` asks for
+// it, WORKSPACE SETTINGS 2026-11-30).
 // `StoryView` routes the Seed pane for `{panel:'summary', ref: phraseSeedRef()}` and nothing else.
 //
 // WHY THEY ARE PANES AND NOT A STACK: each one answers a different question (what the workspace is

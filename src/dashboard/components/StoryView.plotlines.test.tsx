@@ -94,6 +94,8 @@ describe('StoryView — the Plotlines panel opens the surface the Setting chose 
         expect(container.querySelector('[data-testid="plotlines-pane-chapter_1"]')).toBeNull();
         expect(container.querySelector('[data-testid="plotlines-overview"]')).toBeNull();
         expect(screen.getByTestId('group-title').textContent).toBe('Chapter 2 — The Salt Road');
+        // WORKSPACE (2026-11-30) — Requirements stay on the phrase's overview, never under one chapter entry.
+        expect(container.querySelector('[data-testid="requirements-pane"]')).toBeNull();
     });
 
     it('keeps the §4.3 records for a classic book, with none of the phrase furniture', () => {

@@ -4,7 +4,9 @@
 // THE ROW IS NOW ONE DECISION: it names the Story and says whether it needs the Author. Levels,
 // the phase strip, the trend and the full status_reason live on the Story's own panes, whose rail
 // highlights the artifact (`StoryOutline`). These tests pin that compact contract and the
-// stop/resume/delete controls being available on the open row.
+// Stop/Delete controls being available on the open row. T4 (2026-11-30): there is NO workspace-level
+// Resume — the workspace can be stopped as a whole, but each phrase instance and knowledge shelf is
+// resumed from its own outline row.
 import { describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { StoriesPanel } from './StoriesPanel';
@@ -190,6 +192,25 @@ describe('StoriesPanel — the STORIES region (U-1 / U-1b / U-1c)', () => {
         expect(client.stop).toHaveBeenCalledWith('story_3');
     });
 
+    it('offers NO workspace-level Resume when the open Story is stopped, while Delete stays available (T4)', async () => {
+        await renderShell(<StoriesPanel />, [
+            storyRow('story_6', { title: 'Halted Sea', status: 'stopped' })
+        ]);
+
+        const open = within(rowFor('story_6')).getByRole('button', { name: /Halted Sea/ });
+        await click(open);
+
+        const controls = rowFor('story_6').querySelector('[data-slot="controls"]') as HTMLElement;
+
+        // T4 (2026-11-30) — THE AGGREGATE RESUME IS GONE. A stopped workspace has nothing to resume as a whole:
+        // the Author resumes one phrase instance or one knowledge shelf from the outline. The row still offers the
+        // destructive workspace verb, and no Stop, because the book is already halted.
+        expect(within(controls).queryByRole('button', { name: 'Resume' })).toBeNull();
+        expect(within(controls).queryByRole('button', { name: 'Stop' })).toBeNull();
+        expect(controls.querySelector('.button--resume')).toBeNull();
+        expect(within(controls).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    });
+
     it('deletes a Story and everything it owns only after the confirming click (P1)', async () => {
         const { client } = await renderShell(<StoriesPanel />, fixture());
         const open = within(rowFor('story_5')).getByRole('button', { name: /Ash Lantern/ });
@@ -274,5 +295,44 @@ describe('StoriesPanel — the list carries its own create (T4 R1)', () => {
         )).toEqual([{ title: 'Hollow Sea II' }]);
         // A create that landed closes the ask: the panel is already showing the workspace it just made.
         expect(screen.queryByTestId('new-workspace-dialog')).toBeNull();
+    });
+});
+
+// WORKSPACE SETTINGS (2026-11-30) — the Settings destination moved out of the rail's text rows and onto the
+// workspace row itself: a gear in the corner the status badge shares, and the `stopped` word is gone from the row.
+describe('StoriesPanel — the workspace row carries its Settings gear (WORKSPACE SETTINGS)', () => {
+    it('draws the gear as a sibling of the row’s open button and presses through with the row’s id', async () => {
+        const opened = vi.fn();
+
+        await renderShell(<StoriesPanel onOpenSettings={opened} />, [
+            storyRow('story_1', { title: 'Testing' })
+        ]);
+
+        const row = rowFor('story_1');
+        const gear = within(row).getByRole('button', { name: 'Settings' });
+
+        expect(gear.className).toContain('story-row__settings');
+        // The open button is the row's navigation. A control nested inside it is not a control a browser fires on
+        // its own, so the gear is a SIBLING in the row's second grid column — the corner the badge occupies.
+        expect(gear.closest('.story-row__open')).toBeNull();
+        expect(gear.closest('li.story-row')).toBe(row);
+
+        await click(gear);
+
+        expect(opened).toHaveBeenCalledWith('story_1');
+    });
+
+    it('removes the `stopped` label, leaving the gear in its corner', async () => {
+        await renderShell(<StoriesPanel onOpenSettings={() => undefined} />, [
+            storyRow('story_1', { title: 'Testing', status: 'stopped' })
+        ]);
+
+        const row = rowFor('story_1');
+
+        expect(row.querySelector('.badge--stopped')).toBeNull();
+        expect(row.textContent).not.toContain('stopped');
+        // The row still says the workspace is halted through its tone and `data-status`; only the WORD is gone.
+        expect(row.dataset.status).toBe('stopped');
+        expect(within(row).getByRole('button', { name: 'Settings' })).toBeTruthy();
     });
 });

@@ -36,14 +36,15 @@ function desk(): QueueItem[] {
 
 const items = () => Array.from(document.querySelectorAll<HTMLElement>('li.queue-item'));
 
-describe('the queue kind mirror (IDEAS, 2026-11-29 / S2)', () => {
-    it('mirrors the server\u2019s `QueueItemKind` exactly — three kinds, and no `idea`', () => {
+describe('the queue kind mirror (IDEAS, 2026-11-29 / S2 / T12)', () => {
+    it('mirrors the server\u2019s `QueueItemKind` exactly — the three operational kinds plus `question`, and no `idea`', () => {
         // THE MIRROR IS THE CONTRACT. `packages/underload/storyline/src/server/api/contract.ts:QueueItemKind` and
-        // the swagger enum (`storyline-server.swagger.yaml:QueueItemKind`) answer finding | escalation | tool_gap,
-        // and `api.ts:QUEUE_ITEM_KINDS` is what this desk both types against and filters by
-        // (`AuthorQueue.tsx:isServedQueueKind`). Pinned in order and exactly, because a member re-added here is a
-        // branch this screen has no producer, no renderer and no panel for.
-        expect([...QUEUE_ITEM_KINDS]).toEqual(['finding', 'escalation', 'tool_gap']);
+        // the swagger enum (`storyline-server.swagger.yaml:QueueItemKind`) answer finding | escalation | tool_gap |
+        // question, and `api.ts:QUEUE_ITEM_KINDS` is what this desk both types against and filters by
+        // (`AuthorQueue.tsx:isServedQueueKind`). Pinned in order and exactly: T12 APPENDED `question`, so the three
+        // operational kinds keep their order, and a member re-added here is a branch this screen has no producer,
+        // renderer and panel for.
+        expect([...QUEUE_ITEM_KINDS]).toEqual(['finding', 'escalation', 'tool_gap', 'question']);
     });
 });
 

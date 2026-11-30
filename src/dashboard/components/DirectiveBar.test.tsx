@@ -240,7 +240,7 @@ describe('DirectiveBar — a knowledge pane asks the Researcher (WORKSPACE REQUE
     it('follows the rail into Locations and Items with each kind’s own request', async () => {
         for (const [panel, label, placeholder] of [
             ['locations', 'Location Request', 'Name or describe a location…'],
-            ['items', 'Item Request', 'Name or describe an item…']
+            ['items', 'Item Request', 'Name or describe a physical object…']
         ] as const) {
             const { client, unmount } = await renderShell(
                 <DirectiveBar selection={{ panel }} />,

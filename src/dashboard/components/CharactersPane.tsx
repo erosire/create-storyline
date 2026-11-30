@@ -10,9 +10,10 @@
 // request) and it never edits a row itself.
 //
 // WHY THIS FILE IS THREE LINES OF LOGIC. The pane body, the entry card and the requests list are shared with
-// Locations and Items (`knowledge-pane.tsx`), so the three subdirectories cannot grow three different sets of
+// Locations and Items (`knowledge-pane.tsx`), so the four subdirectories cannot grow four different sets of
 // affordances. This file carries the CATEGORY and nothing else; the words for it are in the shared copy table.
 import type { WorkspaceKnowledgeFrame } from '../api';
+import type { StorySelection } from './story-nav';
 import type { StoryActions } from './story-contract';
 import { KnowledgePane } from './knowledge-pane';
 
@@ -24,11 +25,30 @@ export interface CharactersPaneProps {
     storyId?: string;
     /** The rail's selected entry, when the Author clicked one name. */
     selectedRef?: string;
+    /** The workspace id an export names (the wire's `story_id`); defaults to {@link storyId}. */
+    workspaceId?: string;
+    /** The rail's navigation verb, so links/backlinks/request rows can move the desk. */
+    onSelect?: (selection: StorySelection) => void;
 }
 
-export function CharactersPane({ knowledge, actions, storyId, selectedRef }: CharactersPaneProps) {
+export function CharactersPane({
+    knowledge,
+    actions,
+    storyId,
+    workspaceId,
+    selectedRef,
+    onSelect
+}: CharactersPaneProps) {
     return (
-        <KnowledgePane category="characters" knowledge={knowledge} actions={actions} storyId={storyId} selectedRef={selectedRef} />
+        <KnowledgePane
+            category="characters"
+            knowledge={knowledge}
+            actions={actions}
+            storyId={storyId}
+            workspaceId={workspaceId}
+            selectedRef={selectedRef}
+            onSelect={onSelect}
+        />
     );
 }
 

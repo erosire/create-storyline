@@ -124,6 +124,8 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
 
         expect(screen.getByTestId('narrative-pane-chapter_2')).toBeTruthy();
         expect(screen.queryByTestId('narrative-overview')).toBeNull();
+        // WORKSPACE (2026-11-30) — Requirements stay on the phrase's overview, never under one prose entry.
+        expect(container.querySelector('[data-testid="requirements-pane"]')).toBeNull();
     });
 
     it('refuses a Phrase-② entry ref on the prose surface, and falls back to the overview', () => {
@@ -157,6 +159,8 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
 
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(1);
         expect(paneTitles(container)).toContain('narrative');
+        // WORKSPACE (2026-11-30) — Requirements stay on the phrase's overview, never under one chapter record.
+        expect(container.querySelector('[data-testid="requirements-pane"]')).toBeNull();
     });
 
     it('asks the wire which lane the book is on, never the phrase flag', () => {

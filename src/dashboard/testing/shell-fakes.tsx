@@ -28,6 +28,9 @@ import type {
     PhraseStartResult,
     PhraseView,
     QueueItem,
+    // T12 — the structured question's wire shape and the receipt the answer route returns.
+    QueueQuestion,
+    AnswerQuestionReceipt,
     // R7 — the desk's cleanup read is part of the wire this file stands in for.
     SeedCleanupProposal,
     StoryRow,
@@ -55,7 +58,7 @@ import {
 // `GET /knowledge/requests` with the same fixtures the pane tests assert against. One source for both, which is
 // the difference between a shell test that pins the wire and one that pins a fixture nobody shares.
 import { fixtureKnowledgeEntries, fixtureKnowledgeRequests } from './story-fixtures';
-import type { Goal, Story } from '../../types';
+import type { Goal, Story, WorkspaceKnowledgeCategory } from '../../types';
 
 /** One STORIES-panel row with §4.1-plausible defaults; override what the test cares about. */
 export function storyRow(id: string, overrides: Partial<StoryRow> = {}): StoryRow {
@@ -72,6 +75,9 @@ export function storyRow(id: string, overrides: Partial<StoryRow> = {}): StoryRo
         auto_approve: [...DEFAULT_AUTO_APPROVE_COSTS],
         active_runs: 0,
         completion_proposed: false,
+        // T4 (2026-11-30) — the workspace row always carries the knowledge holds as an array; `[]` is the honest
+        // "nothing is held" default, and a test overrides it with the shelves a stop materialized.
+        stopped_knowledge: [],
         ...overrides
     };
 }
@@ -89,6 +95,70 @@ export function queueItem(id: string, overrides: Partial<QueueItem> = {}): Queue
         cost: 'major',
         created_at: '2026-11-09T10:00:00.000Z',
         ...overrides
+    };
+}
+
+/**
+ * T12 — one structured question payload, defaulted to a closed Author-target ask with two literal options.
+ *
+ * The ids are deliberately unlike their labels: a test that reads the option by its LABEL must still see the
+ * LITERAL go on the wire, so an implementation that submitted `option.label` or the array index fails here.
+ */
+export function queueQuestion(overrides: Partial<QueueQuestion> = {}): QueueQuestion {
+    return {
+        prompt: 'which name should the sea keep?',
+        context: 'two crews named it differently in the same chapter',
+        target: 'author',
+        options: [
+            { id: 'option_keep_nameless', label: 'keep it nameless' },
+            { id: 'option_name_salt', label: 'name it the Salt Cartography' }
+        ],
+        asker_role: 'editor',
+        asker_role_name: 'the Editor',
+        ...overrides
+    };
+}
+
+/** T12 — one `kind: 'question'` queue row carrying a structured payload. */
+export function questionItem(id: string, overrides: Partial<QueueItem> = {}): QueueItem {
+    const question = overrides.question ?? queueQuestion();
+
+    return queueItem(id, {
+        kind: 'question',
+        title: question.prompt,
+        detail: question.context,
+        evidence: '',
+        cost: undefined,
+        question,
+        ...overrides
+    });
+}
+
+/**
+ * T12 — the answer route's receipt, defaulted to a prose-only answer by the Author.
+ *
+ * A test that asserts the success path uses this object verbatim; a test that wants a different answer half
+ * overrides the nested `answer` (the shallow merge below is enough for every case this form distinguishes).
+ */
+export function answerQuestionReceipt(
+    questionId: string,
+    overrides: Omit<Partial<AnswerQuestionReceipt>, 'answer'> & { answer?: Partial<AnswerQuestionReceipt['answer']> } = {}
+): AnswerQuestionReceipt {
+    const { answer, ...rest } = overrides;
+
+    return {
+        question_id: questionId,
+        task_id: `task_${questionId}`,
+        state: 'done',
+        answer: {
+            option_id: null,
+            custom: '',
+            answered_by: 'author',
+            answered_at: '2026-11-09T10:05:00.000Z',
+            ...answer
+        },
+        directive_id: `directive_${questionId}`,
+        ...rest
     };
 }
 
@@ -123,6 +193,9 @@ export function storyView(row: StoryRow, storyOverrides: Partial<Story> = {}): S
         digest_rev: 1,
         template_refs: [],
         chapter_deps: {},
+        // T4 (2026-11-30) — the Story frame carries the shelf holds too, so a surface handed only `view` can render
+        // Resume-vs-Stop without a second fetch. The list row remains the shell's source (`StoryRow.stopped_knowledge`).
+        stopped_knowledge: [...(row.stopped_knowledge ?? [])],
         ...storyOverrides
     };
     const goal: Goal = {
@@ -1272,10 +1345,12 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
             // by `api.ts:createKnowledgeRequest`, so the fake answers the row, envelope-free — and the workspace
             // it names is the one the BODY carried (C7/S4: required on the send, and the dispatch repeats it).
             status: 'pending' as const,
+            // T19 — the canonical row always carries the origin and both projected read flags. The queue row
+            // does not exist until that workspace's sweep claims it, so `work_item_ref` is OMITTED (not null).
+            origin: 'author' as const,
             story_id: 's1',
-            // D5 — the pair the mirror now REQUIRES: this send names a workspace, so `story_id` says which, and
-            // the queue row does not exist until that workspace's sweep claims it.
-            work_item_ref: null,
+            entry_missing: false,
+            target_missing: false,
             requested_at: '2026-11-09T10:00:00.000Z'
         })),
         // D1 (2026-11-29) — this fake stands in for the CLIENT, and the client resolves to ROWS
@@ -1375,7 +1450,18 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         }),
         patchStory: vi.fn(async (storyId) => storyRow(storyId)),
         stop: vi.fn(async (storyId) => storyRow(storyId, { status: 'stopped' })),
-        resume: vi.fn(async (storyId) => storyRow(storyId, { status: 'ready' })),
+        // T4 (2026-11-30) — the per-piece lifecycle routes answer no body the desk reads: the store's `mutate`
+        // re-reads the projections. The doubles answer `undefined` so a test that accidentally depends on a refined
+        // response fails visibly instead of pinning a shape the contract does not promise.
+        stopPhrase: vi.fn(async () => undefined),
+        resumePhrase: vi.fn(async () => undefined),
+        stopKnowledge: vi.fn(async () => undefined),
+        resumeKnowledge: vi.fn(async () => undefined),
+        // T11 — the entry DELETE answers the id it removed, like the route. A test that wants a refusal
+        // replaces this with a throwing stub; the store's re-reads then run only on the success path.
+        deleteKnowledge: vi.fn(async (_storyId: string, _kind: WorkspaceKnowledgeCategory, entryId: string) => ({
+            deleted: entryId
+        })),
         clearPending: vi.fn(async (storyId) => storyRow(storyId, { status: 'ready', pending_kind: 'none' })),
         lockPhase: vi.fn(async (storyId) => storyRow(storyId, { status: 'ready', pending_kind: 'none' })),
         backtrack: vi.fn(async (storyId) => storyRow(storyId)),
@@ -1397,6 +1483,17 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         mergeRevisions: vi.fn(async (storyId) => storyRow(storyId)),
         requestSummaryRevision: vi.fn(async (storyId) => storyRow(storyId)),
         sendDirective: vi.fn(async (storyId) => storyRow(storyId)),
+        // T12 — the structured answer route's default: a receipt echoing the answer half the caller sent. A test
+        // that asserts the exact request still replaces this with its own `vi.fn`; this default exists so the
+        // store's `mutate` fan-out settles and the form can clear on success.
+        answerQuestion: vi.fn(async (_storyId: string, questionId: string, input) =>
+            answerQuestionReceipt(questionId, {
+                answer: {
+                    option_id: input.option_id ?? null,
+                    custom: input.custom ?? ''
+                }
+            })
+        ),
         acceptCompletion: vi.fn(async (storyId) => storyRow(storyId, { status: 'completed' })),
         assignTemplates: vi.fn(async (storyId) => storyRow(storyId)),
         patchGoal: vi.fn(async (storyId) => storyView(storyRow(storyId)).goal),

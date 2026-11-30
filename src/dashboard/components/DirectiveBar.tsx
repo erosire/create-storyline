@@ -176,7 +176,13 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
             // the workspace on screen (`state.ts:requestKnowledge`), so the press is workspace-scoped even
             // though this bar usually writes to the open Story.
             landed =
-                (await store.requestKnowledge({ kind: focus.knowledge, subject: line }).catch(() => null)) !== null;
+                (await store
+                    .requestKnowledge({
+                        kind: focus.knowledge,
+                        subject: line,
+                        ...(focus.target_id === undefined ? {} : { target_id: focus.target_id })
+                    })
+                    .catch(() => null)) !== null;
         } else if (activeStoryId) {
             landed = (await store.sendDirective(activeStoryId, line, focus?.refs ?? [])) !== null;
         } else {

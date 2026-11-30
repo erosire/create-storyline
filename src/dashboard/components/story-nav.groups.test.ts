@@ -129,14 +129,15 @@ describe('story-nav — the numbered phrases in the rail, the sheet off the numb
             [3, 'narrative'],
             [3, 'chapters']
         ]);
-        // T2 (2026-11-28) — the one un-numbered sheet is now the KNOWLEDGE section's three rows. The order is
+        // T2 (2026-11-28) — the one un-numbered sheet is now the KNOWLEDGE section's four rows. The order is
         // the wire's canonical kind order (`WORKSPACE_KNOWLEDGE_CATEGORIES`, the mirror of the server's list),
         // NOT an alphabetical or hand-picked one: the rail, the pane's kind selector and this pin all read the
         // same frozen array, so a kind the server adds appears in all three at once.
         expect(STORY_KNOWLEDGE).toEqual([
             { key: 'characters', title: 'Characters' },
             { key: 'locations', title: 'Locations' },
-            { key: 'items', title: 'Items' }
+            { key: 'items', title: 'Items' },
+            { key: 'skills', title: 'Skills' }
         ]);
     });
 
@@ -753,7 +754,7 @@ describe('story-nav — a knowledge subdirectory bar files a Researcher request 
         expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items' })).toEqual({
             label: 'Item Request',
             target: 'the workspace’s items knowledge',
-            placeholder: 'Name or describe an item…',
+            placeholder: 'Name or describe a physical object…',
             refs: [],
             knowledge: 'items'
         });
@@ -761,13 +762,31 @@ describe('story-nav — a knowledge subdirectory bar files a Researcher request 
 
     // A request names a SUBJECT to research, not an artifact row to rewrite: the bar's line is the same
     // request whether the rail is on the subdirectory header, on one entry, or on a read that never landed.
-    it('keeps one request sentence with no refs, whatever entry or read state the rail is on', () => {
+    it('carries a target_id only when the loaded frame names the selected entry', () => {
         const header = directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items' });
+        const selected = directiveFocus(barFrame(fixtureKnowledgeFrame()), {
+            panel: 'items',
+            ref: 'kn-item-bell'
+        });
 
-        for (const frame of [fixtureKnowledgeFrame(), undefined, fixtureKnowledgeFrame({ entries: null })]) {
+        // The category-only ask has NO target: the request is about the shelf, not a row.
+        expect(header).toEqual({
+            label: 'Item Request',
+            target: 'the workspace’s items knowledge',
+            placeholder: 'Name or describe a physical object…',
+            refs: [],
+            knowledge: 'items'
+        });
+        // The entity ask keeps the same authored text/placeholder/refs and adds the exact id.
+        expect(selected).toEqual({ ...header, target_id: 'kn-item-bell' });
+
+        // An unread frame and a stale ref prove no row, so neither sends an id: the desk does not turn
+        // the selection string into a target the server never saw in a frame.
+        for (const frame of [undefined, fixtureKnowledgeFrame({ entries: null })]) {
             const focus = directiveFocus(barFrame(frame), { panel: 'items', ref: 'kn-item-bell' });
 
             expect(focus).toEqual(header);
+            expect(focus.target_id).toBeUndefined();
             expect(focus.refs).toEqual([]);
         }
     });
@@ -1014,11 +1033,12 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         expect(STORY_KNOWLEDGE.map((row) => [row.key, row.title])).toEqual([
             ['characters', 'Characters'],
             ['locations', 'Locations'],
-            ['items', 'Items']
+            ['items', 'Items'],
+            ['skills', 'Skills']
         ]);
         // A knowledge panel is not a phrase, so it has no Seed row and no number in its title — in every kind.
         expect(STORY_KNOWLEDGE.map((row) => selectionTitle(view, { panel: row.key }, fixtureKnowledgeFrame()))).toEqual(
-            ['Characters', 'Locations', 'Items']
+            ['Characters', 'Locations', 'Items', 'Skills']
         );
         // The frame addresses the entry: the rail's lit row and the pane's open card read off the same lookup.
         expect(selectionTitle(view, { panel: 'characters', ref: 'kn-char-hale' }, fixtureKnowledgeFrame())).toBe(
@@ -1032,13 +1052,13 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         ).toBe('Items');
     });
 
-    // T2 (2026-11-28) — the WORKSPACE knowledge model in one place: the three rules the rail and the panes
+    // T2/T11 — the WORKSPACE knowledge model in one place: the rules the rail and the panes
     // share, where a wrong answer is invisible in a screenshot of any one pane.
     it('models the workspace knowledge rows: creation order, one lookup, and unread ≠ empty (T2)', () => {
         const frame = fixtureKnowledgeFrame();
 
         // Creation order, oldest first — the same rule every other row list in the desk follows. Renaming a
-        // subject must not make a row jump, so title is never the sort key.
+        // subject must not make a row jump, so name is never the sort key.
         expect(knowledgeEntries(frame, 'characters').map((entry) => entry.id)).toEqual([
             'kn-char-hale',
             'kn-char-curator',
@@ -1046,13 +1066,17 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         ]);
         expect(knowledgeEntries(frame, 'locations').map((entry) => entry.id)).toEqual(['kn-loc-stack', 'kn-loc-road']);
         expect(knowledgeEntries(frame, 'items').map((entry) => entry.id)).toEqual(['kn-item-citation', 'kn-item-bell']);
+        expect(knowledgeEntries(frame, 'skills').map((entry) => entry.id)).toEqual([
+            'kn-skill-indexing',
+            'kn-skill-surveying'
+        ]);
         // Each kind reads ONLY its own bucket — a Characters pane printing a location row is the exact drift
-        // the three-pane design is supposed to make impossible.
+        // the four-pane design is supposed to make impossible.
         expect(knowledgeEntries(frame, 'items').every((entry) => entry.kind === 'items')).toBe(true);
 
         // The one lookup a selection ref resolves through, and the miss every caller treats as "show the
         // subdirectory" rather than "show nothing".
-        expect(knowledgeEntryById(frame, 'locations', 'kn-loc-road')?.title).toBe('The salt road');
+        expect(knowledgeEntryById(frame, 'locations', 'kn-loc-road')?.name).toBe('The salt road');
         expect(knowledgeEntryById(frame, 'characters', 'kn-loc-stack')).toBeUndefined();
         expect(knowledgeEntryById(frame, 'characters', undefined)).toBeUndefined();
 
@@ -1069,6 +1093,7 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         // The panel→subdirectory lookup answers for all three panels and for NOTHING else: a phrase or a
         // folder is not a knowledge pane, and the rail's headings depend on that distinction.
         expect(knowledgeSpecFor('locations')).toEqual({ key: 'locations', title: 'Locations' });
+        expect(knowledgeSpecFor('skills')).toEqual({ key: 'skills', title: 'Skills' });
         expect(
             [
                 knowledgeSpecFor('summary'),

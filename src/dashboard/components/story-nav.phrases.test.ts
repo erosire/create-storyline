@@ -352,14 +352,15 @@ describe('the directive bar speaks a custom phrase (AC2)', () => {
 });
 
 describe('the folder rail is gone, and Settings is a destination of the workspace (W-DESK, D5)', () => {
-    it('lists exactly one place besides the three phrases: Settings', () => {
-        // THE WHOLE LIST, SPELLED. The upgrade removed four folders, and each removal is a product decision rather
+    it('keeps exactly one workspace destination in the title table: Settings', () => {
+        // THE WHOLE TABLE, SPELLED. The upgrade removed four folders, and each removal is a product decision rather
         // than a cleanup: `continuity` (the crew's findings and the phrase panes already print every row of that
         // board), `goal` (the Goal is the phrase's own Requirements panel now — see `GoalPanel`), `ideas` (the tray
         // panel, the rail mark and the queue row are all gone, so the folder had nothing left to open), `digest`
         // (a second telling of what the phrase panes print) — and
-        // `findings`, which T4 had already moved inside the phrases. Settings stayed, and moved UP: it configures
-        // the workspace, and the rail lists it beside the phrases rather than under them.
+        // `findings`, which T4 had already moved inside the phrases. Settings stayed and moved UP, then off the rail
+        // entirely (WORKSPACE SETTINGS, 2026-11-30): its press is the gear on the workspace list's row, and this table
+        // is what still titles the pane and the directive bar's destination.
         expect(STORY_FOLDERS).toEqual([{ key: 'settings', title: 'Settings' }]);
     });
 

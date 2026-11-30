@@ -19,8 +19,8 @@
 // R4 — KNOWLEDGE READS AS CHILDREN OF KNOWLEDGE. Characters, Locations and Items are the Knowledge section's
 // subdirectories, and the rail drew them level with the section's own heading, so the nesting was a guess. The list
 // now carries `outline-folders--nested`, whose rule (`styles/app.css`) indents one step and draws the same guide
-// line the phrase children use. Settings is NOT nested — it is a workspace destination, not a knowledge kind, and a
-// blanket indent would claim it is one.
+// line the phrase children use. Settings has no rail list at all (WORKSPACE SETTINGS, 2026-11-30 — it is the
+// workspace row's gear in `StoriesPanel`), so the knowledge list is the rail's only folder list.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
@@ -401,8 +401,8 @@ describe('the phrase list is grown from its own heading (T4 R2)', () => {
     });
 });
 
-describe('Knowledge reads as the parent of its three kinds (T4 R4)', () => {
-    it('hangs Characters, Locations and Items inside the Knowledge list, one indent deep', () => {
+describe('Knowledge reads as the parent of its four kinds (T4 R4)', () => {
+    it('hangs Characters, Locations, Items and Skills inside the Knowledge list, one indent deep', () => {
         const { rail } = mount();
 
         const knowledge = rail.querySelector('[data-testid="outline-knowledge"]') as HTMLElement;
@@ -413,13 +413,12 @@ describe('Knowledge reads as the parent of its three kinds (T4 R4)', () => {
 
         const names = Array.from(knowledge.querySelectorAll('.outline-name')).map((node) => node.textContent);
 
-        expect(names).toEqual(['Characters', 'Locations', 'Items']);
-        // Settings is the workspace's own destination, not a knowledge kind, and stays OUT of the indent: it is the
-        // other `.outline-folders` list, and it carries no `--nested` on it.
+        expect(names).toEqual(['Characters', 'Locations', 'Items', 'Skills']);
+        // WORKSPACE SETTINGS (2026-11-30) — Settings is not the other `.outline-folders` list any more: it left the
+        // rail for the workspace row's gear, so no flat folder list remains beside the nested knowledge one.
         const flat = Array.from(rail.querySelectorAll<HTMLElement>('.outline-folders:not(.outline-folders--nested)'));
 
-        expect(flat).toHaveLength(1);
-        expect(flat[0]?.querySelector('.outline-name')?.textContent).toBe('Settings');
+        expect(flat).toHaveLength(0);
     });
 
     it('draws the indent in the stylesheet — one step and a guide line, the phrase children’s own measure', () => {

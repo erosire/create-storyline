@@ -34,11 +34,13 @@ async function bound() {
             ...(input.brief === undefined ? {} : { brief: input.brief }),
             // T4 (AC0) — canonical row: `status`, no requester field.
             status: 'pending' as const,
-            // D5 (2026-11-29) — the mirror requires the binding pair. This harness has exactly one open Story,
-            // which is what the create route binds (`routes.ts:2114`), and the queue row is armed only by that
-            // book's sweep — so the fake answers the book and a literal `null`, the way the route does.
+            // T19 — the canonical row requires `origin` and both projected read flags. This harness has exactly
+            // one open Story, which is what the create route binds (`routes.ts:2114`); the queue row is armed
+            // only by that book's sweep, so `work_item_ref` is omitted rather than invented as null.
+            origin: 'author' as const,
             story_id: 'story_1',
-            work_item_ref: null
+            entry_missing: false,
+            target_missing: false
         })),
         // The route emits a Story row; the fake answers with one so this file's fakes match the wire even though
         // no case here presses a directive.
@@ -123,6 +125,52 @@ describe('shell-binding — a knowledge request carries its workspace in the bod
         // Four presses, zero flights: the Author is not charged a round trip for a question with no subject,
         // and the Researcher is not sent a row it cannot work.
         expect(posted(client)).toEqual([]);
+    });
+
+    // T11 — AN ENTITY ASK CARRIES THE ROW ID SEPARATELY FROM THE AUTHORED SUBJECT. The body keeps the
+    // text the Author typed and adds the exact target only when the caller proves one; a shelf-level
+    // ask omits the key, so the two presses stay distinguishable on the wire.
+    it('forwards target_id for an entity ask and omits it for a category-only ask', async () => {
+        const { client, actions } = await bound();
+
+        await actions.requestKnowledge?.({
+            kind: 'items',
+            subject: '  what the bell signals  ',
+            target_id: '  kn-item-bell  '
+        });
+        await actions.requestKnowledge?.({ kind: 'items', subject: 'another tide bell', target_id: '   ' });
+
+        expect(posted(client)).toEqual([
+            {
+                story_id: 'story_1',
+                kind: 'items',
+                subject: 'what the bell signals',
+                target_id: 'kn-item-bell'
+            },
+            { story_id: 'story_1', kind: 'items', subject: 'another tide bell' }
+        ]);
+    });
+
+    it('deletes one entry with the pinned (storyId, kind, id, rev) shape', async () => {
+        const { client, store } = await bound();
+        const actions = shellActions(store, 'story_1');
+
+        const deleted = await actions.deleteKnowledge?.('story_1', 'skills', 'kn-skill-indexing', 3);
+
+        expect(deleted).toEqual({ ok: true, deleted: 'kn-skill-indexing' });
+        expect((client.deleteKnowledge as unknown as { mock: { calls: unknown[][] } }).mock.calls).toEqual([
+            ['story_1', 'skills', 'kn-skill-indexing', 3]
+        ]);
+    });
+
+    it('names a dead delete press instead of dialling an undefined address', async () => {
+        const { client, actions } = await bound();
+
+        expect(await actions.deleteKnowledge?.(undefined, 'items', undefined)).toEqual({
+            ok: false,
+            error: 'a knowledge delete needs a shelf and an entry id'
+        });
+        expect((client.deleteKnowledge as unknown as { mock: { calls: unknown[][] } }).mock.calls).toEqual([]);
     });
 
     it('defaults the kind when a caller names only a subject', async () => {

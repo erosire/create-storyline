@@ -84,7 +84,10 @@ import type {
     StoryStatus,
     Template,
     TemplateRole,
-    Verdict
+    Verdict,
+    // T4 (2026-11-30) — the workspace's four knowledge kinds, reused rather than re-typed: `stopped_knowledge` and
+    // every scoped shelf verb speak the same union the knowledge panes and the rail's list already use.
+    WorkspaceKnowledgeCategory
 } from '../../types';
 export type { CompletionPreview, CostDistribution, FailingCriterion };
 // R6 — the group rows the Summary rail and its panes render. Aliased here (rather than imported at every
@@ -361,11 +364,53 @@ export function undoTargetFor(chapter: Chapter, targetRef: string): UndoTarget {
  *     directive bar (D-19); `requestAssistant` stays on the client surface for the server's §8.6
  *     route, but no pane offers an "Ask assistant" control.
  */
+/**
+ * T11 — what a knowledge DELETE answered, as data the pane can render.
+ *
+ * `ok:true` carries the id the server deleted (the refreshed frame, not this value, is what removes
+ * the row). `ok:false` carries the SERVER'S sentence (L-13: quoted, never rewritten), which the pane
+ * prints beside the armed control; the selection is preserved because nothing changed.
+ */
+export type KnowledgeDeleteOutcome = { ok: true; deleted: string } | { ok: false; error: string };
+
 export interface StoryActions {
     /** P8 / D-37 — halt dispatch and kill in-flight runs. Also the Author's Pause & edit. */
     stop?: (storyId: string) => Promise<unknown> | unknown;
-    /** D-37a — re-arm to `ready`; the Author's edit is processed as a commit (the workspace memory is re-derived). */
-    resume?: (storyId: string) => Promise<unknown> | unknown;
+    /**
+     * T4 (2026-11-30) — STOP ONE PHRASE INSTANCE (`POST /stories/:id/phrases/:phraseId/stop`).
+     *
+     * THE PER-PIECE HALF OF STOP. The workspace Stop remains the whole-book cord; this verb names the ONE rail row
+     * whose crew holds the Author wants to halt, by `PhraseInstanceRow.id` (never by kind — two instances of one kind
+     * are two rows with two independent holds). The store's `mutate` refresh puts the row's `stopped` bit and every
+     * projection the stop moves on screen in the same frame.
+     */
+    stopPhrase?: (storyId: string, phraseId: string) => Promise<unknown> | unknown;
+    /** T4 — RESUME ONE PHRASE INSTANCE (`POST …/phrases/:phraseId/resume`); the other holds stay stopped. */
+    resumePhrase?: (storyId: string, phraseId: string) => Promise<unknown> | unknown;
+    /**
+     * T4 — STOP ONE KNOWLEDGE SHELF (`POST /stories/:id/knowledge/:kind/stop`).
+     *
+     * Characters, Locations, Items and Skills each carry one category-level hold. `kind` is the existing workspace union,
+     * and an entry id is never an address here: stopping "Characters" stops that shelf's crew, not one person's row.
+     */
+    stopKnowledge?: (storyId: string, kind: WorkspaceKnowledgeCategory) => Promise<unknown> | unknown;
+    /** T4 — RESUME ONE KNOWLEDGE SHELF (`POST …/knowledge/:kind/resume`); the other shelves stay stopped. */
+    resumeKnowledge?: (storyId: string, kind: WorkspaceKnowledgeCategory) => Promise<unknown> | unknown;
+    /**
+     * T11 — DELETE ONE KNOWLEDGE ENTRY (`DELETE /knowledge/:kind/:id?story_id=&rev=`).
+     *
+     * The pane's one destructive write. `entryId` is the exact row address; `rev` is the revision the
+     * Author saw. The outcome is a discriminated result because the pane must distinguish "deleted"
+     * (reset the selection and let the refreshed frame stand) from "refused" (keep the selection and
+     * print the server's own sentence beside the button). It is never optimistic: the store re-reads
+     * the workspace frame and the request list after the route answers.
+     */
+    deleteKnowledge?: (
+        storyId: string,
+        kind: WorkspaceKnowledgeCategory,
+        entryId: string,
+        rev?: number
+    ) => Promise<KnowledgeDeleteOutcome> | KnowledgeDeleteOutcome;
     /**
      * U-16 — signs off the CURRENT phase (or the named instance). IDEAS (2026-11-29): this comment used to promise
      * "the server 409s naming the Ideas tray when it is non-empty (L-7a)"; that refusal is gone

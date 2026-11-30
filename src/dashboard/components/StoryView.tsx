@@ -22,9 +22,11 @@ import '../styles/story.css';
 import { CharactersPane } from './CharactersPane';
 // T2 (2026-11-28) — the KNOWLEDGE section's other two subdirectories. They are separate files by the same
 // rule that keeps Characters its own: one pane per rail subdirectory the Author clicks. What they share is
-// the renderer (`knowledge-pane.tsx`), so the three cannot grow different affordances.
+// the renderer (`knowledge-pane.tsx`), so the four cannot grow different affordances.
 import { ItemsPane } from './ItemsPane';
 import { LocationsPane } from './LocationsPane';
+// T11 — the fourth shelf, on the same shared renderer as its three siblings.
+import { SkillsPane } from './SkillsPane';
 import { CompletionPrompt } from './CompletionPrompt';
 import { GoalPanel } from './GoalPanel';
 import { PlotlineChapters } from './PlotlineChapters';
@@ -228,8 +230,11 @@ export function StoryView({
     // `story-nav.selectionExists` keeps the selection in that case (the U6 rule) instead of falling back.
     const active: StorySelection = selectionExists(view, selection, knowledge) ? selection : { panel: selection.panel };
 
-    // D-37: the prose editor is live only from a paused Story — the same status Stop sets (P8).
-    const paused = story.status === 'stopped';
+    // D-37: the prose editor is live only while the server's Author-edit pause is in force (P8). F2 (2026-11-30) —
+    // the server accepts Author edits when `status === 'stopped' || author_stop`, and starting a phrase can set
+    // `status` back to `ready` while the Author's stop remains. Reading only `status` made this pane say "running"
+    // and lock the textarea under a server that still accepts the write, so the effective predicate is repeated here.
+    const paused = story.status === 'stopped' || story.author_stop === true;
     const liveRuns = view.runs.filter(isLiveRun).length;
     const killedRuns = runsStoppedByPause(view.runs);
     // R10 — WHICH PHRASE the crew is on, from the same rows the count above reads. The wire sends the label
@@ -322,11 +327,18 @@ export function StoryView({
     // overview and addressed child alike (a group row is still Summary-phrase business). The Seed leaf and
     // the knowledge panes are not phrase work surfaces, so they get no list.
     //
-    // WORKSPACE (2026-11-29) — the same gate now also mounts the phrase's REQUIREMENTS (`GoalPanel`): the criteria
-    // and the findings answer one question — "what does this phrase still owe?" — so they appear together at the
-    // foot of every phrase pane and nowhere else. The CUSTOM pane this gate used to feed is gone with the custom
-    // kinds, so the `customPhraseFlag` it computed has no surface left to choose and is gone with it.
+    // WORKSPACE (2026-11-29) — the same gate feeds the phrase's FINDINGS list: the claims answer "what does this
+    // phrase still owe?", so they appear at the foot of every phrase pane and nowhere else. The CUSTOM pane this
+    // gate used to feed is gone with the custom kinds, so the `customPhraseFlag` it computed has no surface left to
+    // choose and is gone with it.
     const phraseFindingsPane = activePhraseSpec !== undefined && !seedOpen;
+    // WORKSPACE (2026-11-30) — THE REQUIREMENTS BELONG TO THE PHRASE'S OVERVIEW, NOT TO ONE OF ITS ENTRIES. A rail
+    // selection with no `ref` is the phrase's own landing (`{panel:<phrase>}`); a `ref` names a row INSIDE it — a
+    // Summary group (Premise, Promise, Theme, …), a revision, a chapter entry, or the Seed. The bar answers "what
+    // has to be true before this PHRASE is final", so it prints under the overview and nowhere inside: a group pane
+    // already carries that group's own text, locks and findings, and repeating the phrase's whole criteria list
+    // under every Premise/Promise/Theme turns a section the Author opened into a second copy of the phrase page.
+    const phraseRequirementsPane = activePhraseSpec !== undefined && !seedOpen && active.ref === undefined;
 
     return (
         <div className="sv-story">
@@ -510,11 +522,11 @@ export function StoryView({
                     </div>
                 ) : null}
 
-                {/* T2 (2026-11-28) — THE THREE KNOWLEDGE SUBDIRECTORIES, one route each, all reading the same
+                {/* T2 (2026-11-28) / T11 — THE FOUR KNOWLEDGE SUBDIRECTORIES, one route each, all reading the same
                     workspace frame. They sit beside the phrase panes because the rail's Knowledge section lives
                     beside the Phrases section; they do NOT sit under a story-shaped guard, because nothing here
                     belongs to the Story — the entries are the workspace's, and the only story-scoped thing in the
-                    three panes is the directive footer, which gets `story.id` as an argument. A ref the frame
+                    four panes is the directive footer, which gets `story.id` as an argument. A ref the frame
                     cannot name is filtered out INSIDE the pane (and `selectionExists` has already fallen the
                     selection back once the read has landed), so a stale click shows the subdirectory rather than
                     an empty column. */}
@@ -523,7 +535,9 @@ export function StoryView({
                         knowledge={knowledge}
                         actions={actions}
                         storyId={story.id}
+                        workspaceId={story.id}
                         selectedRef={active.ref}
+                        onSelect={onSelect}
                     />
                 ) : null}
                 {active.panel === 'locations' ? (
@@ -531,11 +545,30 @@ export function StoryView({
                         knowledge={knowledge}
                         actions={actions}
                         storyId={story.id}
+                        workspaceId={story.id}
                         selectedRef={active.ref}
+                        onSelect={onSelect}
                     />
                 ) : null}
                 {active.panel === 'items' ? (
-                    <ItemsPane knowledge={knowledge} actions={actions} storyId={story.id} selectedRef={active.ref} />
+                    <ItemsPane
+                        knowledge={knowledge}
+                        actions={actions}
+                        storyId={story.id}
+                        workspaceId={story.id}
+                        selectedRef={active.ref}
+                        onSelect={onSelect}
+                    />
+                ) : null}
+                {active.panel === 'skills' ? (
+                    <SkillsPane
+                        knowledge={knowledge}
+                        actions={actions}
+                        storyId={story.id}
+                        workspaceId={story.id}
+                        selectedRef={active.ref}
+                        onSelect={onSelect}
+                    />
                 ) : null}
 
                 {active.panel === 'plotlines' && !seedOpen ? (
@@ -693,21 +726,21 @@ export function StoryView({
                         (`story-nav.storyAttention`) and the queue's idea row are all gone, so nothing on the desk
                         offers an Idea to decide and there is no tray to keep open;
                       DIGEST — a second telling of what the phrase panes already print;
-                      GOAL — not deleted but MOVED: the Goal is the phrase's Requirements now, and it rides inside
-                        each phrase pane below (see the `GoalPanel` mount), because "what has to be true before this
+                      GOAL — not deleted but MOVED: the Goal is the phrase's Requirements now, and it rides under the
+                        phrase's own overview (see the `GoalPanel` mount), because "what has to be true before this
                         phrase is final" is a question about the phrase under the cursor, not about the book.
                     A selection that still names a removed panel resolves through `STORY_FOLDERS`/`selectionTitle`
                     to nothing and renders no pane — which is the honest outcome for a deep link to a surface the
                     desk no longer has. */}
 
-                {/* WORKSPACE (2026-11-29) — THE PHRASE'S REQUIREMENTS, mounted where the phrase's work is. The gate is
-                    the findings gate (`activePhraseSpec !== undefined && !seedOpen`) on purpose: both lists answer
-                    "is this a phrase work surface?", and a pane that shows what the phrase still owes its crew
-                    (findings) without showing what it owes its bar (the criteria) is half an answer. `phraseKey` is
-                    what picks the LEVEL — the Summary's C-14/C-15, the Plotlines' own set, phase ③'s chapter levels
+                {/* WORKSPACE (2026-11-29) — THE PHRASE'S REQUIREMENTS, mounted where the phrase's work is.
+                    WORKSPACE (2026-11-30) — and mounted on the phrase's own LANDING only: the findings list keeps its
+                    every-phrase-pane gate, but the bar is the phrase's, so a group entry (Premise, Promise, Theme, …),
+                    a revision, a chapter entry or the Seed opens without it (`phraseRequirementsPane`). `phraseKey`
+                    is what picks the LEVEL — the Summary's C-14/C-15, the Plotlines' own set, phase ③'s chapter levels
                     plus the whole-Story bar (`GoalPanel.phraseRequirementLevels`) — so the panel never prints another
                     phrase's criteria beside these rows. */}
-                {activePhraseSpec !== undefined && !seedOpen ? (
+                {phraseRequirementsPane ? (
                     <GoalPanel
                         goal={view.goal.goal}
                         phase={story.phase}
@@ -738,8 +771,9 @@ export function StoryView({
                     <PhraseFindings view={view} phraseKey={active.panel} phrases={phrases} actions={actions} />
                 ) : null}
                 {/* WORKSPACE (2026-11-29) — Settings is a DESTINATION OF THE WORKSPACE, not a folder under the
-                    phrases: it is the one panel that configures the thing the rail is standing in, so it stays
-                    reachable from the rail's destination row and renders beside nothing else. */}
+                    phrases: it is the one panel that configures the thing the rail is standing in. WORKSPACE SETTINGS
+                    (2026-11-30) moved its press to the workspace row's gear, so it renders from the shell's selection
+                    and beside nothing else. */}
                 {active.panel === 'settings' ? <SettingsPane view={view} actions={actions} /> : null}
             </div>
         </div>

@@ -1669,6 +1669,15 @@
     margin-top: 0.375rem;
 }
 
+/* T4 (2026-11-30) — the paused footer's guidance. It replaces the retired aggregate Resume button, so it is prose,
+   not a disabled control: the actionable verbs live on the outline's phrase and knowledge rows. */
+.sv-prose-guidance {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.45;
+}
+
 .sv-prose-pause,
 .sv-prose-resume {
     padding: 0.375rem 0.75rem;
@@ -3922,12 +3931,12 @@
     font-size: 0.64rem;
 }
 
-/* ---- knowledge (the workspace's three subdirectories: Characters, Locations, Items)
+/* ---- knowledge (the workspace's four subdirectories: Characters, Locations, Items, Skills)
 
    T2 (2026-11-28) — THE `kn-*` FAMILY REPLACES THE `char-*` ONE. The cast sheet was one story-scoped
    pane with a fixed field grid (name/gender/want/need/arc/voice/state), and every rule below belongs to
    the workspace pane that replaced it: entries are one subject + prose, so the grid is gone, and the two
-   new blocks are the request form and the requests list. All three subdirectories share these rules
+   new blocks are the request form and the requests list. All four subdirectories share these rules
    (`components/knowledge-pane.tsx` is the only renderer), which is what keeps Characters/Locations/Items
    visually identical — the category only changes `sv-knowledge--<kind>` for a hook, never the layout. */
 
@@ -3975,7 +3984,7 @@
 }
 
 /* The two directive buttons. They were `.char-start`/`.char-update`; the pair stays identical because the
-   three subdirectories offer the same two affordances and nothing else. */
+   four subdirectories offer the same two affordances and nothing else. */
 .kn-start,
 .kn-update {
     padding: 0.34rem 0.7rem;
@@ -4577,4 +4586,312 @@
     color: var(--muted);
     font-size: 0.7rem;
     line-height: 1.5;
+}
+
+/* ---- T11 structured knowledge: fields, links, provenance and the two new controls
+
+   The card keeps the `.kn-card` frame the prose sheet used, so the shelf still reads as the same
+   surface. Everything inside is the structured record's vocabulary: a field is a definition pair,
+   an object value is a nested pair list, a source is one quoted citation, and a link is a button
+   only when the exact target is in the loaded frame. Unavailable/unread links are plain text with
+   the same measure, so a missing row never looks like a live control. */
+
+.kn-card-summary {
+    margin: 0 0 0.55rem;
+    color: var(--text);
+    font-size: 0.78rem;
+    line-height: 1.55;
+}
+
+.kn-card-importance {
+    color: var(--amber);
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.kn-card-importance[data-importance='critical'] {
+    color: var(--danger);
+}
+
+.kn-card-importance[data-importance='normal'],
+.kn-card-importance[data-importance='low'] {
+    color: var(--dim);
+}
+
+.kn-card-retired {
+    color: var(--dim);
+    font-size: 0.64rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.kn-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0;
+}
+
+.kn-field {
+    display: grid;
+    grid-template-columns: minmax(6rem, 9rem) 1fr;
+    gap: 0.5rem;
+    padding-top: 0.35rem;
+    border-top: 1px solid var(--line);
+}
+
+.kn-field-key {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.kn-field-value {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.76rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.kn-card-empty-fields,
+.kn-links-empty {
+    margin: 0.35rem 0 0;
+    color: var(--dim);
+    font-size: 0.7rem;
+}
+
+.kn-value-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    margin: 0;
+    padding-left: 1rem;
+}
+
+.kn-value-object {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    margin: 0;
+}
+
+.kn-value-object-row {
+    display: grid;
+    grid-template-columns: minmax(5rem, auto) 1fr;
+    gap: 0.4rem;
+}
+
+.kn-value-object-key {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.7rem;
+}
+
+.kn-value-object-value {
+    margin: 0;
+}
+
+.kn-value--null,
+.kn-value--unsupported,
+.kn-value--empty {
+    color: var(--dim);
+}
+
+.kn-sources {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0.35rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.kn-source {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    color: var(--muted);
+    font-size: 0.66rem;
+    line-height: 1.45;
+}
+
+.kn-source-title {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.kn-source-accessed {
+    color: var(--dim);
+}
+
+.kn-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--line);
+}
+
+.kn-links-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.kn-links-title {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.kn-link-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.kn-link-row,
+.kn-backlink-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    font-size: 0.71rem;
+}
+
+.kn-link-relation {
+    color: var(--muted);
+    font-size: 0.66rem;
+}
+
+.kn-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.71rem;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+}
+
+.kn-link:disabled {
+    cursor: default;
+    text-decoration: none;
+}
+
+.kn-link--missing,
+.kn-link--unread {
+    color: var(--dim);
+    font-size: 0.71rem;
+    text-decoration: none;
+}
+
+.kn-card-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.55rem;
+    color: var(--dim);
+    font-size: 0.64rem;
+}
+
+.kn-card-provenance {
+    overflow-wrap: anywhere;
+}
+
+.kn-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin-top: 0.6rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--line);
+}
+
+.kn-export,
+.kn-delete,
+.kn-export-workspace {
+    padding: 0.26rem 0.55rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-strong);
+    font: inherit;
+    font-size: 0.68rem;
+    cursor: pointer;
+}
+
+.kn-export:hover:not(:disabled),
+.kn-export-workspace:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.kn-delete {
+    border-color: var(--urgent);
+    color: var(--urgent);
+}
+
+.kn-delete:hover:not(:disabled),
+.kn-delete-confirm .sv-confirm-yes {
+    color: var(--urgent);
+    border-color: var(--urgent);
+}
+
+.kn-export:disabled,
+.kn-delete:disabled,
+.kn-export-workspace:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.kn-delete-confirm {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem;
+    color: var(--urgent);
+    font-size: 0.68rem;
+}
+
+.kn-delete-error {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--danger);
+    font-size: 0.68rem;
+    overflow-wrap: anywhere;
+}
+
+.kn-export-workspace {
+    margin-left: auto;
+}
+
+.kn-request-entry--link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.64rem;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.kn-request-entry--missing,
+.kn-request-entry--unread {
+    color: var(--dim);
 }

@@ -35,7 +35,10 @@
 //     that route (`POST /stories/:id/revisions/:revisionId/select`), so the binding exists now and the
 //     comparison pane's Select is no longer a tooltip.
 
-import type { Chapter, Cost, Criterion, StoryPhase, Template } from '../types';
+import type { Chapter, Cost, Criterion, StoryPhase, Template, WorkspaceKnowledgeCategory } from '../types';
+// T11 — the known shelf list, a VALUE import because the delete binding must tell the local `(kind, id)`
+// shape from a pinned call whose id is genuinely missing. Guessing would dial `/knowledge/items/items`.
+import { WORKSPACE_KNOWLEDGE_CATEGORIES } from '../types';
 import type {
     AssistantRequest,
     BacktrackPhase,
@@ -73,7 +76,7 @@ import type {
 // body, and the landing binding and `state.ts:lockPhase` may not hold two different ideas of what "no receipt" is.
 import { PHRASE_PLOTLINES_KEY, lockReceiptOf } from './api';
 import type { DashboardStore } from './state';
-import type { StoryViewData } from './components/story-contract';
+import type { KnowledgeDeleteOutcome, StoryViewData } from './components/story-contract';
 // T6 (2026-11-28) — WHICH PHRASE a phase lock opens. The mapping lives in the contract module because the pane's
 // label, the accept's statement and the receipt line all describe the same act, and a binding that kept its own copy
 // is how a correct button ended up landing the desk on the wrong phrase.
@@ -296,7 +299,28 @@ export function criteriaOps(current: Criterion[], next?: Criterion[]): GoalCrite
 /** The tolerant verb set the story panels receive (seam 2). Method syntax on purpose. */
 export interface ShellActions {
     stop(storyId?: string): Promise<unknown>;
-    resume(storyId?: string): Promise<unknown>;
+    /**
+     * T4 (2026-11-30) — the per-piece lifecycle verbs, tolerant in the table's two shapes: pinned `(storyId, id)`
+     * and the local `(id)` with the Story being the shell's scope. The id is the phrase instance's row id or the
+     * knowledge category — never a kind shared by two phrase rows, and never an individual knowledge entry.
+     */
+    stopPhrase?(storyIdOrPhraseId?: string, phraseId?: string): Promise<unknown>;
+    resumePhrase?(storyIdOrPhraseId?: string, phraseId?: string): Promise<unknown>;
+    stopKnowledge?(storyIdOrKind?: string, kind?: WorkspaceKnowledgeCategory): Promise<unknown>;
+    resumeKnowledge?(storyIdOrKind?: string, kind?: WorkspaceKnowledgeCategory): Promise<unknown>;
+    /**
+     * T11 — DELETE ONE KNOWLEDGE ENTRY, pinned `(storyId, kind, entryId, rev?)`.
+     *
+     * The shell has no local two-argument shape for this verb: a pane inside a workspace always knows
+     * the workspace it is listing, and the kind + id pair is the address. The outcome is returned
+     * (not erased to `unknown`) because the pane prints a refusal beside the control that raised it.
+     */
+    deleteKnowledge?(
+        storyId?: string,
+        kind?: WorkspaceKnowledgeCategory,
+        entryId?: string,
+        rev?: number
+    ): Promise<KnowledgeDeleteOutcome>;
     lockPhase(storyId?: string): Promise<unknown>;
     backtrack(storyId?: string, phase?: StoryPhase): Promise<unknown>;
     editSection(input: unknown, chapterId?: unknown, sectionId?: unknown, content?: unknown): Promise<unknown>;
@@ -597,7 +621,45 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
 
     return {
         stop: (id) => store.stop(scopeOf(id)),
-        resume: (id) => store.resume(scopeOf(id)),
+        // T4 (2026-11-30) — ONE PIECE AT A TIME. `scoped` reads the pinned `(storyId, id)` and local `(id)` shapes
+        // exactly like the finding verbs; the id travels verbatim, so a Stop on Summary 2 cannot land on Summary 1
+        // and a Resume on Locations cannot touch Characters.
+        stopPhrase: (first, second) =>
+            scoped('stopPhrase', first, second, (id, phraseId) => store.stopPhrase(id, phraseId)),
+        resumePhrase: (first, second) =>
+            scoped('resumePhrase', first, second, (id, phraseId) => store.resumePhrase(id, phraseId)),
+        stopKnowledge: (first, second) =>
+            scoped('stopKnowledge', first, second, (id, kind) =>
+                store.stopKnowledge(id, kind as WorkspaceKnowledgeCategory)
+            ),
+        resumeKnowledge: (first, second) =>
+            scoped('resumeKnowledge', first, second, (id, kind) =>
+                store.resumeKnowledge(id, kind as WorkspaceKnowledgeCategory)
+            ),
+        // T11 — THE ENTRY DELETE. Unlike the shelf holds above, this verb is addressed by `(kind, id)`
+        // plus the workspace, so it cannot use `scoped`'s one-id shape. A call missing either half is
+        // refused BY THE SHELL with the same result shape the store answers, never dialled as
+        // `/knowledge/undefined/undefined`; a missing id is the caller's bug, not the server's sentence.
+        deleteKnowledge: (first, second, third, fourth) => {
+            // TOLERANT IN THE TABLE'S TWO SHAPES, like the shelf holds above: the pinned
+            // `(storyId, kind, entryId, rev?)` is what the pane sends, and a local `(kind, entryId)`
+            // call leaves the workspace to the shell. A call naming neither is a named refusal, not a
+            // request to `/knowledge/undefined/undefined`.
+            const local =
+                third === undefined &&
+                first !== undefined &&
+                (WORKSPACE_KNOWLEDGE_CATEGORIES as readonly string[]).includes(first);
+            const kind = local ? (first as WorkspaceKnowledgeCategory) : second;
+            const entryId = (local ? (second ?? '') : (third ?? '')).trim();
+
+            if (kind === undefined || entryId === '') {
+                const error = 'a knowledge delete needs a shelf and an entry id';
+
+                return Promise.resolve({ ok: false, error });
+            }
+
+            return store.deleteKnowledge(local ? storyId : scopeOf(first), kind, entryId, fourth);
+        },
         // §6.3a / L-31 — ③ is the current phase, so only ① and ② can be backed into.
         // R4 — in the Summary phase this control is labelled "Accept final Summary"
         // (`story-phase-controls.tsx:lockLabel`). Since S2/R1 (2026-11-29) it is a SIGN-OFF and nothing else: the
@@ -817,11 +879,16 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
             }
 
             const brief = (input?.brief ?? '').trim();
+            // T11 — an ENTITY-targeted ask carries the row's id, and nothing else about the press
+            // changes. The category-only press omits the key entirely (the server records no target
+            // rather than a literal empty one), so a shelf-level question stays byte-identical.
+            const targetId = (input?.target_id ?? '').trim();
 
             return store.requestKnowledge({
                 story_id: scopeOf(),
                 kind: input?.kind ?? 'characters',
                 subject,
+                ...(targetId.length > 0 ? { target_id: targetId } : {}),
                 ...(brief.length > 0 ? { brief } : {})
             });
         },
