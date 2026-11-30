@@ -1,5 +1,5 @@
-// WORKSPACE CREATE (2026-11-30) — a workspace needs a NAME, and the dialog that asks for one sits beside the list it
-// grows.
+// WORKSPACE CREATE (2026-11-30) — a workspace needs a NAME, and the dialog that asks for one is a centred modal over
+// the desk.
 //
 // The defect this file refuses: a blank `Create` button until the Author has written the book's brief. The engine
 // accepts a create with no `idea` (`api.ts:CreateStoryInput.idea` is optional), so the desk asks for one word and
@@ -7,10 +7,9 @@
 // would claim the Author wrote an empty brief, which is a different fact from "no brief yet". The Seed is a phrase's
 // own object (U-25) and arrives on that phrase's Seed pane.
 //
-// The dialog is mounted from `StoriesPanel`'s `+ New workspace` press, so the panel belongs beside the Workspaces rail
-// rather than centred over the book the Author was reading — `styles/app.css` `.workspace-dialog__backdrop` carries
-// that as `place-items: center start`, and the last test pins the rule, because "opens on the left" is a claim about
-// CSS and nothing else in a jsdom render can say it.
+// The dialog is mounted from `StoriesPanel`'s `+ New workspace` press — `styles/app.css` `.workspace-dialog__backdrop`
+// carries the placement as `place-items: center`, and the last test pins the rule, because "centred on the screen" is a
+// claim about CSS and nothing else in a jsdom render can say it.
 //
 // The remaining pins are the dialog contract this desk already ships for its other modal (`TopBar`'s crew status):
 // the heading is the accessible name, Escape closes, the backdrop closes, a click INSIDE does not, and a cancelled
@@ -202,14 +201,14 @@ describe('NewWorkspaceDialog — a name is the whole ask (T4 R1)', () => {
         expect((screen.getByTestId('new-workspace-create') as HTMLButtonElement).disabled).toBe(true);
     });
 
-    it('places the panel at the rail’s edge, beside the list it grows (T4 R1)', () => {
+    it('centres the panel in the viewport (T4 R1)', () => {
         const css = readFileSync(`${import.meta.dirname}/../styles/app.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
         const match = css.match(/\.workspace-dialog__backdrop\s*\{([^}]*)\}/);
         const rule = (match?.[1] ?? '').replace(/\s+/g, ' ').trim();
 
-        // `center start` is the whole requirement: vertically centred, parked at the viewport's LEFT edge. A dialog
-        // that reads `center` alone would sit over the content column the Author just left.
-        expect(rule).toContain('place-items: center start;');
+        // `center` is the whole requirement: the dialog sits in the middle of the screen, both axes. A trailing
+        // `start` would pin it to the viewport's LEFT edge instead — the defect this pin refuses.
+        expect(rule).toContain('place-items: center;');
         expect(rule).toContain('position: fixed;');
         expect(rule).toContain('inset: 0;');
     });

@@ -510,7 +510,7 @@ export function StoryView({
                             Seed after phase ① signs off, and an Author who reaches the Summary late still has to be
                             able to start the next phrase. */}
                         {revisionFocus === undefined && groupFocus === undefined ? (
-                            <PlotlinesHandoff view={view} actions={actions} onSelect={onSelect} />
+                            <PlotlinesHandoff view={view} actions={actions} />
                         ) : null}
                     </div>
                 ) : null}

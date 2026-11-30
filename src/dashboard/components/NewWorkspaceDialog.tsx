@@ -8,10 +8,10 @@
 // belongs to a PHRASE (U-25), and it arrives on that phrase's own Seed pane, where the Author chooses its source with
 // the picker and the proofread — the same surfaces every later phrase uses.
 //
-// WHY IT IS A DIALOG, AND WHY THE DIALOG IS ON THE LEFT. The press that grows a workspace sits in the Workspaces
-// panel — the rail that LISTS them — so the thing it opens belongs beside that rail, not in the middle of the content
-// area over a book the Author is already reading. It is the desk's second modal (the first is `TopBar`'s crew status,
-// `.crew-dialog*`), and it follows the same rules that dialog does: `role="dialog"` + `aria-modal`, the heading is the
+// WHY IT IS A DIALOG. The press that grows a workspace sits in the Workspaces panel — the rail that LISTS them —
+// and the ask it opens is a modal over the whole desk, centred in the viewport like `TopBar`'s crew status
+// (`.crew-dialog*`), so it is not tied to the edge of whichever rail happened to open it. It follows the same rules
+// that dialog does: `role="dialog"` + `aria-modal`, the heading is the
 // accessible name (`aria-labelledby`, never a bare `aria-label` on a dialog that has a visible title), Escape closes,
 // the backdrop closes, and Close/Cancel are one word each.
 //
@@ -106,9 +106,9 @@ export function NewWorkspaceDialog({ open, onClose }: NewWorkspaceDialogProps) {
     if (!open) return null;
 
     return (
-        // The backdrop carries the dismissal (a click outside the panel is the same act as Cancel) and the LEFT
-        // alignment: the panel sits at the rail's edge, beside the Workspaces list it belongs to (`styles/app.css`
-        // `.workspace-dialog__backdrop`), not centred over the content area the Author just left.
+        // The backdrop carries the dismissal (a click outside the panel is the same act as Cancel) and the CENTRING:
+        // the panel sits in the middle of the viewport, like the desk's other modal (`styles/app.css`
+        // `.workspace-dialog__backdrop`), not parked at the edge of the rail that opened it.
         <div
             className="workspace-dialog__backdrop"
             data-testid="new-workspace-backdrop"

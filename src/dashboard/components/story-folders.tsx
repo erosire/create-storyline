@@ -8,6 +8,7 @@
 // WHY THEY ARE PANES AND NOT A STACK: each one answers a different question (what the workspace is
 // measured against, what decisions are owed, what the engine sees, how the machine is allowed to act). Putting
 // them in the rail keeps the content area to the one question the Author is asking.
+import { useEffect, useState } from 'react';
 import { CostDistributionPanel } from './story-cost-distribution';
 // T4 (AC1) — the per-phrase findings filter and the phrase-title rule, both the RAIL's vocabulary: a pane's
 // heading and the rail's lit row must be one fact (`phraseTitleFor`), and the pane's list and the rail's badge
@@ -327,7 +328,13 @@ export function PhraseFindings({
     // disagree about which instance they are describing.
     const rows = findingsForPhraseInstance(phraseFindings(view, phraseKey), focusedPhraseInstanceId(view, phraseKey));
     const open = rows.filter(isOpenFinding);
-    const closed = rows.filter((finding) => !isOpenFinding(finding));
+    // 2026-11-30 — THE LIST'S ONE FILTER IS OPEN-BY-DEFAULT. The pane shows only the claims still owed an answer;
+    // the `Show all` toggle beside the title is the Author's way to see the hidden/closed/fixed history without
+    // putting it in front of every visit. One toggle, one list, no separate `N closed findings` drawer.
+    const [showAll, setShowAll] = useState(false);
+    // A different phrase is a different list: walking the rail resets the filter to its open-only default.
+    useEffect(() => setShowAll(false), [phraseKey]);
+    const visible = showAll ? rows : open;
     // T4 — the heading names the PHRASE, off the rail's own vocabulary (`phraseTitleFor`: preset title,
     // custom catalog title, or the bare key when the catalog has not landed). "Findings — Narrative" and the
     // rail's lit row are one fact, never two spellings.
@@ -350,16 +357,29 @@ export function PhraseFindings({
     return (
         <section className="sv-pane sv-findings" aria-label={`Findings — ${phraseTitle}`} data-testid="phrase-findings">
             <header className="sv-pane-head">
-                <h3 className="sv-pane-title">Findings — what is broken, and what was fixed</h3>
-                <span className="sv-pane-badge">a finding is raised, verified, approved, then fixed (D-33, D-34)</span>
+                <h3 className="sv-pane-title">Findings</h3>
+                <label className="sv-findings-toggle">
+                    <input
+                        type="checkbox"
+                        data-testid="findings-show-all"
+                        checked={showAll}
+                        onChange={(event) => setShowAll(event.target.checked)}
+                    />
+                    <span>Show all</span>
+                </label>
             </header>
 
-            {open.length === 0 ? (
-                <p className="sv-chapters-none">No open findings on this phrase.</p>
+            {visible.length === 0 ? (
+                <p className="sv-chapters-none">
+                    {showAll ? 'No findings on this phrase.' : 'No open findings on this phrase.'}
+                </p>
             ) : (
                 <ul className="find-list">
-                    {open.map((finding) => (
-                        <li className={`find-row find-row--${finding.cost}`} key={finding.id}>
+                    {visible.map((finding) => (
+                        <li
+                            className={`find-row find-row--${finding.cost}${isOpenFinding(finding) ? '' : ' find-row--closed'}`}
+                            key={finding.id}
+                        >
                             <div className="find-head">
                                 {/* T3 — WHAT the row claims, ahead of what it costs: an Issue is a contradiction
                                     the text has to repair, a Proposal is a change worth weighing. The kind survives
@@ -426,38 +446,6 @@ export function PhraseFindings({
                     ))}
                 </ul>
             )}
-
-            {closed.length > 0 ? (
-                <details className="find-closed">
-                    <summary>{closed.length} closed findings</summary>
-                    <ul className="find-list">
-                        {closed.map((finding) => (
-                            <li className={`find-row find-row--closed`} key={finding.id}>
-                                <div className="find-head">
-                                    {/* T3 — the closed list keeps its kind too: "fixed proposal" and "discarded
-                                        issue" are the two readings that tell the Author what the loop actually
-                                        did with the claim. */}
-                                    <span
-                                        className={`sv-finding-kind sv-finding-kind--${findingKindToken(finding.kind)}`}
-                                        data-testid={`finding-${finding.id}-kind`}
-                                    >
-                                        {findingKindLabel(finding.kind)}
-                                    </span>{' '}
-                                    <span className="find-tags">
-                                        <span className={`sv-finding-cost sv-cost-${finding.cost}`}>
-                                            {finding.cost}
-                                        </span>
-                                        <span className={`find-state find-state--${finding.state}`}>
-                                            {finding.state}
-                                        </span>
-                                    </span>
-                                    <span className="find-title">{finding.title}</span>
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                </details>
-            ) : null}
         </section>
     );
 }

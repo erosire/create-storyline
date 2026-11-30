@@ -8,12 +8,13 @@
 //
 // T13 adds the second block: the Accept control on a grouped book. `story-contract` and `story-nav` pin the
 // gate and the rail's agreement; this file pins the two halves only a render can prove — the button is
-// actually live over the findings and tasks the accept clears, and the sentence printed under it tells the
-// Author what the click does with them (and with Phrase 2) before it is pressed.
+// actually live over the findings and tasks the accept clears, and the confirmation tells the Author what the
+// click does with them (and with Phrase 2) before it is confirmed.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import { StoryView } from './StoryView';
+import { lockCheck } from './story-contract';
 import { fixtureActions, fixtureIdeas, fixturePhrase, fixturePhraseInstances, fixtureView } from '../testing/story-fixtures';
 import { groupedPhraseView, reviewedPhraseView } from '../testing/shell-fakes';
 import { NOW } from '../testing/story-fixtures';
@@ -124,14 +125,19 @@ describe('StoryView — a group-managed book gets the grouped Overview, not the 
     });
 
     it('keeps the phase gate on the Overview only, and only once (U5)', () => {
-        const { container } = renderView();
+        const view = groupedView();
+        const { container } = renderView({}, view);
 
         expect(container.querySelectorAll('.sv-phase-controls')).toHaveLength(1);
-        // The gate is the Author's sign-off, so its reasons are on screen where the Overview is.
+        // The gate is the Author's sign-off, so its control is on screen where the Overview is. Its reasons are
+        // the crew's bar and live on `lockCheck`; the control itself prints no requirement list.
         expect(container.querySelector('.sv-lock-block')).toBeTruthy();
-        expect(container.textContent).toContain('1 Summary group still unwritten (Ending)');
-        // The grouped blockers reached the gate rather than the gate inventing the sampler's ones.
-        expect(container.textContent).toContain('the Writer is rewriting Theme right now');
+        expect(lockCheck(view).reasons).toContain(
+            '1 Summary group still unwritten (Ending) — an unwritten group is not part of the Overview yet (R1)'
+        );
+        expect(lockCheck(view).reasons).toContain(
+            'the Writer is rewriting Theme right now — the text on screen is about to move (R4)'
+        );
         expect(container.textContent).not.toContain('still in this round');
     });
 
@@ -226,7 +232,8 @@ describe('StoryView — the Accept control is live on every Summary, and states 
         return { ...view, phrase: { ...view.phrase!, findings, tasks } };
     }
 
-    /** The two sentences the gate may print under the control, spelled once so a reword names the case. */
+    /** The gate's confirm sentence, spelled once so a reword names the case. The sentence is read on the button's
+     *  `title` and again inside the confirmation — never printed as a paragraph under the control. */
     const CLEAN_STATEMENT =
         'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
         ', and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).';
@@ -246,19 +253,17 @@ describe('StoryView — the Accept control is live on every Summary, and states 
         const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
 
         expect(lock.disabled).toBe(false);
-        // Nothing blocks, so the reason list is not rendered at all — an empty `<ul>` would read as a wait.
+        // Nothing blocks, so no reason list is rendered at all.
         expect(document.querySelector('.sv-lock-reasons')).toBeNull();
-        // AC6 — the leftovers are counted where the Author reads them, from the rows the gate already read: two
-        // blocking findings, and TWO tasks (the `wontfix` row is settled, so it is not offered as work the
-        // accept still closes).
-        expect((document.querySelector('.sv-lock-statement') as HTMLElement).textContent).toBe(
+        // AC6 — the leftovers are counted in the gate's own sentence, from the rows it already read: two blocking
+        // findings, and TWO tasks (the `wontfix` row is settled, so it is not offered as work the accept still
+        // closes). The sentence is the button's `title` and the confirmation's text, not body copy.
+        expect(lock.getAttribute('title')).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
                 ', voids 2 open findings on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
                 ' and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
-        expect(lock.getAttribute('title')).toBe(
-            (document.querySelector('.sv-lock-statement') as HTMLElement).textContent
-        );
+        expect(document.querySelector('.sv-lock-statement')).toBeNull();
         // The label is the promise the sentence spells out, and it is still the grouped book's verb.
         expect(lock.textContent).toBe('Accept final Summary');
 
@@ -267,7 +272,7 @@ describe('StoryView — the Accept control is live on every Summary, and states 
         fireEvent.click(lock);
 
         expect((container.querySelector('.sv-confirm-text') as HTMLElement).textContent).toBe(
-            (document.querySelector('.sv-lock-statement') as HTMLElement).textContent
+            lock.getAttribute('title')
         );
         expect(harness.calls.lockPhase).toBeUndefined();
 
@@ -305,24 +310,20 @@ describe('StoryView — the Accept control is live on every Summary, and states 
         expect(lock.disabled).toBe(false);
         expect(container.querySelector('.sv-lock-reasons')).toBeNull();
         // Every clause, spelled once: 2 swept, 1 left, and the two settled rows named by neither.
-        expect((container.querySelector('.sv-lock-statement') as HTMLElement).textContent).toBe(
+        expect(lock.getAttribute('title')).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
                 ', voids 1 open finding on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
                 ' leaves 1 blocked task for you, and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
         // THE OVERSTATEMENT IS GONE by construction: the queue is 3 open rows wide and the read carries 5, and
         // the "closes" clause may not borrow either number.
-        expect((container.querySelector('.sv-lock-statement') as HTMLElement).textContent).not.toContain(
-            'closes 3 open tasks'
-        );
-        expect((container.querySelector('.sv-lock-statement') as HTMLElement).textContent).not.toContain(
-            'closes 5 open tasks'
-        );
+        expect(lock.getAttribute('title')).not.toContain('closes 3 open tasks');
+        expect(lock.getAttribute('title')).not.toContain('closes 5 open tasks');
         // The confirm repeats the SAME line, so the number cannot drift between the desk and the ask.
         fireEvent.click(lock);
 
         expect((container.querySelector('.sv-confirm-text') as HTMLElement).textContent).toBe(
-            (container.querySelector('.sv-lock-statement') as HTMLElement).textContent
+            lock.getAttribute('title')
         );
 
         fireEvent.click(container.querySelector('.sv-confirm-yes') as HTMLButtonElement);
@@ -349,11 +350,11 @@ describe('StoryView — the Accept control is live on every Summary, and states 
 
         render(<StoryView view={view} actions={fixtureActions().actions} now={NOW} selection={{ panel: 'summary' }} />);
 
-        const statement = (document.querySelector('.sv-lock-statement') as HTMLElement).textContent;
         const lock = document.querySelector('.sv-lock-button') as HTMLButtonElement;
+        const statement = lock.getAttribute('title') ?? '';
 
         // None of these rows is a wait (D-78 / L-36) — a `disputed` row least of all, since the rail files it as
-        // archived (U5) — so the control is live and the count is the line's.
+        // archived (U5) — so the control is live and the count is the sentence's.
         expect(lock.disabled).toBe(false);
         expect(statement).toBe(
             'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
@@ -374,15 +375,13 @@ describe('StoryView — the Accept control is live on every Summary, and states 
 
             expect(lock.disabled, state).toBe(false);
             expect(container.querySelector('.sv-lock-reasons'), state).toBeNull();
-            // No leftovers on these books, so the line states only the acts that really happen.
-            expect((container.querySelector('.sv-lock-statement') as HTMLElement).textContent, state).toBe(
-                CLEAN_STATEMENT
-            );
+            // No leftovers on these books, so the sentence states only the acts that really happen.
+            expect(lock.getAttribute('title'), state).toBe(CLEAN_STATEMENT);
         }
     });
 
-    it('is live with ONE reason naming the gap when there is no clean Summary to accept (AC3, U1)', () => {
-        // The screenshot's shape, inverted: the control is LIVE, but the bullet is the selection's own gap —
+    it('is live when there is no clean Summary to accept (AC3, U1)', () => {
+        // The screenshot's shape, inverted: the control is LIVE, but the gate still carries the selection's own gap —
         // not the open finding the read also carries, and not the queue. U1 (2026-11-29): "no clean Summary yet"
         // is what the crew's selection cannot yet produce; it was never a limit on the Author's act, and the
         // route takes the sign-off over it.
@@ -393,31 +392,32 @@ describe('StoryView — the Accept control is live on every Summary, and states 
         const lock = screen.getByRole('button', { name: 'Accept final Summary' }) as HTMLButtonElement;
 
         expect(lock.disabled).toBe(false);
-        expect(Array.from(document.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
+        expect(lockCheck(view).reasons).toEqual([
             'no clean Summary to accept yet — Promise: has open issues; Theme: nothing written yet; Tone: awaiting a clean pass'
         ]);
-        expect(document.querySelector('[data-testid="lock-advice-notice"]')?.textContent).toBe(
-            'Before you accept: no clean Summary to accept yet — Promise: has open issues; Theme: nothing written yet; Tone: awaiting a clean pass'
-        );
-        // The finding the read carries is still counted, in the line rather than in the advice list.
-        expect((document.querySelector('.sv-lock-statement') as HTMLElement).textContent).toContain(
+        expect(document.querySelector('.sv-lock-reasons')).toBeNull();
+        expect(document.querySelector('[data-testid="lock-advice"]')).toBeNull();
+        // The finding the read carries is still counted in the sentence.
+        expect(lock.getAttribute('title')).toContain(
             'voids 1 open finding on the Summary phrase, closes 1 open task in the queue as wontfix'
         );
     });
 
-    it('warns while a Writer holds a group, however clean the selection is, and stays live (R4, U1)', () => {
+    it('stays live while a Writer holds a group (R4, U1)', () => {
         // The requirement R2 could not relax FOR THE CREW: a Writer installing text after the accept writes over
-        // a read-only Summary (P5). U1 (2026-11-29) moves that consequence off the button: the Author who reads
-        // the warning and presses is taking it knowingly, which is what the two-step confirm is for.
+        // a read-only Summary (P5). U1 (2026-11-29) moves that consequence off the button: the Author who clicks
+        // and confirms is taking it knowingly, which is what the two-step confirm is for.
+        const view = reviewedWith('writer_busy');
         const { container } = render(
-            <StoryView view={reviewedWith('writer_busy')} actions={fixtureActions().actions} now={NOW} />
+            <StoryView view={view} actions={fixtureActions().actions} now={NOW} />
         );
         const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
 
         expect(lock.disabled).toBe(false);
-        expect(Array.from(container.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
+        expect(lockCheck(view).reasons).toEqual([
             'the Writer is rewriting Ending right now — the text on screen is about to move (R4)'
         ]);
+        expect(container.querySelector('.sv-lock-reasons')).toBeNull();
     });
 
     it('prints no warning for an undecided internal proposal over a complete selection, and stays live (IDEAS, 2026-11-29)', () => {

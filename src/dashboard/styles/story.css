@@ -317,8 +317,7 @@
     align-items: flex-start;
 }
 
-.sv-lock-block,
-.sv-backtrack-block {
+.sv-lock-block {
     display: flex;
     flex: 1 1 20rem;
     flex-direction: column;
@@ -364,58 +363,6 @@
     background: var(--surface-2);
     color: var(--dim);
     cursor: not-allowed;
-}
-
-.sv-lock-statement,
-.sv-backtrack-hint,
-.sv-backtrack-none {
-    margin: 0;
-    color: var(--muted);
-    font-size: 0.75rem;
-}
-
-/* A disabled control must say why (U-16) — the reasons are listed, not implied. U1 (2026-11-29): the control is
-   no longer disabled by these lines, so the list sits inside the advice block under it; the standalone rule stays
-   for any host that lists reasons without the block. */
-.sv-lock-reasons {
-    margin: 0;
-    padding-left: 1.1rem;
-    color: var(--urgent);
-    font-size: 0.75rem;
-}
-
-/* U1 (2026-11-29) — THE CREW'S REQUIREMENTS UNDER A LIVE ACCEPT. The Author's sign-off is never gated, so these
-   lines are advice: they keep the amber of the desk's warning notices (`sv-group-notice--warn`) rather than the
-   urgent red of a refusal, because the button under them works and the click is the Author's to make. The block
-   is a frame, not a wall — same column, same gaps as the control above it. */
-.sv-lock-advice {
-    display: flex;
-    flex: 1 1 20rem;
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.35rem 0.5rem;
-    border: 1px solid var(--amber);
-    border-radius: var(--radius-sm);
-}
-
-.sv-lock-advice-notice {
-    margin: 0;
-    color: var(--amber);
-    font-size: 0.75rem;
-    font-weight: 700;
-}
-
-/* The override line is the one that says the list above is not a wait, so it keeps the amber and the reading
-   weight of the statement it replaces. */
-.sv-lock-advice-override {
-    margin: 0;
-    color: var(--amber);
-    font-size: 0.75rem;
-}
-
-/* Inside the block the reasons belong to the advice, so they stop being an error list. */
-.sv-lock-advice .sv-lock-reasons {
-    color: var(--amber);
 }
 
 /* R-T4b — THE ACCEPT'S RECEIPT LINE, printed only in the rare case the desk still needs it: an Accept that locked
@@ -483,6 +430,23 @@
     font-size: 0.64rem;
     letter-spacing: 0.05em;
     text-transform: uppercase;
+}
+
+/* 2026-11-30 — THE FINDINGS FILTER. Open claims are the default list; the Author checks `Show all` to read the
+   closed/fixed history in the same list. It sits beside the pane's title, not in a second drawer. */
+.sv-findings-toggle {
+    display: inline-flex;
+    gap: 0.25rem;
+    align-items: center;
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 0.7rem;
+    cursor: pointer;
+}
+
+.sv-findings-toggle input {
+    margin: 0;
+    accent-color: var(--accent);
 }
 
 .sv-badge {
@@ -4502,16 +4466,6 @@
     font-size: 0.66rem;
 }
 
-.find-closed {
-    margin-top: 0.7rem;
-}
-
-.find-closed > summary {
-    color: var(--muted);
-    font-size: 0.72rem;
-    cursor: pointer;
-}
-
 /* ---- digest */
 
 .sv-digest-meta {
@@ -4593,20 +4547,17 @@
     border-left: 3px solid var(--accent);
 }
 
-/* SEED-ONE-PRESS (2026-11-30 / R1, R4; T8 extended it to the handoff card) — THE COLLAPSED LINES UNDER A SEED
-   FIELD: `PhraseSeedPane`'s copy-a-Seed presses and its premise sheet, and `PlotlinesHandoff`'s compiled/picked press
-   with its Seed-source picker. They used to sit ABOVE the field, which is the arrangement that made either surface
-   read as a wall of prose with a form buried in it. They keep the pane's collapsed-line idiom (`CrewPanel`'s closed-runs line: a dim
-   clickable summary, the content underneath on open) so the primary path stays one field and one press, and the
-   detail is one click away rather than one scroll away. */
+/* SEED-ONE-PRESS (2026-11-30 / R1, R4) — THE COLLAPSED LINES UNDER A SEED FIELD: `PhraseSeedPane`'s copy-a-Seed
+   presses and its premise sheet. They used to sit ABOVE the field, which is the arrangement that made the surface
+   read as a wall of prose with a form buried in it. They keep the pane's collapsed-line idiom (`CrewPanel`'s
+   closed-runs line: a dim clickable summary, the content underneath on open) so the primary path stays one field
+   and one press, and the detail is one click away rather than one scroll away. */
 .sv-phrase-seed-alt,
-.sv-plotlines-handoff-alt,
 .sv-seed-origin {
     margin-top: 0.6rem;
 }
 
 .sv-phrase-seed-alt > summary,
-.sv-plotlines-handoff-alt > summary,
 .sv-seed-origin > summary {
     color: var(--muted);
     font-size: 0.7rem;
@@ -4615,7 +4566,6 @@
 }
 
 .sv-phrase-seed-alt > summary:hover,
-.sv-plotlines-handoff-alt > summary:hover,
 .sv-seed-origin > summary:hover {
     color: var(--text-strong);
 }

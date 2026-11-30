@@ -274,9 +274,9 @@ describe('StoryView — phase ③’s close-out belongs to the phase, and to bot
 
             expect(label).toBe('Lock phase Chapters');
             // Phase ③'s lock IS `status:'completed'`: no arrow, no phrase after it, and the counts live in the
-            // completion surfaces (L-25b).
+            // completion surfaces (L-25b). The sentence is the confirmation's, read on the button's `title`.
             expect(label).not.toContain('→');
-            expect(container.querySelector('.sv-lock-statement')?.textContent).toBe(
+            expect(container.querySelector('.sv-lock-button')?.getAttribute('title')).toBe(
                 'Accepting completion locks the chapters exactly as the Summary and plotlines were locked (L-25a), and everything still open is closed with a count on it (L-25b).'
             );
         }

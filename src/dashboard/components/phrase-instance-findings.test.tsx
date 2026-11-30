@@ -45,14 +45,23 @@ function framedView(instanceId: string | null): StoryViewData {
     });
 }
 
-/** Every findings row the panel prints, open list plus closed list, in DOM order, addressed by its id. */
+/** Every findings row the panel prints, addressed by its id. The list is open-only until `Show all` is checked. */
 function findingRows(container: HTMLElement): string[] {
     return Array.from(container.querySelectorAll('.find-row')).map((row) => {
         const testId = row.querySelector('[data-testid$="-kind"]')?.getAttribute('data-testid') ?? '';
 
-        // The row's own kind chip is the only per-row marker the panel prints in BOTH lists, so it is the id.
+        // The row's own kind chip is the only per-row marker the panel prints, so it is the id.
         return testId.replace(/^finding-/, '').replace(/-kind$/, '');
     });
+}
+
+/** The `Show all` toggle: off by default, and the one filter the pane has. */
+function toggleShowAll(container: HTMLElement) {
+    const toggle = container.querySelector('[data-testid="findings-show-all"]') as HTMLInputElement;
+
+    fireEvent.click(toggle);
+
+    return toggle;
 }
 
 /** The per-chapter batch button's label - the number the Author reads as "what this click approves" (U-10b). */
@@ -76,8 +85,8 @@ describe('PhraseFindings — one pane, one phrase instance (U4, AC2/AC3/AC6)', (
     it('lists the focused instance’s claims and the unattributed one, not the sibling instance’s', () => {
         const { container } = mount('ph_summary_2');
 
-        // 5 rows = Summary 2's four claims (open) + the row that names no instance, in the order the server sent
-        // them. Summary 1's rows are absent from BOTH lists, which is the whole defect: `Summary 2`'s read still
+        // 5 rows = Summary 2's four open claims + the row that names no instance, in the order the server sent
+        // them. Summary 1's rows are absent from the list, which is the whole defect: `Summary 2`'s read still
         // carries them (the server scopes a `?phrase=` read's findings by KEY — `projections.ts:2602`), and the
         // desk makes the instance cut.
         expect(findingRows(container)).toEqual([
@@ -87,21 +96,31 @@ describe('PhraseFindings — one pane, one phrase instance (U4, AC2/AC3/AC6)', (
             'f-sum2-second',
             'f-legacy'
         ]);
-        // Nothing is closed under this instance, so the `N closed findings` summary is not printed at all — a
-        // count of 0 would be a row the Author clicks open to find nothing.
-        expect(container.querySelector('.find-closed')).toBeNull();
+        // Open is the default filter, and the toggle starts off.
+        expect((container.querySelector('[data-testid="findings-show-all"]') as HTMLInputElement).checked).toBe(false);
     });
 
-    it('lists the other instance’s rows, and its closed claims are the only closed count on the screen', () => {
+    it("lists the other instance's open rows by default, and Show all adds its closed claim", () => {
         const { container } = mount('ph_summary_1');
 
-        // 3 rows = Summary 1's open claim + the unattributed row, then its one CLOSED row in the closed list, and
-        // the closed summary counts that SAME scoped list: 1, never the kind's total across instances.
-        expect(findingRows(container)).toEqual(['f-sum1-confirmed', 'f-legacy', 'f-sum1-fixed']);
-        expect(container.querySelector('.find-closed > summary')?.textContent).toBe('1 closed findings');
+        // DEFAULT — open only: Summary 1's open claim + the unattributed row. The fixed claim is history, so it
+        // waits behind the one toggle.
+        expect(findingRows(container)).toEqual(['f-sum1-confirmed', 'f-legacy']);
+
+        toggleShowAll(container);
+
+        // Show all — the same scoped list, now with its closed row in place and the state chip still readable.
+        expect(findingRows(container)).toEqual(['f-sum1-confirmed', 'f-sum1-fixed', 'f-legacy']);
+        expect(container.querySelector('[data-testid="finding-f-sum1-fixed-kind"]')).not.toBeNull();
+        expect((container.querySelector('[data-testid="findings-show-all"]') as HTMLInputElement).checked).toBe(true);
+
+        // …and checking it off returns to the open list, not to an empty pane.
+        toggleShowAll(container);
+
+        expect(findingRows(container)).toEqual(['f-sum1-confirmed', 'f-legacy']);
     });
 
-    it('shows every claim a frame with no instance row can see — today’s list, unchanged (AC1 fallback)', () => {
+    it('shows every open claim a frame with no instance row can see (AC1 fallback)', () => {
         // No rail rows landed, so the desk cannot say which instance this is; the pane answers with the whole
         // kind, which is exactly what it showed before U2 branched a book and before U4 scoped it.
         const { container } = mount(null);
@@ -112,10 +131,20 @@ describe('PhraseFindings — one pane, one phrase instance (U4, AC2/AC3/AC6)', (
             'f-sum2-confirmed',
             'f-sum2-auto',
             'f-sum2-second',
-            'f-legacy',
-            'f-sum1-fixed'
+            'f-legacy'
         ]);
-        expect(container.querySelector('.find-closed > summary')?.textContent).toBe('1 closed findings');
+
+        toggleShowAll(container);
+
+        expect(findingRows(container)).toEqual([
+            'f-sum1-confirmed',
+            'f-sum1-fixed',
+            'f-sum2-open',
+            'f-sum2-confirmed',
+            'f-sum2-auto',
+            'f-sum2-second',
+            'f-legacy'
+        ]);
     });
 
     it('keeps the Author’s Approve/Discard verbs on the scoped list’s pending rows, with the same audit lines', () => {

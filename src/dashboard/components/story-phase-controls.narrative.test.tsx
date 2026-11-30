@@ -95,7 +95,9 @@ function renderControls(
 
     return {
         ...rendered,
-        statement: () => rendered.container.querySelector('.sv-lock-statement')?.textContent ?? null
+        // The line is the button's own sentence now: it is read on the confirmation, not printed beneath the
+        // button. Returning the contract's answer keeps the copy pinned without a DOM node that no longer exists.
+        statement: () => lockCheck(view).statement
     };
 }
 
@@ -110,6 +112,9 @@ describe('story-phase-controls — the accept names the phrase it opens, on the 
 
         expect(lockLabelOf(rendered)).toBe('Accept final Summary');
         expect(rendered.statement()).toContain('and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).');
+        // U-16 (2026-11-30) — the sentence is the confirmation's, not a paragraph under the live button.
+        expect(rendered.container.querySelector('.sv-lock-statement')).toBeNull();
+        expect(rendered.container.querySelector('.sv-backtrack-block')).toBeNull();
     });
 
     it('names Narrative on the chapter-entry lane, in the same breath as the acts the lock performs', () => {
@@ -296,11 +301,11 @@ describe('story-phase-controls — the receipt prints under the accept it report
     });
 });
 
-// U1 (2026-11-29) — THE SIGN-OFF IS NEVER HELD. The gate's reasons became advice, and the only state that still
-// disables the control is a shell that binds no verb. These cases pin both halves, and the safety mechanism that
-// replaced the disable (arm, then confirm): a live button over an unmet bar is only honest if the press cannot
-// commit without the Author reading the sentence first.
-describe('story-phase-controls — the accept is live over every crew requirement, which prints as advice (U1)', () => {
+// U1 (2026-11-29) — THE SIGN-OFF IS NEVER HELD. The only state that still disables the control is a shell that
+// binds no verb, and the safety mechanism is the arm-then-confirm pair: a live button over an unmet bar is only
+// honest if the press cannot commit without the Author reading the sentence first. The crew's reasons stay on
+// `lockCheck` (the rail's readiness tick reads them); the control prints no requirement list of its own.
+describe('story-phase-controls — the accept is live over every crew requirement (U1)', () => {
     /**
      * Phase ①, unsigned, with the crew's bar NOT met: the Goal answers two failing criteria and the round still
      * has a draft in it. Every one of those lines used to grey the button; each is a requirement the CREW waits on
@@ -318,42 +323,33 @@ describe('story-phase-controls — the accept is live over every crew requiremen
         return { ...base, story: { ...base.story, phase: 'summary' as const, summary_locked: false } };
     }
 
-    /** The two lines above, verbatim — the SAME strings `lockCheck` answers, so the rail's tick and this block
-     *  cannot drift apart, and the Author reads the crew's own reasons rather than a paraphrase of them. */
+    /** The two lines `lockCheck` answers for this frame — the rail's readiness reads them; the control does not
+     *  print them. */
     const CREW_REASONS = [
         'the Goal has not passed: C-8, C-11 still failing (4/7 · failing: C-8, C-11)',
         '1 Summary revision still in this round — the engine selects the winner once every draft has its screening reviews (§16.6)'
     ];
 
-    it('stays ENABLED while `lockCheck.reasons` is non-empty, and prints them under the button as advice', () => {
+    it('stays ENABLED while `lockCheck.reasons` is non-empty, and prints nothing beside the button', () => {
         const view = phaseOneHeld();
         const gate = lockCheck(view);
 
-        // The crew's bar is genuinely unmet on this frame — the block would be vacuous if it were not.
+        // The crew's bar is genuinely unmet on this frame — the check would be vacuous if it were not.
         expect(gate.canLock).toBe(false);
         expect(gate.reasons).toEqual(CREW_REASONS);
 
         const rendered = renderControls(view);
         const lock = rendered.container.querySelector('.sv-lock-button') as HTMLButtonElement;
 
-        // THE PIN THAT MATTERS: not disabled, over three outstanding reasons.
+        // THE PIN THAT MATTERS: not disabled, over two outstanding reasons.
         expect(lock.disabled).toBe(false);
         expect(lock.textContent).toBe('Accept final Summary');
-        // A live button still states the click's own sentence in its `title` — the `Not yet: …` reason line is
-        // gone with the disable it explained.
+        // A live button still states the click's own sentence in its `title`; the sentence is not repeated as a
+        // paragraph under the control.
         expect(lock.getAttribute('title')).toBe(rendered.statement());
-        // The reasons are still there, and still the gate's own words — a click made blind is worse than a wait.
-        expect(
-            Array.from(rendered.container.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)
-        ).toEqual(CREW_REASONS);
-        expect(rendered.container.querySelector('[data-testid="lock-advice-notice"]')?.textContent).toBe(
-            `Before you accept: ${CREW_REASONS.join(' · ')}`
-        );
-        // …and the line that says WHICH requirements they are, so the block is not read as a wait someone else
-        // will lift. Without it the list still looks like a refusal that forgot to disable the button.
-        expect(rendered.container.querySelector('[data-testid="lock-advice-override"]')?.textContent).toBe(
-            'You can accept anyway — these requirements gate the crew’s auto-approval, not you.'
-        );
+        expect(rendered.container.querySelector('.sv-lock-statement')).toBeNull();
+        expect(rendered.container.querySelector('[data-testid="lock-advice"]')).toBeNull();
+        expect(rendered.container.querySelector('.sv-lock-reasons')).toBeNull();
     });
 
     it('commits the accept the Author was told to wait for — the two-step confirm is the safety, not a grey button', () => {
@@ -367,7 +363,7 @@ describe('story-phase-controls — the accept is live over every crew requiremen
         fireEvent.click(lock);
 
         expect((container.querySelector('.sv-confirm-text') as HTMLElement).textContent).toBe(
-            (document.querySelector('.sv-lock-statement') as HTMLElement).textContent
+            lockCheck(view).statement
         );
         expect(harness.calls.lockPhase).toBeUndefined();
 

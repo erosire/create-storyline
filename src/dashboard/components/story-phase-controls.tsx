@@ -1,49 +1,26 @@
-// U-16 / L-32 — the two biggest controls on the Story view, plus the confirmation primitive
-// they share.
+// U-16 / L-32 — the phase sign-off control, plus the confirmation primitive it shares.
 //
-// Lock states in one line what becomes read-only. U1 (2026-11-29) CHANGED WHAT THE GATE DRIVES: the Author's
-// sign-off is NEVER disabled — the Author may accept at any time, over any requirement — and `lockCheck`'s
-// reasons print under the button as the crew's advice (`signOffAdvisory`, `story-contract.ts`). The only state
-// that still shuts this control is a shell that binds no verb, because a click into `undefined` is a dead
-// button rather than an act. The gate still answers the question the RAIL asks ("is the crew done here?",
-// `story-nav.ts:summaryReadyForReview`), which is why `lockCheck` stays exactly as it was and only its
-// consumer changed.
+// THE BUTTON IS THE WHOLE CONTROL. The Author's sign-off is NEVER disabled — the Author may accept at any time,
+// over any requirement — and the click's own sentence is the button's `title` and the confirmation's text. No
+// requirement list is printed beside the button: the confirmation is where the Author reads what the press does.
+// The only state that still shuts this control is a shell that binds no verb, because a click into `undefined`
+// is a dead button rather than an act.
 //
-// WHY EVERY STRING ON THIS CONTROL COMES FROM `lockCheck` AND NONE IS WRITTEN HERE: the Summary's accept is
-// the one lock that ALSO sweeps the phase's leftovers in the same commit — it voids the phase's open findings,
-// closes its open tasks as wontfix and discards its internal proposals (T12's server leg, D-36, D-72) — while
-// starting NO phrase (S2/R1, 2026-11-29: the accept and the Phrase-② start are two presses, so the next phrase
-// waits for the Seed its Author chooses). So the enabled state has
-// to promise those acts and the advice block has to name only the crew's real waits (R2: open findings and
-// an open queue are NOT waits any more, and U1 removed the last one the button kept). `story-contract.lockCheck`
-// is the single source of both halves, and the rail's ready tick reads the same call, so a warning the Author
-// can read can never contradict a tick that promises the crew is done.
-//
-// Backtrack states in one line what gets DELETED and asks once. L-32 forbids offering it as
-// "revert to an earlier draft", so the confirm line is generated from the live record counts
-// (`backtrackStatement` in `story-contract`), never from a static string.
+// There is NO backtrack control here: each Phrase is isolated, so a phase control offers only the sign-off of
+// the phase it belongs to.
 import { useState } from 'react';
 import {
     PHASE_LABELS,
-    PHASE_ORDER,
-    backtrackStatement,
     isGroupSummary,
     // T6 (2026-11-28) — the LANE question the phase-② lock's name depends on (`lockLabel` below): the arrow to
     // Phrase ③ is only true on the chapter-entry lane, and that is a wire answer, not a guess.
     isPlotlinesGroups,
     lockCheck,
     // T4 — the accept's own account of what the click did, printed under the control that made it.
-    phaseLockReceiptNotice,
-    phasesAfter,
-    // U1 (2026-11-29) — the ADVISORY reading of the gate. This control never disables on the crew's reasons;
-    // it reads them here as the warning block under the button (`signOffAdvisory`'s doc states the doctrine).
-    signOffAdvisory
+    phaseLockReceiptNotice
 } from './story-contract';
-// D-6 — the ROUTE's advisory list, read off the receipt rather than re-derived: `api.ts:18-20` forbids the desk
-// from inventing a server verdict, and this is the only place that can read the one the lock route sent.
-import { signoffAdvisoriesOf } from '../api';
-import type { BacktrackTarget, LockCheck, StoryActions, StoryViewData } from './story-contract';
-import type { Story, StoryPhase } from '../../types';
+import type { LockCheck, StoryActions, StoryViewData } from './story-contract';
+import type { StoryPhase } from '../../types';
 
 /**
  * The ask-once button: the first click swaps the control for the destructive sentence plus a
@@ -104,29 +81,6 @@ export function ConfirmButton({
     );
 }
 
-/** §4.1 / L-25a — which lock signed which phase (phase ③'s lock IS `completed`). */
-function phaseLocksFor(story: Story): Record<StoryPhase, boolean> {
-    return { summary: story.summary_locked, plotlines: story.plotlines_locked, chapters: story.status === 'completed' };
-}
-
-/**
- * The phases a Backtrack can retarget: only a phase the Author has actually signed, and only one
- * strictly earlier than where the Story now stands (L-31 — backtrack is the single way a lock
- * opens, and there is no going "back" to a phase that is still open).
- *
- * The predicate narrows to `BacktrackTarget` (T8's route accepts ①/② only): ③ is where the Story
- * already is, and the filter above already excludes it — TS cannot see that through `filter`, so
- * the narrowing is stated rather than cast at the call site.
- */
-export function backtrackTargets(story: Story): BacktrackTarget[] {
-    const locked = phaseLocksFor(story);
-    const currentIndex = PHASE_ORDER.indexOf(story.phase);
-    return PHASE_ORDER.filter(
-        (phase): phase is BacktrackTarget =>
-            phase !== 'chapters' && locked[phase] && PHASE_ORDER.indexOf(phase) < currentIndex
-    );
-}
-
 /**
  * T6 (2026-11-28) — the lock button's NAME, in one place, because the control now has three destinations and
  * two of them depend on which lane the book is on.
@@ -160,8 +114,7 @@ export interface PhaseControlsProps {
     /** Optional so the gate is derived once by StoryView and passed down; recomputed if absent. */
     lock?: LockCheck;
     /**
-     * When a pane is looking at an earlier phrase, the lock does not belong there: only the
-     * backtrack that reopens it does. The phrase the Story is currently in keeps the full pair.
+     * False when this pane only reports a phase it already signed off, so there is no lock of its own to offer.
      */
     showLock?: boolean;
     /**
@@ -182,12 +135,11 @@ export interface PhaseControlsProps {
 export function PhaseControls({ view, actions, lock, showLock = true, acceptPhase }: PhaseControlsProps) {
     const gate = lock ?? lockCheck(view);
     const { story } = view;
-    const targets = backtrackTargets(story);
     // THE ACCEPT'S VERB, resolved once so the control and its `title` cannot disagree about which half is
     // missing: phase ③'s sign-off IS completion (L-25a), and its endpoint is the one that discards the
     // leftovers with a count on them (L-25b); every other phase's accept locks the CURRENT phase, so the phase
     // is not an argument — `gate.phase` IS `story.phase` here, because `lockCheck` reads it off the record
-    // (§6.3a). `undefined` is the one state that still shuts this button, and the line under it says so.
+    // (§6.3a). `undefined` is the one state that still shuts this button, and the `title` says so.
     const signOff =
         gate.phase === 'chapters' && actions.acceptCompletion
             ? () => void actions.acceptCompletion?.(story.id)
@@ -214,22 +166,6 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
         receipt === null || receipt === undefined || receipt.phase !== reportedPhase
             ? ''
             : phaseLockReceiptNotice(receipt, view);
-    // D-6 (2026-11-29) — WHOSE ADVISORY THIS CONTROL PRINTS. `lock_receipt.signoff_advisories` is the accept route's
-    // own answer about the state the Author is signing into (L-7a's tray, U-16's Goal — the two gates that stopped
-    // refusing), and it is the ONLY list this panel may call the route's: `api.ts:18-20` forbids the desk from
-    // re-deriving a server verdict, and the local `lockCheck` reasons demonstrably disagree with it — `lockCheck`
-    // counts the group blockers the accept no longer refuses on and says nothing about the tray. So the receipt
-    // speaks when it exists, gated on its own `phase` by the same rule `receiptNotice` above uses (a receipt from
-    // another phase's lock is not this pane's business). When it does not — no press yet, or a build without the
-    // key — the desk's own crew lines stay on screen, because "nothing to warn you about" would be an invention on
-    // a book whose crew bar is not clear. `signOffAdvisory` states the three-answer rule; the `data-source` mark
-    // below is what lets a test pin which one spoke.
-    const advisory = signOffAdvisory(
-        gate,
-        receipt !== null && receipt !== undefined && receipt.phase === reportedPhase
-            ? signoffAdvisoriesOf(receipt)
-            : undefined
-    );
 
     return (
         <div className="sv-phase-controls">
@@ -244,7 +180,7 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
                         // fused on 2026-11-28) and stopped being true when the workspace un-fused them: the accept
                         // writes no phrase row, and the phrase begins at the Author's own Start press, carrying the
                         // Seed that verb makes them choose. An arrow is a promise a BEFORE-click label cannot keep
-                        // on any book, so it is gone, and the sentence under the button says where the Start is
+                        // on any book, so it is gone, and the confirmation says where the Start is
                         // (`story-contract.summaryAcceptStatement`, and `PlotlinesHandoff` / `NarrativeOpenCard`).
                         //
                         // WHAT THE BOOK STILL LEARNS AFTER THE CLICK. The accept's receipt answers
@@ -256,18 +192,17 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
                         // the classic lane (`!isPlotlinesGroups`) the server gives the Story no Narrative phrase at
                         // all, because phase 3 there is the §4.6 chapter pipeline and there is no contract text for a
                         // Seed to hand on. That book's accept is named `Lock phase Plotlines`, the grouped book's is
-                        // `Accept final Plotlines`, and the statement line under the button drops its Narrative
-                        // clause for the same reason (`story-contract.lockCheck`), so label and sentence still agree
-                        // in every frame — the T4 rule, applied to the phase that gained a second destination. Phase
-                        // ③'s lock signs the chapters and completes the book: there is no fourth phrase, so it keeps
-                        // the plain lock sentence (L-25a).
+                        // `Accept final Plotlines`, and the confirm sentence drops its Narrative clause for the same
+                        // reason (`story-contract.lockCheck`), so label and confirmation still agree in every frame —
+                        // the T4 rule, applied to the phase that gained a second destination. Phase ③'s lock signs
+                        // the chapters and completes the book: there is no fourth phrase, so it keeps the plain lock
+                        // sentence (L-25a).
                         label={lockLabel(view, gate)}
                         confirmText={gate.statement}
                         // U1 (2026-11-29): the Author is never gated. The control is shut ONLY when this shell
-                        // binds no verb — a press that calls nothing is worse than a button that says why — and
-                        // the crew's requirements are the warning block below, not a grey rectangle. The
-                        // two-step confirm (arm, read the sentence, confirm) is the safety mechanism that
-                        // replaced the disable, and `lockCheck`'s reasons still gate the CREW's auto-approval.
+                        // binds no verb — a press that calls nothing is worse than a button that says why. The
+                        // two-step confirm (arm, read the sentence, confirm) is the safety mechanism, and
+                        // `lockCheck`'s reasons still gate the CREW's auto-approval.
                         disabled={signOff === undefined}
                         disabledReason="The sign-off route is not available in this shell."
                         // Phase ③'s sign-off is completion (L-25a), and the completion endpoint is the
@@ -276,49 +211,6 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
                         // the press answers, from the record's own phase.
                         onConfirm={signOff}
                     />
-                    {/* One line stating what becomes read-only, clickable or not (U-16). */}
-                    <p className="sv-lock-statement">{gate.statement}</p>
-                    {/* U1 (2026-11-29) — THE CREW'S REQUIREMENTS, AS ADVICE. Same lines, same order, same words
-                        the disabled control used to print; only their status changed. They stay on screen even
-                        though the button is live, because this click installs a phase whose requirements the crew
-                        has not met, and the Author is entitled to read that BEFORE arming the confirm rather than
-                        after the sweep starts around the new artifact. The override line is the one the doctrine
-                        has to say out loud: without it a requirement list under a live button still reads as a
-                        wait somebody else will lift. */}
-                    {advisory.notice === '' ? null : (
-                        <div className="sv-lock-advice" data-testid="lock-advice" data-source={advisory.source}>
-                            <p className="sv-lock-advice-notice" data-testid="lock-advice-notice">
-                                {advisory.notice}
-                            </p>
-                            <ul className="sv-lock-reasons">
-                                {advisory.reasons.map((reason) => (
-                                    <li key={reason}>{reason}</li>
-                                ))}
-                            </ul>
-                            <p className="sv-lock-advice-override" data-testid="lock-advice-override">
-                                {advisory.override}
-                            </p>
-                        </div>
-                    )}
-                    {/* T4 — THE ACCEPT'S RECEIPT, printed where the accept was pressed.
-                        `view.phaseLockReceipt` is the route's own `lock_receipt` from this Story's last lock
-                        (`state.ts:phaseLockReceipts`), and `phaseLockReceiptNotice` answers `''` — no element —
-                        unless the receipt is the accept's AND the phrase it opened is still shut. So this block
-                        renders on exactly one state: a Summary the Author HAS accepted, over a Phrase ② the
-                        accept did NOT open. It is the desk's answer to "the accept seems to do nothing": the
-                        lock landed, the route said why the handoff did not finish, and the counts of what the
-                        click DID sweep (voided findings, closed tasks, closed internal proposals) are on the same line,
-                        in the receipt's own numbers rather than the confirm line's estimates.
-                        It is NOT an error strip: the request succeeded, and L-13's rule about a route's sentence
-                        applies to a route's REASON — this prints `phrase_start_reason` verbatim. */}
-                    {/* T6 (2026-11-28) — THE ACCEPT'S RECEIPT MOVED OUT OF THIS BLOCK, to the sibling below. It sat
-                        here while the lock block was the only frame that could produce a receipt, and that was true
-                        for phase ①: the accept lands, the Story stays in phase ①'s pane, and the line printed under
-                        the button that made it. Phase ② is different — its accept MOVES the loop's pointer to phase
-                        3, so the frame it answers on renders this control with `showLock:false` and this block is
-                        gone. A notice that stayed here would then be silently dropped on exactly the books T4 added
-                        it for, which is the "the accept appears to do nothing" defect rather than a new one. The
-                        text and the test id are unchanged. */}
                     {/* Phase ①'s round verb. R6: a group-managed Story has no round to request — its Summary is
                         five groups the loop refines on its own, and the Author's verb is a direction to the
                         Editor (the directive bar) or one group's own revise. The gate above it stays. */}
@@ -358,38 +250,6 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
                     {receiptNotice}
                 </p>
             )}
-
-            <div className="sv-backtrack-block">
-                {targets.length === 0 ? (
-                    <p className="sv-backtrack-none">
-                        Nothing is locked yet, so there is nothing to backtrack to (L-31).
-                    </p>
-                ) : null}
-                {targets.map((phase) => (
-                    <ConfirmButton
-                        key={phase}
-                        className="sv-backtrack-button"
-                        label={`Backtrack to ${PHASE_LABELS[phase]}`}
-                        confirmText={backtrackStatement(story, phase, view)}
-                        disabled={!actions.backtrack}
-                        disabledReason="The backtrack endpoint has not landed yet."
-                        onConfirm={() => void actions.backtrack?.(story.id, phase)}
-                    />
-                ))}
-                {targets.length > 0 ? (
-                    <p className="sv-backtrack-hint">
-                        Backtrack is not undo. Each target reopens its phase from the locked artifact above it and
-                        deletes everything later phases produced —{' '}
-                        {targets
-                            .map(
-                                (phase) =>
-                                    `${PHASE_LABELS[phase]}: ${phasesAfter(phase).length} later phase${phasesAfter(phase).length === 1 ? '' : 's'}`
-                            )
-                            .join(' · ')}{' '}
-                        (D-25, L-32).
-                    </p>
-                ) : null}
-            </div>
         </div>
     );
 }

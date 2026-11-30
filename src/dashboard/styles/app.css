@@ -291,17 +291,16 @@
 /* THE WORKSPACE CREATE DIALOG (2026-11-30) — the desk's second modal, and the only one that starts something rather
    than reporting it. It borrows the crew dialog's mechanics wholesale (`role="dialog"`, `aria-modal`, the dimmed
    backdrop that closes on a click outside, Escape, a Close named in the header) and differs in exactly one way:
-   PLACEMENT. `place-items: center start` parks the panel at the viewport's left edge, vertically centred — beside the
-   Workspaces rail that opened it, where the row it just made will appear. The crew dialog is centred because it is
-   opened from the top strip and answers a question about everything at once; the create belongs to the left region,
-   and centring it would park a one-field question on top of the book the Author was already reading. The width is the
-   rail's measure rather than the content area's, because that is all the dialog has to say. */
+   PLACEMENT. `place-items: center` centres the panel in the viewport, the same as the crew dialog — a dialog is an
+   interruption of the whole screen, so it belongs in the middle of it rather than parked at the edge of whichever
+   rail opened it. The width is the rail's measure rather than the content area's, because that is all the dialog has
+   to say. */
 .workspace-dialog__backdrop {
     position: fixed;
     inset: 0;
     z-index: 40;
     display: grid;
-    place-items: center start;
+    place-items: center;
     padding: 24px 16px;
     background: rgb(6 8 10 / 72%);
 }

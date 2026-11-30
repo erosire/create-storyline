@@ -120,16 +120,17 @@ describe('StoryView — the Plotlines panel opens the surface the Setting chose 
 });
 
 describe('StoryView — the handoff has one home: the main Summary item (R5)', () => {
-    it('renders the card under the Overview, and not under a group or a revision', () => {
+    it('renders the one start button under the Overview, and not under a group or a revision', () => {
         // The compiled flag is what enables the button, so this case names it: the default fixture's Summary is
-        // not compiled, and a card over it would be shut (the other test in this file pins that state).
+        // not compiled, and a button over it would be shut (the other test in this file pins that state).
         const main = renderView({ panel: 'summary' }, phraseTwoView({ compiled: true }));
 
         expect(screen.getByTestId('plotlines-handoff')).toBeTruthy();
-        expect(main.getByTestId('plotlines-handoff-compiled').hasAttribute('disabled')).toBe(false);
+        expect(main.getByTestId('plotlines-handoff-start').hasAttribute('disabled')).toBe(false);
+        expect(main.getByTestId('plotlines-handoff-start').textContent).toBe('Start Plotlines');
         main.unmount();
 
-        // A group pane: the gate that decides the card is the same one the phase controls use, and a group ref
+        // A group pane: the gate that decides the button is the same one the phase controls use, and a group ref
         // fails it — one verb, one place.
         const group = renderView(
             { panel: 'summary', ref: 'summary-group:grp-premise' },
@@ -139,14 +140,15 @@ describe('StoryView — the handoff has one home: the main Summary item (R5)', (
         expect(group.container.querySelector('[data-testid="plotlines-handoff"]')).toBeNull();
         group.unmount();
 
-        // The receipt after the start, in the same place, so the Author who pressed there sees what was copied.
+        // A started Plotlines phrase does not replace the button with a receipt: the press creates a NEW instance,
+        // so the same one-button surface is still the way to mint another.
         const started = renderView(
             { panel: 'summary' },
             phraseTwoView({ started: true, compiled: true, detail: phraseDetailView('s1') })
         );
 
-        expect(started.getByTestId('plotlines-handoff-started').textContent).toBe('started');
-        expect(started.container.querySelector('[data-testid="plotlines-handoff-compiled"]')).toBeNull();
+        expect(started.getByTestId('plotlines-handoff-start').hasAttribute('disabled')).toBe(false);
+        expect(started.container.querySelector('[data-testid="plotlines-handoff-started"]')).toBeNull();
     });
 
     it('is absent from every other pane, including Phrase ②’s own', () => {
