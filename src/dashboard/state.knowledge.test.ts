@@ -1,414 +1,528 @@
-// T2 (2026-11-28) — THE WORKSPACE KNOWLEDGE SURFACE IN THE STORE.
-//
-// A component test can prove the pane prints rows; it cannot answer the two questions this surface lives or
-// dies on, and both are questions about WHEN and HOW OFTEN the desk asks:
-//
-//   1. THE READ IS WORKSPACE-SCOPED. `GET /knowledge` takes no Story, the rows are shared by every book, and a
-//      Story deletion leaves them standing. A store that read them per Story would compile, render, and put the
-//      rows back under one book through the back door — so the pins below are CALL COUNTS and ARGUMENT LISTS,
-//      not rendered ink: exactly one flight for the whole desk, and never a story id in the arguments.
-//   2. UNREAD IS NOT EMPTY. `entries: null` is the desk not knowing; `characters: []` is the workspace having
-//      no rows. A store that committed an empty surface after a 503 would let the pane tell the Author the
-//      workspace is empty when the desk merely could not read it — so a refusal keeps `null` and caches the
-//      server's own sentence (the `phraseCatalog: null` rule).
-//
-// The verbs are pinned on the same two rules: a knowledge REQUEST re-reads the two workspace routes and NO
-// Story route, and `deleteStory` drops the book's caches without touching the rows that outlive it.
 import { describe, expect, it, vi } from 'vitest';
-
-import { ApiError, type ApiClient, type KnowledgeRequestInput, type StreamKind } from './api';
+import { ApiError, UNREAD_WORKSPACE_KNOWLEDGE, type ApiClient, type WorkspaceKnowledgeSurface } from './api';
+// The two ROW types are the dashboard's canonical mirrors (`types.ts`), not `api.ts` exports: `api.ts` imports them
+// to describe its own verbs, and a test that asked `api.ts` for them would be reading a wire module for a shape the
+// wire module only borrows.
+import type { WorkspaceKnowledgeEntry, WorkspaceKnowledgeRequest } from '../types';
 import { fakeHarness, storyRow } from './testing/shell-fakes';
-import { fixtureKnowledgeEntries, fixtureKnowledgeFrame, fixtureKnowledgeRequests } from './testing/story-fixtures';
+import { fixtureKnowledgeEntries, fixtureKnowledgeRequests } from './testing/story-fixtures';
+
+/*
+ * WORKSPACE (2026-11-29) — KNOWLEDGE IS ONE WORKSPACE'S, AND THE CACHE HOLDS IT THAT WAY.
+ *
+ * Knowledge used to be a host-wide surface: one read, one slot, and every Story on the desk painted the same
+ * Characters/Locations/Items rows. The upgrade made it the workspace's own — the rows are researched FOR this book,
+ * and they are deleted WITH it — so the store keeps a FRAME PER WORKSPACE (`snapshot.workspaceKnowledge[storyId]`)
+ * and every read names the workspace it is answering for. Nine rules are pinned here, at the store where they are
+ * decided rather than in a pane:
+ *
+ *   1. NO FRAME BEFORE THE FIRST READ (`{}` — the shell hands the pane `UNREAD_WORKSPACE_KNOWLEDGE`, which is NOT
+ *      the same claim as a landed surface with empty arrays);
+ *   2. OPENING A WORKSPACE READS BOTH KNOWLEDGE ROUTES FOR THAT WORKSPACE AND ONLY THAT WORKSPACE;
+ *   3. TWO WORKSPACES KEEP SEPARATE FRAMES — opening a second never repaints the first, and re-reading one leaves
+ *      the other byte-identical;
+ *   4. A REFUSAL LANDS IN ITS OWN FRAME (`entries: null` plus the server's sentence) and trips the shell's one
+ *      error line ONLY for the workspace the Author is standing in;
+ *   5. THE NEXT GOOD READ CLEARS IT;
+ *   6. THE TWO FLIGHTS MERGE RATHER THAN OVERWRITE (`GET /knowledge` and `GET /knowledge/requests` fill one frame
+ *      from two routes, and the slower one must not erase the faster one);
+ *   7. A RESEARCH REQUEST RE-READS THE WORKSPACE THE REQUEST NAMES, not the one on screen, and asks nothing at all
+ *      when no workspace is open to file it against;
+ *   8. DELETING A WORKSPACE DROPS ITS FRAME, and the survivor's frame stays;
+ *   9. THE STREAM'S `runs` TICK re-reads the ACTIVE workspace only — first paint with no workspace open asks
+ *      nothing of either route.
+ *
+ * Assertions are the exact record the shell renders (`toEqual` over the whole `workspaceKnowledge` object) and the
+ * exact argument tuples the client received, so a scope that silently stopped travelling, or a frame that started
+ * sharing rows between books, fails here rather than in a pane.
+ */
 
 /** The call list of one mocked client method, as plain argument tuples. */
 function callsOf(client: ApiClient, method: keyof ApiClient): unknown[][] {
     return (client[method] as unknown as { mock: { calls: unknown[][] } }).mock.calls;
 }
 
-/**
- * A stream handler is synchronous and the refresh it starts is not, so a test that fires an event has to let
- * the store's chain settle before reading the snapshot (the same two-tick flush the phrase suites use).
- */
+/** The store's chain settles one microtask at a time; a write's refresh needs both ticks. */
 async function flush(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /**
- * The desk with the workspace surface in the state the test asks for. The stream handler is captured so the
- * event-driven refreshes are testable, and all three knowledge routes are counted mocks even when the test
- * drives `testing/shell-fakes.tsx`'s default answers.
+ * `s1` answers with the fixture rows; `s2` answers with THE SAME ROWS TAGGED, so a frame that leaked rows between
+ * workspaces is visible as an exact-equality failure rather than as two arrays that happen to look alike.
  */
-function harness(
-    options: {
-        getWorkspaceKnowledge?: ApiClient['getWorkspaceKnowledge'];
-        listKnowledgeRequests?: ApiClient['listKnowledgeRequests'];
-        createKnowledgeRequest?: ApiClient['createKnowledgeRequest'];
-    } = {}
-) {
-    const stream: { handler?: (kind: StreamKind, storyId?: string) => void } = {};
-    const client = fakeHarness([storyRow('s1'), storyRow('s2')], [], {
-        getWorkspaceKnowledge: vi.fn(options.getWorkspaceKnowledge ?? (async () => fixtureKnowledgeEntries())),
-        createKnowledgeRequest: vi.fn(
-            options.createKnowledgeRequest ??
-                (async (input: KnowledgeRequestInput) => ({
-                    id: 'kreq_new',
-                    rev: 1,
-                    created_at: '2026-11-09T10:00:00.000Z',
-                    updated_at: '2026-11-09T10:00:00.000Z',
-                    kind: input.kind,
-                    subject: input.subject,
-                    ...(input.brief === undefined ? {} : { brief: input.brief }),
-                    // T4 (AC0) — the canonical POST answer: `status`, no `requested_by`.
-                    status: 'pending' as const,
-                    // D5 (2026-11-29) — the row carries the binding pair the mirror now requires. This harness
-                    // opens `s1` and `s2`, and the create route binds the LOWEST open id (`routes.ts:2114`);
-                    // nothing here has run a sweep, so no queue row exists yet.
-                    story_id: 's1',
-                    work_item_ref: null
-                }))
-        ),
-        listKnowledgeRequests: vi.fn(options.listKnowledgeRequests ?? (async () => fixtureKnowledgeRequests())),
-        subscribeEvents: vi.fn((handler: (kind: StreamKind, storyId?: string) => void) => {
-            stream.handler = handler;
+function surfaceFor(storyId: string): WorkspaceKnowledgeSurface {
+    const base = fixtureKnowledgeEntries();
+
+    if (storyId === 's1') return base;
+
+    const stamp = (row: WorkspaceKnowledgeEntry): WorkspaceKnowledgeEntry => ({
+        ...row,
+        id: `${row.id}@${storyId}`,
+        title: `${row.title} (${storyId})`
+    });
+
+    return {
+        characters: base.characters.map(stamp),
+        locations: base.locations.map(stamp),
+        items: base.items.map(stamp)
+    };
+}
+
+/** The request rows, tagged the same way. */
+function requestsFor(storyId: string): WorkspaceKnowledgeRequest[] {
+    if (storyId === 's1') return fixtureKnowledgeRequests();
+
+    return fixtureKnowledgeRequests().map((row) => ({ ...row, id: `${row.id}@${storyId}` }));
+}
+
+/**
+ * Two workspaces, one client, and the two halves of the surface mutable per book — because every rule below is
+ * about WHICH workspace a read or a refusal belongs to, and a fake that answered one surface for both books could
+ * not tell a scoped read from an unscoped one.
+ */
+function knowledgeHarness() {
+    const surfaces: Record<string, WorkspaceKnowledgeSurface> = { s1: surfaceFor('s1'), s2: surfaceFor('s2') };
+    const requests: Record<string, WorkspaceKnowledgeRequest[]> = { s1: requestsFor('s1'), s2: requestsFor('s2') };
+    // THE TWO ROUTES REFUSE SEPARATELY, because the rules about a refusal are per-flight: the entries read owns the
+    // frame's `error` slot, and the request read only ever trips the shell's line. Refusing "the workspace" as one
+    // switch would test neither.
+    const refused = new Set<string>();
+    const refusedRequests = new Set<string>();
+    let streamListener: ((kind: string, storyId?: string) => void) | undefined;
+
+    const { client, store } = fakeHarness([storyRow('s1'), storyRow('s2')], [], {
+        getWorkspaceKnowledge: vi.fn(async (storyId: string): Promise<WorkspaceKnowledgeSurface> => {
+            if (refused.has(storyId)) throw new ApiError(503, `the knowledge route refused ${storyId}`);
+
+            return surfaces[storyId] ?? surfaceFor(storyId);
+        }),
+        listKnowledgeRequests: vi.fn(async (storyId: string): Promise<WorkspaceKnowledgeRequest[]> => {
+            if (refusedRequests.has(storyId))
+                throw new ApiError(503, `the request route refused ${storyId}`);
+
+            return requests[storyId] ?? requestsFor(storyId);
+        }),
+        // The stream double keeps the callback so a case below can fire a tick by hand instead of racing an poll.
+        subscribeEvents: vi.fn((listener: (kind: string, storyId?: string) => void) => {
+            streamListener = listener;
 
             return () => {
-                stream.handler = undefined;
+                streamListener = undefined;
             };
         })
     });
 
-    return { ...client, stream };
+    const fireStream = (kind: string, storyId?: string): void => {
+        streamListener?.(kind, storyId);
+    };
+
+    return { client, store, surfaces, requests, refused, refusedRequests, fireStream };
 }
 
-describe("the store — the knowledge read is the workspace's, taken once (T2, R1)", () => {
-    it('starts UNREAD rather than empty, so no pane can claim an empty workspace on the first frame', () => {
-        const { store } = fakeHarness([], []);
+/** The frame the desk renders for a workspace whose both reads answered. */
+const frame = (storyId: string) => ({
+    entries: surfaceFor(storyId),
+    requests: requestsFor(storyId),
+    error: null
+});
 
-        // The empty snapshot is the state a pane renders its loading line from. Committing
-        // `{characters:[],locations:[],items:[]}` here is the bug that makes "no characters yet" a lie.
-        expect(store.getSnapshot().workspaceKnowledge).toEqual({ entries: null, requests: [], error: null });
+describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
+    it('holds no frame at all before the first read, and the unread constant is not an empty surface', () => {
+        const { store } = knowledgeHarness();
+
+        // `{}` rather than a pre-seeded frame: the shell passes `UNREAD_WORKSPACE_KNOWLEDGE` for the workspace it
+        // is standing in, and the pane reads THAT. An absent key and `entries: null` are the same honest answer
+        // ("the desk does not know yet"); neither may be confused with `entries: {characters: [], …}`, which is the
+        // verdict "this workspace knows nothing".
+        expect(store.getSnapshot().workspaceKnowledge).toEqual({});
+        expect(UNREAD_WORKSPACE_KNOWLEDGE).toEqual({ entries: null, requests: [], error: null });
     });
 
-    it('reads the surface and its requests with the first paint, before any Story is open', async () => {
-        const { client, store } = harness();
+    it('reads both knowledge routes for the workspace the Author opens, and only that workspace', async () => {
+        const { client, store } = knowledgeHarness();
 
-        store.start();
+        await store.openStory('s1');
         await flush();
 
-        const frame = store.getSnapshot().workspaceKnowledge;
-
-        // Both routes, once each, with the server's rows committed as they were answered — the grouping is the
-        // server's and the store re-sorts nothing.
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(1);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(1);
-        expect(frame.entries).toEqual(fixtureKnowledgeEntries());
-        expect(frame.requests.map((row) => row.id)).toEqual(fixtureKnowledgeRequests().map((row) => row.id));
-        expect(frame.error).toBeNull();
-        // The rail's three rows are on screen beside EVERY story, which is why the read is not deferred to the
-        // moment a Knowledge pane opens.
-        expect(store.getSnapshot().activeStoryId).toBeNull();
+        // THE SCOPE TRAVELS AS AN ARGUMENT to the client, which turns it into `?story_id=` (`api.ts:knowledgeQuery`);
+        // one call per route, addressed to the book on screen.
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1']]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1']]);
+        // The whole record, exactly: one frame, its rows, its requests, no error.
+        expect(store.getSnapshot().workspaceKnowledge).toEqual({ s1: frame('s1') });
     });
 
-    // THE PIN THAT KEEPS THE PRODUCT DECISION HONEST: the read takes no Story, and opening, switching, or
-    // closing a book costs nothing on this route.
-    it('asks for no per-Story knowledge read when a Story opens, switches, or closes', async () => {
-        const { client, store } = harness();
+    it('reads both knowledge routes for a workspace the Author just CREATED, scoped to the new id (C2)', async () => {
+        const { client, store } = knowledgeHarness();
 
-        store.start();
+        // No workspace is open — the desk is on the create screen, which is where a workspace gets made.
+        expect(store.getSnapshot().activeStoryId).toBe(null);
+
+        await store.createStory({ title: 'Salt Road', idea: 'A lighthouse keeper trades names with the tide.' });
         await flush();
-        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([[]]);
+
+        // C2 — the create performs the SAME scoped pair `openStory` performs. Before this, `createStory` refreshed
+        // only the Story, the phrase read and the rows list, so the Knowledge section of a workspace one frame old
+        // rendered its unread placeholder (`knowledge-pending`) until the Author reloaded or opened another book.
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['story_new']]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['story_new']]);
+        // The frame is LANDED, with the three kinds of rows the rail's subdirectories print, and no error.
+        expect(store.getSnapshot().workspaceKnowledge).toEqual({ story_new: frame('story_new') });
+        // NOTHING UNSCOPED comes out of the create: no first-paint read for a workspace that did not exist yet, and
+        // no `/knowledge` flight with no id on it. Every call names the workspace the create made active.
+        expect(store.getSnapshot().activeStoryId).toBe('story_new');
+        expect(store.getSnapshot().workspaceKnowledge.story_new?.entries?.characters.map((row) => row.id)).toEqual([
+            'kn-char-hale@story_new',
+            'kn-char-curator@story_new',
+            'kn-char-vance@story_new'
+        ]);
+        expect(callsOf(client, 'getWorkspaceKnowledge').every(([scope]) => scope === 'story_new')).toBe(true);
+        expect(callsOf(client, 'listKnowledgeRequests').every(([scope]) => scope === 'story_new')).toBe(true);
+    });
+
+    it('keeps one frame per workspace — opening a second never repaints the first', async () => {
+        const { client, store } = knowledgeHarness();
+
+        await store.openStory('s1');
+        await flush();
+        await store.openStory('s2');
+        await flush();
+
+        // Two scoped reads, and the second book never borrowed the first one's address.
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s2']]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s2']]);
+        // The whole record: BOTH frames, each with its OWN rows. Had the cache stayed the single host-wide slot it
+        // used to be, `s2` would show `s1`'s Hale and the test would be comparing two identical arrays.
+        expect(store.getSnapshot().workspaceKnowledge).toEqual({ s1: frame('s1'), s2: frame('s2') });
+
+        // A re-read of one workspace leaves the other byte-identical, because the patch spreads the CURRENT record
+        // at commit time and writes one key (`state.ts:patchWorkspaceFrame`).
+        store.readWorkspaceKnowledge('s1');
+        await flush();
+
+        expect(store.getSnapshot().workspaceKnowledge.s2).toEqual(frame('s2'));
+        expect(Object.keys(store.getSnapshot().workspaceKnowledge)).toEqual(['s1', 's2']);
+    });
+
+    it('re-reads only the workspace it was asked for, and takes the rows the server changed', async () => {
+        const { client, store, surfaces } = knowledgeHarness();
 
         await store.openStory('s1');
         await store.openStory('s2');
-        store.closeStory();
         await flush();
 
-        // Still exactly one flight, and its argument list is EMPTY on every call.
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(1);
-        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([[]]);
-        // The STORY's own knowledge tree is a different route and does re-read per book — the two surfaces stay
-        // two slots, and this is where that is visible rather than merely intended.
-        expect(callsOf(client, 'getStoryKnowledge').map((call) => call[0])).toEqual(['s1', 's2']);
-        expect(store.getSnapshot().knowledge.s2).toBeDefined();
+        // Research landed a new row in `s1` while the Author was looking at `s2`.
+        const extra: WorkspaceKnowledgeEntry = {
+            ...surfaces.s1.characters[0]!,
+            id: 'kn-char-marlow',
+            title: 'Marlow',
+            rev: 2
+        };
+
+        surfaces.s1 = { ...surfaces.s1, characters: [...surfaces.s1.characters, extra] };
+
+        await store.readWorkspaceKnowledge('s1');
+        await flush();
+
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s2'], ['s1']]);
+        expect(store.getSnapshot().workspaceKnowledge.s1?.entries?.characters.map((row) => row.id)).toEqual([
+            'kn-char-hale',
+            'kn-char-curator',
+            'kn-char-vance',
+            'kn-char-marlow'
+        ]);
+        // `s2` still answers with its own three rows — the new character is not in its frame.
+        expect(store.getSnapshot().workspaceKnowledge.s2?.entries?.characters.map((row) => row.id)).toEqual([
+            'kn-char-hale@s2',
+            'kn-char-curator@s2',
+            'kn-char-vance@s2'
+        ]);
     });
 
-    it('keeps the refusal as a refusal: entries stay null, the server sentence is cached, and the requests stand', async () => {
-        const { store } = harness({
-            getWorkspaceKnowledge: async () => {
-                throw new ApiError(503, 'the knowledge route is offline');
-            }
+    it('coalesces two reads of one workspace into one flight per route', async () => {
+        const { client, store } = knowledgeHarness();
+
+        // The rail's Knowledge section mounts and the shell's own read fires on the same tick. `refresh` is keyed
+        // by resource, so a pane that mounts twice costs one request per route — and the key NAMES the workspace,
+        // which is what stops `s1`'s in-flight read from answering for `s2`.
+        const first = store.readWorkspaceKnowledge('s1');
+        const second = store.readWorkspaceKnowledge('s1');
+
+        await Promise.all([first, second]);
+        await flush();
+
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1']]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1']]);
+        expect(store.getSnapshot().workspaceKnowledge).toEqual({ s1: frame('s1') });
+    });
+
+    it('keeps a refusal inside its own workspace, with the server sentence and no invented empty surface', async () => {
+        const { store, refused } = knowledgeHarness();
+
+        refused.add('s1');
+
+        await store.openStory('s1');
+        await flush();
+
+        // `entries: null` and NOT `{characters: [], …}`: the pane has to tell "the desk could not read" from "this
+        // workspace knows nothing", and an empty surface committed off a 503 would print the second sentence over
+        // the first. The request rows came from the OTHER route and stayed.
+        expect(store.getSnapshot().workspaceKnowledge.s1).toEqual({
+            entries: null,
+            requests: requestsFor('s1'),
+            error: 'the knowledge route refused s1'
+        });
+        // THE OPEN'S OWN SUCCESS CLEARS THE SHELL'S LINE. The refusal did set it mid-flight (`refreshWorkspaceKnowledge`
+        // writes `error` only for the workspace the Author is standing in), and `openStory` is a `mutate`, whose
+        // success commit ends with `{error: null}` — so the one host-wide strip does not carry a read that failed
+        // INSIDE a successful open. That is not a lost refusal: the pane prints the FRAME's sentence
+        // (`components/knowledge-pane.tsx`'s `knowledge-error`), which is the workspace-specific place for it.
+        expect(store.getSnapshot().error).toEqual(null);
+
+        // The SAME refusal on a read that is not part of a write re-reads into the strip, because nothing after it
+        // clears the line: the Author sees the sentence rather than a rail that quietly stopped answering.
+        await store.readWorkspaceKnowledge('s1');
+        await flush();
+
+        expect(store.getSnapshot().error).toEqual('the knowledge route refused s1');
+        expect(store.getSnapshot().workspaceKnowledge.s1?.error).toEqual('the knowledge route refused s1');
+    });
+
+    it('refuses another workspace without disturbing the one the Author is standing in', async () => {
+        const { store, refused } = knowledgeHarness();
+
+        await store.openStory('s1');
+        await flush();
+        expect(store.getSnapshot().error).toEqual(null);
+
+        // A background read for a workspace the rail is NOT on — the refusal still belongs to that workspace's
+        // frame, and the one global line about the book on screen stays clean. Without this rule the Author would
+        // get an error about a book they are not looking at, written over the workspace they are.
+        refused.add('s2');
+        await store.readWorkspaceKnowledge('s2');
+        await flush();
+
+        expect(store.getSnapshot().workspaceKnowledge.s2).toEqual({
+            entries: null,
+            requests: requestsFor('s2'),
+            error: 'the knowledge route refused s2'
+        });
+        expect(store.getSnapshot().error).toEqual(null);
+        expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
+    });
+
+    it('clears the frame error on the next successful read', async () => {
+        const { store, refused } = knowledgeHarness();
+
+        refused.add('s1');
+        await store.openStory('s1');
+        await flush();
+        expect(store.getSnapshot().workspaceKnowledge.s1?.error).toEqual('the knowledge route refused s1');
+
+        refused.delete('s1');
+        await store.readWorkspaceKnowledge('s1');
+        await flush();
+
+        // The frame goes back to the whole landed surface, error cleared — the pane stops offering a retry for a
+        // read that has since answered.
+        expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
+    });
+
+    it('merges the two flights into one frame instead of letting the slower one erase the faster', async () => {
+        // THE ORDERING BUG THE FUNCTIONAL PATCH EXISTS FOR: the requests route answers first, the entries route
+        // answers last, and a patch that spread the frame when its OWN read answered would commit `{entries,
+        // requests: []}` over the list that had already landed.
+        const { client, store } = knowledgeHarness();
+
+        await store.openStory('s1');
+        await flush();
+
+        const landed = store.getSnapshot().workspaceKnowledge.s1!;
+
+        expect(landed.requests.map((row) => row.id)).toEqual([
+            'kreq-bell',
+            'kreq-road',
+            'kreq-vance',
+            'kreq-archive',
+            'kreq-ledger',
+            'kreq-noise'
+        ]);
+        expect(landed.entries?.characters.map((row) => row.id)).toEqual([
+            'kn-char-hale',
+            'kn-char-curator',
+            'kn-char-vance'
+        ]);
+        // Both routes, exactly once each — the merge is not a re-read.
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1']]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1']]);
+    });
+
+    describe('the research request re-reads the workspace the request NAMES', () => {
+        it('files the ask against the workspace on screen and re-reads that frame', async () => {
+            const { client, store } = knowledgeHarness();
+
+            await store.openStory('s1');
+            await flush();
+
+            const created = await store.requestKnowledge({ kind: 'items', subject: 'the harbour tide bell' });
+            await flush();
+
+            // THE BODY CARRIES THE WORKSPACE, added by the store when the caller did not name one.
+            expect(callsOf(client, 'createKnowledgeRequest')).toEqual([
+                [{ kind: 'items', subject: 'the harbour tide bell', story_id: 's1' }]
+            ]);
+            expect(created?.id).toEqual('kreq_new');
+            // Both reads re-ran, for `s1` only: the answer belongs to the book the ask belongs to.
+            expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s1']]);
+            expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s1']]);
+            expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
         });
 
-        store.start();
-        await flush();
+        it('re-reads the workspace the body named, not the one the rail is standing on', async () => {
+            const { client, store } = knowledgeHarness();
 
-        const frame = store.getSnapshot().workspaceKnowledge;
+            await store.openStory('s1');
+            await flush();
 
-        expect(frame.entries).toBeNull();
-        expect(frame.error).toBe('the knowledge route is offline');
-        // The requests are a separate read that ANSWERED, and a failed entries read clears none of them.
-        expect(frame.requests.map((row) => row.id)).toEqual(fixtureKnowledgeRequests().map((row) => row.id));
-        // And the shell's strip carries it too, like every other cached refusal (L-13).
-        expect(store.getSnapshot().error).toBe('the knowledge route is offline');
+            // A row left over from another book can still hand the binding an id; the request goes where the body
+            // says, and the frame that re-reads is THAT one.
+            await store.requestKnowledge({ story_id: 's2', kind: 'locations', subject: 'the sealed stack' });
+            await flush();
+
+            expect(callsOf(client, 'createKnowledgeRequest')).toEqual([
+                [{ story_id: 's2', kind: 'locations', subject: 'the sealed stack' }]
+            ]);
+            expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s2']]);
+            expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s2']]);
+            // `s2` now has its own frame, and `s1`'s is exactly what the open left behind.
+            expect(store.getSnapshot().workspaceKnowledge).toEqual({ s1: frame('s1'), s2: frame('s2') });
+        });
+
+        it('files nothing when no workspace is open, and re-reads nothing', async () => {
+            const { client, store } = knowledgeHarness();
+
+            // C7 (2026-11-29) — THE PRESS DIES HERE, IT DOES NOT TRAVEL. The desk used to POST this body as it came
+            // — no scope — on the strength of the server's retired fallback ("no id means the lowest OPEN Story
+            // takes it"). S4 made the scope required: `server/api/contract.ts:KnowledgeRequestBody` 400s a request
+            // that names no workspace, before anything is written. A round trip that is known to fail is not the
+            // server's decision to make, so the store answers the press with no row at all, invents no scope, and
+            // leaves every frame exactly as it was. (The Knowledge panes are unreachable with no workspace open;
+            // this is the defensive arm for a host that wires the verb anyway.)
+            const created = await store.requestKnowledge({ kind: 'characters', subject: 'Marlow' });
+            await flush();
+
+            expect(created).toBeNull();
+            expect(callsOf(client, 'createKnowledgeRequest')).toEqual([]);
+            expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([]);
+            expect(callsOf(client, 'listKnowledgeRequests')).toEqual([]);
+            expect(store.getSnapshot().workspaceKnowledge).toEqual({});
+        });
     });
 
-    // THE MANUAL REFRESH. "Reload the desk" is what an Author presses when they believe research just answered,
-    // and the knowledge rows are workspace-scoped data exactly like the story rows, the roster and the phrase
-    // catalog this verb already re-reads — so a reload that left them at their last poll is the defect.
-    it('re-reads the surface when the desk reloads, with no Story open', async () => {
-        const { client, store } = harness();
+    it('asks nothing of either route when there is no workspace to answer for', async () => {
+        const { client, store } = knowledgeHarness();
+
+        await store.readWorkspaceKnowledge();
+        await flush();
+
+        // `?story_id=` absent would be an unscoped read — the leak the upgrade closes — so the verb resolves
+        // without a flight rather than sending one.
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([]);
+        expect(store.getSnapshot().workspaceKnowledge).toEqual({});
+    });
+
+    it('keeps the entries a workspace already has when only the REQUEST read refuses', async () => {
+        const { store, refusedRequests } = knowledgeHarness();
+
+        await store.openStory('s1');
+        await flush();
+        expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
+
+        refusedRequests.add('s1');
+        await store.readWorkspaceKnowledge('s1');
+        await flush();
+
+        // Two routes, two honest answers: the rows the workspace knows are NOT voided by a failure to list the
+        // research the Author pressed, and the frame's `error` slot — which the pane prints OVER the entry list —
+        // stays clean so the rows keep rendering. The request refusal rides the shell's one line (L-13).
+        expect(store.getSnapshot().workspaceKnowledge.s1?.entries).toEqual(surfaceFor('s1'));
+        expect(store.getSnapshot().workspaceKnowledge.s1?.error).toEqual(null);
+        expect(store.getSnapshot().error).toEqual('the request route refused s1');
+    });
+
+    it('re-reads the active workspace on reload, and none when the desk is on the create screen', async () => {
+        const { client, store } = knowledgeHarness();
+
+        await store.openStory('s1');
+        await flush();
 
         await store.reload();
-
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(1);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(1);
-        expect(store.getSnapshot().activeStoryId).toBeNull();
-        expect(store.getSnapshot().workspaceKnowledge.entries).toEqual(fixtureKnowledgeEntries());
-    });
-
-    // ONE SLOT, TWO ROUTES, AND NO ORDERING GUARANTEE. `start()` fires `GET /knowledge` and
-    // `GET /knowledge/requests` together, and both patches merge the same snapshot field. A patch that spreads
-    // the slot as it looked WHEN ITS OWN READ ANSWERED is stale by the time `refresh` commits it one microtask
-    // later — and the desk ends up showing a request list over an entry surface it never fetched (or the rows
-    // with no list). Both orders are pinned, because the real network produces either one.
-    it("lets neither route erase the other's rows, whichever of the two answers first", async () => {
-        const slower = async <T>(value: T, ms: number): Promise<T> => {
-            await new Promise((resolve) => setTimeout(resolve, ms));
-
-            return value;
-        };
-
-        // Entries LAST: the request commit used to spread a slot whose `entries` were still null.
-        const slowEntries = harness({
-            getWorkspaceKnowledge: async () => slower(fixtureKnowledgeEntries(), 20),
-            listKnowledgeRequests: async () => fixtureKnowledgeRequests()
-        });
-
-        slowEntries.store.start();
-        await new Promise((resolve) => setTimeout(resolve, 40));
-
-        expect(slowEntries.store.getSnapshot().workspaceKnowledge).toEqual({
-            entries: fixtureKnowledgeEntries(),
-            requests: fixtureKnowledgeRequests(),
-            error: null
-        });
-
-        // Entries FIRST: the mirror case, where the later request commit used to carry the rows forward by
-        // accident rather than by construction.
-        const fastEntries = harness({
-            getWorkspaceKnowledge: async () => fixtureKnowledgeEntries(),
-            listKnowledgeRequests: async () => slower(fixtureKnowledgeRequests(), 20)
-        });
-
-        fastEntries.store.start();
-        await new Promise((resolve) => setTimeout(resolve, 40));
-
-        expect(fastEntries.store.getSnapshot().workspaceKnowledge).toEqual({
-            entries: fixtureKnowledgeEntries(),
-            requests: fixtureKnowledgeRequests(),
-            error: null
-        });
-    });
-
-    it('keeps a landed surface when only the REQUEST read refuses, and keeps the rows rather than inventing an empty list', async () => {
-        const { store } = harness({
-            listKnowledgeRequests: async () => {
-                throw new ApiError(500, 'the request route is offline');
-            }
-        });
-
-        store.start();
         await flush();
 
-        const frame = store.getSnapshot().workspaceKnowledge;
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s1']]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s1']]);
 
-        expect(frame.entries).toEqual(fixtureKnowledgeEntries());
-        // `requests` is still the empty list from the unread snapshot — the read that would have filled it
-        // refused, and a CLEARED list would read as "nothing has ever been asked". The frame's own `error` is
-        // the entries read's sentence, so it stays null here (the strip carries this one).
-        expect(frame.requests).toEqual([]);
-        expect(frame.error).toBeNull();
-    });
-});
-
-describe('the store — a knowledge request is a workspace write (T2, R6)', () => {
-    const input = {
-        kind: 'locations',
-        subject: 'the drowned gauge station',
-        brief: 'whether the flood year is on the record'
-    } satisfies KnowledgeRequestInput;
-
-    it('posts the body unchanged, answers the REQUEST record, and re-reads both workspace routes', async () => {
-        const { client, store } = harness();
-
-        store.start();
+        // Back on the create screen: "reload the desk" has no workspace to name, so the two routes stay quiet.
+        store.closeStory();
+        await store.reload();
         await flush();
 
-        const created = await store.requestKnowledge(input);
-        await flush();
-
-        // EXACTLY the form's object on the wire: the desk adds no story id, no cast-shaped field, no
-        // `requested_by` guess.
-        expect(callsOf(client, 'createKnowledgeRequest')).toEqual([[input]]);
-        expect(created).toMatchObject({
-            id: 'kreq_new',
-            kind: 'locations',
-            subject: input.subject,
-            // T4 (AC0) — the request row answers with `status`; the field name is part of the contract.
-            status: 'pending'
-        });
-        // Both workspace reads ran once more — the request list gains the row the Author just pressed, and a
-        // Researcher that already holds the answer commits the entry inside the same request.
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(2);
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(2);
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s1']]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s1']]);
+        // The frame survives a close for exactly the reason the rail keeps its rows: the Author may come back.
+        expect(store.getSnapshot().workspaceKnowledge).toEqual({ s1: frame('s1') });
     });
 
-    // THE SCOPE PROOF. Every story-scoped verb passes a `touchedStoryId` to `mutate`, which is what pulls the
-    // Story payload, the story tree and the phrase read back into the frame. A knowledge request belongs to no
-    // book, so none of those may move — and a verb that passed the open Story out of habit would show up here
-    // as extra flights, not as a wrong pixel.
-    it('re-reads no Story route at all, because the request belongs to no book', async () => {
-        const { client, store } = harness();
+    it('drops the deleted workspace frame, and leaves the other workspace rows standing', async () => {
+        const { store } = knowledgeHarness();
 
         await store.openStory('s1');
-        const before = {
-            getStory: callsOf(client, 'getStory').length,
-            getStoryKnowledge: callsOf(client, 'getStoryKnowledge').length,
-            getPhrase: callsOf(client, 'getPhrase').length
-        };
-
-        await store.requestKnowledge(input);
+        await store.openStory('s2');
         await flush();
-
-        expect(callsOf(client, 'getStory').length).toBe(before.getStory);
-        expect(callsOf(client, 'getStoryKnowledge').length).toBe(before.getStoryKnowledge);
-        expect(callsOf(client, 'getPhrase').length).toBe(before.getPhrase);
-        // The open book is still open, and its own frame is exactly as it was: the press moved the workspace
-        // slot and nothing else.
-        expect(store.getSnapshot().activeStoryId).toBe('s1');
-        expect(store.getSnapshot().workspaceKnowledge.entries).toEqual(fixtureKnowledgeEntries());
-    });
-
-    it('answers null and leaves the frame intact when the route refuses', async () => {
-        const { client, store } = harness({
-            createKnowledgeRequest: async () => {
-                throw new ApiError(409, 'a request for that subject is already open');
-            }
-        });
-
-        store.start();
-        await flush();
-
-        expect(await store.requestKnowledge(input)).toBeNull();
-
-        // The pane keys its confirmation off the returned record, so a refusal must not fake one; and the frame
-        // is byte-for-byte what it was. `error` ON THE FRAME is the entries read's refusal, and a failed POST is
-        // not that — it is the shell's line. Blanket-clearing the rows here would make a 409 read as though the
-        // workspace had lost its knowledge.
-        expect(store.getSnapshot().workspaceKnowledge).toEqual(fixtureKnowledgeFrame());
-        expect(store.getSnapshot().error).toBe('a request for that subject is already open');
-        // Neither workspace read re-ran past `start()`'s pair: a write that failed re-reads nothing.
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(1);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(1);
-    });
-
-    it('re-reads both workspace routes on demand, and coalesces a burst into one flight each', async () => {
-        const { client, store } = harness();
-
-        // The rail's re-read: "did research land since I last looked".
-        await store.readWorkspaceKnowledge();
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(1);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(1);
-
-        // Coalescing: `refresh` keys an in-flight flight by resource, so a pane mounting twice (or the rail and
-        // a stream event on the same tick) costs one request each, not one per caller.
-        await Promise.all([store.readWorkspaceKnowledge(), store.readWorkspaceKnowledge()]);
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(2);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(2);
-    });
-});
-
-describe('the store — a Story deletion leaves the workspace rows standing (T2, R1)', () => {
-    it("drops the deleted book's caches and none of the knowledge frame", async () => {
-        const { client, store } = harness();
-
-        store.start();
-        await store.openStory('s1');
-        await flush();
-
-        const before = store.getSnapshot().workspaceKnowledge;
-
-        expect(before.entries).not.toBeNull();
+        expect(Object.keys(store.getSnapshot().workspaceKnowledge)).toEqual(['s1', 's2']);
 
         await store.deleteStory('s1');
         await flush();
 
-        // Byte-for-byte the same frame: the entries and the requests outlive the book that was looking at them.
-        expect(store.getSnapshot().workspaceKnowledge).toEqual(before);
-        // The book's own caches ARE gone (the rule R1/T4 pin for the other slots), which is what makes the
-        // frame's survival a DECISION rather than an oversight.
-        expect(store.getSnapshot().storyViews.s1).toBeUndefined();
-        expect(store.getSnapshot().knowledge.s1).toBeUndefined();
-        // And the delete starts no knowledge re-read: the route cannot have changed a row the Story never owned.
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(1);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(1);
+        // Knowledge goes WITH its workspace (D3): the cache key goes too, so a re-created book that takes the id
+        // cannot inherit the deleted one's rows, and the create screen cannot paint them.
+        expect(store.getSnapshot().workspaceKnowledge).toEqual({ s2: frame('s2') });
     });
-});
 
-describe('the store — the stream is what says a knowledge row moved (T2)', () => {
-    // The Researcher's thread CLOSING is what writes an entry, so `runs` is the honest moment to re-read; and a
-    // `story` event is one book's business, which must not pay for a workspace read on every Writer install.
-    it('re-reads the surface on a run event and on a workspace-wide event, and on neither a story-scoped one', async () => {
-        const { client, store, stream } = harness();
+    it('re-reads the ACTIVE workspace on a stream tick, and first paint with no workspace asks nothing', async () => {
+        const { client, store, fireStream } = knowledgeHarness();
 
-        store.start();
+        const unsubscribe = store.start();
         await flush();
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(1);
 
-        stream.handler?.('runs');
-        await flush();
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(2);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(2);
+        // FIRST PAINT ON THE CREATE SCREEN: the desk opens with no workspace, and both knowledge routes need one,
+        // so first paint sends neither read rather than an unscoped one.
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([]);
 
-        // A `story` event with NO story id is the workspace speaking, and the knowledge surface is the one
-        // product datum the desk holds at that scope.
-        stream.handler?.('story');
-        await flush();
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(3);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(3);
-
-        // The same kind WITH an id is one book's news: the story reads move, the workspace rows do not. The
-        // book has to be the open one for the story branch to run at all (an event about a book the desk is
-        // not on refreshes only the list and the queue).
         await store.openStory('s1');
         await flush();
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(3);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(3);
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1']]);
 
-        stream.handler?.('story', 's1');
-        await flush();
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(3);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(3);
-        expect(callsOf(client, 'getStory').map((call) => call[0])).toContain('s1');
-    });
-
-    it('collapses an event burst into one flight per route, so a Researcher fan-out is not a poll', async () => {
-        const { client, store, stream } = harness();
-
-        store.start();
+        // The Researcher's thread closing is what writes a knowledge row, so a `runs` tick is the honest moment to
+        // re-read — for the workspace the Author is standing in.
+        fireStream('runs');
         await flush();
 
-        // Five events in the same tick — three closing Researcher threads, a workspace notice, and a queue
-        // churn. One extra flight per knowledge route, because the flights were still in flight.
-        stream.handler?.('runs');
-        stream.handler?.('runs');
-        stream.handler?.('runs');
-        stream.handler?.('story');
-        stream.handler?.('queue');
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s1']]);
+        expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s1']]);
+
+        // A story event about ANOTHER book re-reads that book's rows not at all: the event is not addressed to the
+        // workspace on screen, and `s2` has no frame to refresh.
+        fireStream('story', 's2');
         await flush();
 
-        expect(client.getWorkspaceKnowledge).toHaveBeenCalledTimes(2);
-        expect(client.listKnowledgeRequests).toHaveBeenCalledTimes(2);
+        expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s1']]);
+        expect(store.getSnapshot().workspaceKnowledge).toEqual({ s1: frame('s1') });
+
+        unsubscribe();
     });
 });

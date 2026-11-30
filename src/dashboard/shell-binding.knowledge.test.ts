@@ -1,10 +1,17 @@
-// T2 (2026-11-28) — THE BINDING LAYER'S KNOWLEDGE CONTRACT: the one verb on the desk that takes NO Story.
+// T2 (2026-11-28) + WORKSPACE (2026-11-29) — THE BINDING LAYER'S KNOWLEDGE CONTRACT: the one verb whose scope
+// travels in the BODY.
 //
 // `shell-binding.ts` exists because panes speak local shapes and routes speak wire shapes, and almost every
-// binding in it fills in the Story the shell is standing on (`scopeOf`). The knowledge request is the deliberate
-// exception, and this file is where that exception is pinned: the pane is inside a book, the button looks like a
-// book-level action, and a future edit that "helpfully" scoped the request would compile, pass every pane test,
-// and put the row back under one Story — which is the product decision T2 removes.
+// binding in it fills in the workspace the shell is standing on (`scopeOf`). The knowledge request used to be the
+// deliberate exception — `/knowledge/requests` has no Story in its path, so the desk treated the surface as
+// host-wide. Knowledge is a WORKSPACE's now: the entry lands in the workspace the Author opened and dies with it,
+// so this binding fills the scope in like every neighbour does, and the pin here is WHERE it goes — the top-level
+// `story_id` of the BODY, never a path segment. A future edit that dropped the scope would compile, pass every pane
+// test, and POST a body the route turns down: since S4 (2026-11-29) the scope is REQUIRED, and a request that names
+// no workspace is a 400 that writes no row — the desk used to justify the field by the server's retired fallback
+// ("the lowest-id open Story takes it"), which was already another book than the one on screen. A future edit that
+// reached for `storyPath(...)` would put the row back under one Story and break the workspace read the pane is
+// standing on.
 //
 // The second pin is the dead press. A blank subject cannot become a request the Researcher can act on, so the
 // desk names it client-side (L-13) instead of POSTing an empty subject and reporting a server refusal.
@@ -50,31 +57,47 @@ function posted(client: Awaited<ReturnType<typeof bound>>['client']): KnowledgeR
     );
 }
 
-describe('shell-binding — a knowledge request carries no Story (T2, R6)', () => {
-    it('trims the subject, drops a blank brief, and forwards the wire body unchanged', async () => {
+describe('shell-binding — a knowledge request carries its workspace in the body (T2, R6, W-DESK)', () => {
+    it('trims the subject, drops a blank brief, scopes the body to the shell, and forwards the rest unchanged', async () => {
         const { client, actions } = await bound();
 
         await actions.requestKnowledge?.({ kind: 'items', subject: '  the harbour tide bell  ', brief: '   ' });
 
-        // EXACTLY the keys the route validates — trimmed subject, no `brief` at all (the whitespace-only one is
-        // dropped, not sent as `''`), and no `story_id`/`story` key the binding invented.
-        expect(posted(client)).toEqual([{ kind: 'items', subject: 'the harbour tide bell' }]);
+        // EXACTLY the keys the route validates — the workspace first, then trimmed subject, no `brief` at all
+        // (the whitespace-only one is dropped, not sent as `''`), and no invented `story`/`workspace` key.
+        expect(posted(client)).toEqual([{ story_id: 'story_1', kind: 'items', subject: 'the harbour tide bell' }]);
     });
 
-    // THE CONTRAST THAT MAKES THE RULE CHECKABLE. Every neighbour of this binding fills the shell's scope; this
-    // one must not. Pinning the pair in one test is what stops a future edit from "fixing" the odd one out.
-    it('sends no Story scope, while the directive beside it does', async () => {
+    // THE CONTRAST THAT MAKES THE RULE CHECKABLE. Both verbs are addressed to the workspace on screen; they
+    // differ in WHERE the scope sits, and that difference is the wire contract. Pinning the pair in one test is
+    // what stops a future edit from "fixing" the odd one out in either direction.
+    it('scopes the request through the body while the directive beside it scopes through its path', async () => {
         const { client, actions } = await bound();
 
         await actions.requestKnowledge?.({ kind: 'locations', subject: 'the sealed stack' });
         await actions.sendDirective?.('story_1', 'open the stack', []);
 
-        expect(posted(client)).toEqual([{ kind: 'locations', subject: 'the sealed stack' }]);
-        // The directive is the story-scoped route: it carries the book, and the request never does.
+        expect(posted(client)).toEqual([{ story_id: 'story_1', kind: 'locations', subject: 'the sealed stack' }]);
+        // The directive is the story-scoped route: the book is an ARGUMENT, and it never appears in this body.
         expect((client.sendDirective as unknown as { mock: { calls: unknown[][] } }).mock.calls).toEqual([
             ['story_1', 'open the stack', []]
         ]);
-        expect(Object.keys(posted(client)[0])).toEqual(['kind', 'subject']);
+        // KEY ORDER IS PART OF THE PIN: the scope leads the body, so a caller that spreads its own keys after it
+        // cannot accidentally shadow the workspace with a stale id.
+        expect(Object.keys(posted(client)[0])).toEqual(['story_id', 'kind', 'subject']);
+    });
+
+    // THE SHELL WINS THE SCOPE. The pane is inside a workspace, and a row left over from another book can still
+    // hand the binding an id (a rail selection, a restored frame). The scope names the workspace the ANSWER lives
+    // in, so a body that trusted the caller would file research in a book the Author is not looking at — and since
+    // S4 (2026-11-29) a body that named nothing at all would be refused outright (400) rather than guessed for.
+    // Overwriting with `scopeOf()` is what keeps the pending row visible in the pane the press came from.
+    it('overwrites a caller-supplied scope with the workspace the shell is standing in', async () => {
+        const { client, actions } = await bound();
+
+        await actions.requestKnowledge?.({ story_id: 'story_other', kind: 'items', subject: 'the tide bell' });
+
+        expect(posted(client)).toEqual([{ story_id: 'story_1', kind: 'items', subject: 'the tide bell' }]);
     });
 
     it('names a dead press instead of POSTing an empty subject', async () => {
@@ -85,9 +108,9 @@ describe('shell-binding — a knowledge request carries no Story (T2, R6)', () =
         // way), so this case is about the JS-level shape a sloppy caller produces, and the cast is what stops the
         // compiler from answering the question for us.
         const deadPresses: (KnowledgeRequestInput | undefined)[] = [
-            { kind: 'characters', subject: '' },
-            { kind: 'characters', subject: '   ' },
-            { kind: 'characters' } as KnowledgeRequestInput,
+            { story_id: 'story_1', kind: 'characters', subject: '' },
+            { story_id: 'story_1', kind: 'characters', subject: '   ' },
+            { story_id: 'story_1', kind: 'characters' } as KnowledgeRequestInput,
             // And the caller that hands over nothing at all, which the pane's own guard never emits.
             undefined
         ];
@@ -111,7 +134,7 @@ describe('shell-binding — a knowledge request carries no Story (T2, R6)', () =
         // runtime tolerance for a caller that skips it — which is exactly what the binding's default is for.
         await actions.requestKnowledge?.({ subject: 'the salt road' } as KnowledgeRequestInput);
 
-        expect(posted(client)).toEqual([{ kind: 'characters', subject: 'the salt road' }]);
+        expect(posted(client)).toEqual([{ story_id: 'story_1', kind: 'characters', subject: 'the salt road' }]);
     });
 });
 

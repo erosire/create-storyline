@@ -10,7 +10,7 @@
 // its own receipt is the "the accept appears to do nothing" defect T4 was written against.
 //
 // THE PINS:
-//   · `Accept final Plotlines → Narrative` on the CHAPTER-ENTRY lane, plain `Lock phase Plotlines` on the classic
+//   · `Accept final Plotlines` on the CHAPTER-ENTRY lane, plain `Lock phase Plotlines` on the classic
 //     lane (T3's pin #4) — an arrow to a phrase the route will not create is the over-promise T4 removed from ①;
 //   · phase ③'s sign-off is `status:'completed'` (L-25a): plain lock sentence, no arrow, and NO receipt anywhere;
 //   · a receipt prints under the control whose accept it reports, and under that one only;
@@ -108,24 +108,24 @@ describe('story-phase-controls — the accept names the phrase it opens, on the 
     it("keeps phase ①'s fused arrow unconditional (the T4 baseline)", () => {
         const rendered = renderControls(phaseOne());
 
-        expect(lockLabelOf(rendered)).toBe('Accept final Summary → Plotlines');
-        expect(rendered.statement()).toContain('and starts Plotlines from the compiled Summary (D-72).');
+        expect(lockLabelOf(rendered)).toBe('Accept final Summary');
+        expect(rendered.statement()).toContain('and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).');
     });
 
     it('names Narrative on the chapter-entry lane, in the same breath as the acts the lock performs', () => {
         const rendered = renderControls(phaseTwoGrouped());
 
-        expect(lockLabelOf(rendered)).toBe('Accept final Plotlines → Narrative');
+        expect(lockLabelOf(rendered)).toBe('Accept final Plotlines');
         // THE LABEL AND THE SENTENCE AGREE (T4's rule, one phase over): the arrow is the act, and the line spells the
         // act out — including the beat order and the guardrails the prose has to hold.
         expect(rendered.statement()).toBe(
-            'Accepting the final plotlines makes every chapter entry propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), deletes this phase’s Ideas tray in the same commit (D-36), and opens Narrative from the Seed this sign-off composes — the accepted Summary it froze plus every chapter contract: one prose chapter per contract, expanded beat for beat in order and held to its guardrails exactly, each verified by the Critic against that whole Seed (L-25a / D-72).'
+            'Accepting the final plotlines makes every chapter entry propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), closes this phase’s internal proposals in the same commit (D-36), and signs off this phrase only — Narrative starts when you press its own Start, from the Seed this sign-off composes (the accepted Summary it froze plus every chapter contract: one prose chapter per contract, expanded beat for beat in order and held to its guardrails exactly, each verified by the Critic against that whole Seed) or from a Seed of your own (L-25a / D-72).'
         );
         // A landed Phrase ② read answers the lane question ahead of the Setting, and the control follows it.
         const readSaysGroups = renderControls(phaseTwoClassic(), { acceptPhase: 'plotlines' });
 
         expect(lockLabelOf(renderControls({ ...phaseTwoClassic(), phraseDetail: phraseDetailView('s1') }))).toBe(
-            'Accept final Plotlines → Narrative'
+            'Accept final Plotlines'
         );
         expect(readSaysGroups.statement()).toContain('classic lane');
     });
@@ -135,7 +135,7 @@ describe('story-phase-controls — the accept names the phrase it opens, on the 
 
         expect(lockLabelOf(rendered)).toBe('Lock phase Plotlines');
         expect(rendered.statement()).toBe(
-            'Accepting the final plotlines makes every plotline propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), and deletes this phase’s Ideas tray (D-36). This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and the accept starts no Narrative phrase (L-25a).'
+            'Accepting the final plotlines makes every plotline propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), and closes this phase’s internal proposals (D-36). This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and there is no Narrative phrase for this sign-off to hand over (L-25a).'
         );
         // A `mode:'classic'` read says the same thing: the two witnesses agree, and neither counts rows.
         expect(
@@ -169,7 +169,7 @@ describe('story-phase-controls — the receipt prints under the accept it report
         expect(rendered.container.querySelectorAll('[data-testid="phase-lock-receipt"]')).toHaveLength(1);
         expect(screen.getByTestId('phase-lock-receipt').textContent).toBe(
             'The accept landed: the plotlines are signed off, and Narrative did not open — the Narrative phrase row already exists. ' +
-                'It deleted 2 Ideas tray rows. “Open Narrative from the Summary and contracts” on the Narrative pane is the verb that finishes the handoff (L-25a / D-72).'
+                'It closed 2 internal proposals. “Open Narrative from the Summary and contracts” on the Narrative pane is the verb that finishes the handoff (L-25a / D-72).'
         );
         expect(screen.getByTestId('phase-lock-receipt').getAttribute('class')).toBe('sv-lock-receipt');
     });
@@ -193,7 +193,7 @@ describe('story-phase-controls — the receipt prints under the accept it report
 
         expect(screen.getByTestId('phase-lock-receipt').textContent).toBe(
             'The accept landed: the plotlines are signed off, and Narrative did not open — this Story has no chapter contracts to open Narrative from. ' +
-                'It voided no findings, closed no tasks and left the Ideas tray empty. This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and no Narrative start is owed (L-25a).'
+                'It voided no findings, closed no tasks and swept no internal proposals. This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and no Narrative start is owed (L-25a).'
         );
     });
 
@@ -287,12 +287,12 @@ describe('story-phase-controls — the receipt prints under the accept it report
         expect(rendered.container.querySelector('.sv-lock-block')).not.toBeNull();
         expect(screen.getByTestId('phase-lock-receipt').textContent).toBe(
             'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary to start the plotlines Phrase from (R5, D-76). ' +
-                'It voided 3 open findings, closed 1 open task as wontfix and deleted 2 Ideas tray rows. ' +
+                'It voided 3 open findings, closed 1 open task as wontfix and closed 2 internal proposals. ' +
                 '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
         );
         // THE PANE DOES NOT OFFER THE PHRASE-② LEG on this frame either: the Story stands in phase ①, so the default
         // `acceptPhase` is the current phase.
-        expect(lockLabelOf(rendered)).toBe('Accept final Summary → Plotlines');
+        expect(lockLabelOf(rendered)).toBe('Accept final Summary');
     });
 });
 
@@ -302,10 +302,15 @@ describe('story-phase-controls — the receipt prints under the accept it report
 // commit without the Author reading the sentence first.
 describe('story-phase-controls — the accept is live over every crew requirement, which prints as advice (U1)', () => {
     /**
-     * Phase ①, unsigned, with the crew's bar NOT met: the Goal answers two failing criteria, the phase's tray
-     * holds an undecided Idea, and the round still has a draft in it. Every one of those lines used to grey the
-     * button; each is a requirement the CREW waits on (D-33, D-34, D-35's dial, §16.6), and none of them is a
-     * wait the Author has to keep.
+     * Phase ①, unsigned, with the crew's bar NOT met: the Goal answers two failing criteria and the round still
+     * has a draft in it. Every one of those lines used to grey the button; each is a requirement the CREW waits on
+     * (D-33, D-34, D-35's dial, §16.6), and none of them is a wait the Author has to keep.
+     *
+     * IDEAS (2026-11-29) — AND THE TRAY LINE IS GONE FROM THIS FRAME. The fixture's phase-① Idea
+     * (`i-phase1`, `proposed`) still rides the view, and used to add "1 Idea still in the tray — each must be
+     * selected, discarded, or deferred first (L-7a)" between these two reasons. The server stopped reading the
+     * tray for the offer (`loop/status.ts`'s C4 note), so the block is the Goal and the round, and the Idea
+     * changes neither — which is what the `canLock` pin below now proves.
      */
     function phaseOneHeld() {
         const base = fixtureView();
@@ -313,11 +318,10 @@ describe('story-phase-controls — the accept is live over every crew requiremen
         return { ...base, story: { ...base.story, phase: 'summary' as const, summary_locked: false } };
     }
 
-    /** The three lines above, verbatim — the SAME strings `lockCheck` answers, so the rail's tick and this block
+    /** The two lines above, verbatim — the SAME strings `lockCheck` answers, so the rail's tick and this block
      *  cannot drift apart, and the Author reads the crew's own reasons rather than a paraphrase of them. */
     const CREW_REASONS = [
         'the Goal has not passed: C-8, C-11 still failing (4/7 · failing: C-8, C-11)',
-        '1 Idea still in the tray — each must be selected, discarded, or deferred first (L-7a)',
         '1 Summary revision still in this round — the engine selects the winner once every draft has its screening reviews (§16.6)'
     ];
 
@@ -334,7 +338,7 @@ describe('story-phase-controls — the accept is live over every crew requiremen
 
         // THE PIN THAT MATTERS: not disabled, over three outstanding reasons.
         expect(lock.disabled).toBe(false);
-        expect(lock.textContent).toBe('Accept final Summary → Plotlines');
+        expect(lock.textContent).toBe('Accept final Summary');
         // A live button still states the click's own sentence in its `title` — the `Not yet: …` reason line is
         // gone with the disable it explained.
         expect(lock.getAttribute('title')).toBe(rendered.statement());
@@ -354,6 +358,7 @@ describe('story-phase-controls — the accept is live over every crew requiremen
 
     it('commits the accept the Author was told to wait for — the two-step confirm is the safety, not a grey button', () => {
         const view = phaseOneHeld();
+
         const harness = fixtureActions();
         const { container } = render(<PhaseControls view={view} actions={harness.actions} lock={lockCheck(view)} />);
         const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;

@@ -98,21 +98,30 @@ describe('api — the pinned REST surface', () => {
         expect(lastFetch()).toEqual({ url: `${API_ROOT}/stories/story_1`, method: 'DELETE' });
     });
 
-    it("refuses a locked phase with the server's own sentence, not a generic failure (L-7a / L-13)", async () => {
+    it("refuses a sign-off aimed at the wrong phase with the server's own sentence, not a generic failure (L-33 / L-13)", async () => {
         vi.stubGlobal(
             'fetch',
             vi.fn(async () => ({
                 ok: false,
                 status: 409,
                 statusText: 'Conflict',
-                json: async () => ({ error: 'the Ideas tray still holds 3 proposed Ideas · lock empties it (D-36)' })
+                // THE REFUSAL THIS BUILD STILL ANSWERS. The case used to be a 409 over an undecided Ideas tray
+                // ("the Ideas tray still holds 3 proposed Ideas · lock empties it (D-36)"), and that refusal is
+                // gone twice over: `server/loop/engine.ts:lockPhase/acceptPhase` dropped the tray gate, and
+                // `routes.ts:4180` stopped reading the tray for the advisory that replaced it. What still 409s a
+                // lock is L-33's rank rule, quoted from `engine.ts:3860`. The rule this test pins — the client
+                // throws the SERVER's text, not a generic failure — is unchanged.
+                json: async () => ({
+                    error:
+                        'cannot lock summary: the Story is in phase chapters (L-33: a phase is locked by the work that reaches it)'
+                })
             }))
         );
 
         const failure = await api.lockPhase('story_1').catch((error: unknown) => error);
         expect(failure).toBeInstanceOf(ApiError);
         expect((failure as ApiError).message).toBe(
-            'the Ideas tray still holds 3 proposed Ideas · lock empties it (D-36)'
+            'cannot lock summary: the Story is in phase chapters (L-33: a phase is locked by the work that reaches it)'
         );
         expect((failure as ApiError).status).toBe(409);
         expect(lastFetch()).toEqual({ url: `${API_ROOT}/stories/story_1/lock`, method: 'POST' });

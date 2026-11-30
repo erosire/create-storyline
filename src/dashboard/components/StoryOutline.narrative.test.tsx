@@ -103,10 +103,13 @@ function mount(view: StoryViewData, onSelect?: (next: StorySelection) => void) {
     return { ...rendered, selections };
 }
 
-/** The ③ phrase header — addressed by its title, because the row's whole claim is its name. */
+/** The ③ phrase header — addressed by its PRINTED word. WORKSPACE LABEL (2026-11-30): that word is the phrase id
+ * (`narrative`), because this row is a KIND the fixture book never started — no instance row, so no label, and
+ * `story-nav.phraseLabel` names an unlabeled row by the key its routes address. The pane heading beside the rail
+ * still reads `Narrative`, because a heading names a kind (`story-nav.phraseTitle`). */
 function narrativeRow(container: HTMLElement): HTMLButtonElement {
     return Array.from(container.querySelectorAll<HTMLButtonElement>('.outline-item--phrase')).find(
-        (element) => element.querySelector('.outline-name')?.textContent === 'Narrative'
+        (element) => element.querySelector('.outline-name')?.textContent === 'narrative'
     )!;
 }
 
@@ -133,7 +136,7 @@ describe('StoryOutline — the ③ row lists the chapter prose it owns, and noth
         const { container } = mount(startedFrame());
 
         const named = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).filter(
-            (element) => element.querySelector('.outline-name')?.textContent === 'Narrative'
+            (element) => element.querySelector('.outline-name')?.textContent === 'narrative'
         );
 
         expect(named).toHaveLength(1);
@@ -146,7 +149,7 @@ describe('StoryOutline — the ③ row lists the chapter prose it owns, and noth
             Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).map(
                 (element) => element.querySelector('.outline-name')?.textContent
             )
-        ).toEqual(['Summary', 'Plotlines', 'Narrative']);
+        ).toEqual(['summary', 'plotlines', 'narrative']);
     });
 
     it('lists the Seed then the three prose entries, in the read’s own order, under Narrative alone', () => {

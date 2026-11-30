@@ -28,23 +28,35 @@ import { fireEvent, render } from '@testing-library/react';
 import { StoryOutline } from './StoryOutline';
 import { DEFAULT_STORY_SELECTION, phraseSeedRef } from './story-nav';
 import { railChildRows, railPhraseRow, railRowDepth, railRowLabels } from '../testing/rail-queries';
-import { PHRASE_CATALOG_ROWS } from '../testing/product-values';
+import { PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW } from '../testing/product-values';
 import { fixturePhrase, fixturePhraseInstances, fixtureView } from '../testing/story-fixtures';
-import type { PhraseStartInput } from '../api';
+import type { PhraseCatalogEntry, PhraseInstanceRow, PhraseStartInput } from '../api';
 import type { StorySelection } from './story-nav';
 import type { StoryViewData } from './story-contract';
 
-/** A book that has branched, focused on the row the caller names (the default is the server's first Summary). */
-function branchView(activePhraseId: string | null = 'ph_summary_1'): StoryViewData {
+/** A book that has branched, focused on the row the caller names (the default is the server's first Summary).
+ *  `extraInstances` (C3) is how a case adds a row the desk no longer ships — a legacy custom lane — without
+ *  restating the branched book. */
+function branchView(activePhraseId: string | null = 'ph_summary_1', extraInstances: PhraseInstanceRow[] = []): StoryViewData {
     // `phrase: fixturePhrase()` is the SUMMARY GROUP read, so the focused row's child list is the five real groups
     // rather than the classic pane's rows — the frame the Author is actually in on a grouped book.
-    return fixtureView({ phrase: fixturePhrase(), phraseInstances: fixturePhraseInstances(), activePhraseId });
+    return fixtureView({
+        phrase: fixturePhrase(),
+        phraseInstances: [...fixturePhraseInstances(), ...extraInstances],
+        activePhraseId
+    });
 }
 
 function mount(
     props: {
         view?: StoryViewData;
         selection?: StorySelection;
+        /**
+         * C3 (2026-11-29) — the KIND list the rail is handed. Defaults to the built-in mirror; a case that wants a
+         * pre-upgrade workspace spreads `PHRASE_CUSTOM_ROW` in, which is what `GET /phrases` still answers for a book
+         * made before the kinds were fixed at three.
+         */
+        phrases?: PhraseCatalogEntry[];
         /** `noStart` is the ABSENT prop spelled deliberately: the rail renders no instance form without a verb. */
         noStart?: boolean;
     } = {}
@@ -54,7 +66,7 @@ function mount(
     const view = render(
         <StoryOutline
             view={props.view ?? branchView()}
-            phrases={PHRASE_CATALOG_ROWS}
+            phrases={props.phrases ?? PHRASE_CATALOG_ROWS}
             selection={props.selection ?? DEFAULT_STORY_SELECTION}
             onSelect={(selection) => selections.push(selection)}
             {...(props.noStart === true
@@ -91,13 +103,16 @@ describe('StoryOutline — the rail is a tree of instance rows (AC1 / AC4)', () 
 
         // EXACT, top to bottom: both Summaries at the top, each child under its own parent, and the unstarted
         // Narrative keeping its kind row at the end. No `Phrase 1/2/3` anywhere (AC4), and the ordinals are the wire's.
+        // WORKSPACE LABEL (2026-11-30) — the last row prints `narrative`, not `Narrative`: a kind this book never
+        // started has no label, and an unlabeled row is named by the phrase id the routes address
+        // (`story-nav.phraseLabel`). The five rows above it print the projection's own labels, untouched.
         expect(railRowLabels(rail)).toEqual([
             'Summary 1',
             'Plotlines 1',
             'Plotlines 2',
             'Summary 2',
             'Plotlines 3',
-            'Narrative'
+            'narrative'
         ]);
         expect(railRowLabels(rail).filter((label) => /Phrase\s*\d/.test(label))).toEqual([]);
         // The `Phrase N` chip is gone from every row — AC4's other half, and the reason a custom row and a preset row
@@ -127,11 +142,11 @@ describe('StoryOutline — the rail is a tree of instance rows (AC1 / AC4)', () 
         // A KIND row addresses the frame's DEFAULT instance, so it keeps the list id it has always had —
         // `outline-children-narrative`, the one every pre-instance test and stylesheet rule already names. Only an
         // INSTANCE row's list is per-row, which is what keeps two Summaries off one IDREF.
-        expect(railPhraseRow(rail, 'Narrative').getAttribute('aria-controls')).toBe('outline-children-narrative');
+        expect(railPhraseRow(rail, 'narrative').getAttribute('aria-controls')).toBe('outline-children-narrative');
         // A kind row addresses the frame's DEFAULT instance, so it lists the rows the frame actually holds — its Seed
         // and the chapter entries this book has. Contrast the instance rows above: `Summary 2` lists NOTHING, because
         // those rows belong to the focused row, not to it.
-        expect(railChildRows(rail, 'Narrative').map((row) => row.querySelector('.outline-name')?.textContent)).toEqual([
+        expect(railChildRows(rail, 'narrative').map((row) => row.querySelector('.outline-name')?.textContent)).toEqual([
             'Seed',
             'Chapter 1 — The Sealed Stack',
             'Chapter 2 — Ghost Index',
@@ -198,7 +213,7 @@ describe('StoryOutline — the rail is a tree of instance rows (AC1 / AC4)', () 
             view: { ...fixtureView(), phraseInstances: null, phraseInstancesError: 'the instance route is offline' }
         });
 
-        expect(railRowLabels(rail)).toEqual(['Summary', 'Plotlines', 'Narrative']);
+        expect(railRowLabels(rail)).toEqual(['summary', 'plotlines', 'narrative']);
         expect(find('outline-instances-error').textContent).toBe(
             'phrase instances unread: the instance route is offline'
         );
@@ -224,15 +239,26 @@ describe('StoryOutline — "+ new phrase" starts an instance (AC5)', () => {
     it("sends a pasted Seed as `source:'custom'` with its text", () => {
         const { starts, find, absent } = openForm();
 
-        // The kind select defaults to the FIRST enabled catalog row (`summary`) — the order is the server's — and a
-        // Summary is the tree's root, so its only parent option is "a Seed I paste here": nothing is upstream of it.
+        // The kind select defaults to the FIRST enabled catalog row (`summary`) — the order is the server's.
         expect((find('outline-instance-kind') as HTMLSelectElement).value).toBe('summary');
+        // WORKSPACE (2026-11-29) — THE PICKER IS THE SAME FOR EVERY KIND, and it is not a lineage list any more. The
+        // rule used to be "upstream by catalog order, and only with a compiled result", which is what left a Summary —
+        // the tree's root — with a single option. The upgrade asks "is there a Seed there?", so every STARTED phrase of
+        // this workspace is on offer, whatever its kind: a second Summary samples out of the first one's text, and the
+        // Author's own pasted Seed stays the first option (P15: a kind the server adds tomorrow needs no desk change).
         expect(
             Array.from(find('outline-instance-parent').querySelectorAll('option')).map((option) => [
                 option.value,
                 option.textContent
             ])
-        ).toEqual([['', 'a Seed I paste here']]);
+        ).toEqual([
+            ['', 'a Seed I paste here'],
+            ['ph_summary_1', 'Summary 1'],
+            ['ph_summary_2', 'Summary 2'],
+            ['ph_plotlines_1', 'Plotlines 1 — seed ab12cd3'],
+            ['ph_plotlines_2', 'Plotlines 2 — seed ab12cd3'],
+            ['ph_plotlines_3', 'Plotlines 3 — seed 9f8e7d6']
+        ]);
 
         fireEvent.change(find('outline-instance-seed'), { target: { value: '  A book about the sea.  ' } });
         fireEvent.click(find('outline-instance-start'));
@@ -244,13 +270,16 @@ describe('StoryOutline — "+ new phrase" starts an instance (AC5)', () => {
         expect(absent('outline-start-instance-form')).toBe(true);
     });
 
-    it("sends a picked parent as `source:'phrase'` with `from_phrase_id`, and offers only a seedable parent", () => {
+    it("sends a picked parent as `source:'phrase'` with `from_phrase_id`, and offers every started phrase", () => {
         const { starts, find, absent } = openForm();
 
         fireEvent.change(find('outline-instance-kind'), { target: { value: 'plotlines' } });
 
-        // AC3's gate, in the rail's copy of the picker: `Summary 1` (signed off) is a Seed source and the open
-        // `Summary 2` is not — the same `phraseSeedCandidates` rule the Seed pane uses, spelled once.
+        // THE SAME LIST AS PHRASE ①'S, IN THE SAME ORDER. Sign-off is not the gate (`Summary 2` is open, and its
+        // text is a Seed the Author can read, so it is a source), and neither is the kind (`Plotlines 1` seeds
+        // `Plotlines 2`). One rule, `story-contract.phraseSeedCandidates`, so the rail and the Seed pane cannot offer
+        // different parents for one book — and the hash on the Plotlines rows is the identity that tells two branches
+        // of ONE parent apart, which `label` alone cannot do.
         expect(
             Array.from(find('outline-instance-parent').querySelectorAll('option')).map((option) => [
                 option.value,
@@ -258,7 +287,11 @@ describe('StoryOutline — "+ new phrase" starts an instance (AC5)', () => {
             ])
         ).toEqual([
             ['', 'a Seed I paste here'],
-            ['ph_summary_1', 'Summary 1']
+            ['ph_summary_1', 'Summary 1'],
+            ['ph_summary_2', 'Summary 2'],
+            ['ph_plotlines_1', 'Plotlines 1 — seed ab12cd3'],
+            ['ph_plotlines_2', 'Plotlines 2 — seed ab12cd3'],
+            ['ph_plotlines_3', 'Plotlines 3 — seed 9f8e7d6']
         ]);
 
         fireEvent.change(find('outline-instance-parent'), { target: { value: 'ph_summary_1' } });
@@ -289,8 +322,9 @@ describe('StoryOutline — "+ new phrase" starts an instance (AC5)', () => {
 
         fireEvent.change(find('outline-instance-kind'), { target: { value: 'plotlines' } });
         fireEvent.change(find('outline-instance-parent'), { target: { value: 'ph_summary_1' } });
-        // The pick belonged to PLOTLINES' candidate list, so moving the kind back to Summary — whose list has no
-        // parents at all — clears it rather than starting a Summary from a Summary row the new kind cannot see.
+        // WORKSPACE (2026-11-29) — the pick resets WITH the kind. The candidate list is no longer kind-dependent, so
+        // this is not a capability the new kind lacks; it is the desk refusing to carry a choice the Author made about
+        // another start, which is the difference between a form that remembers and a form that guesses.
         fireEvent.change(find('outline-instance-kind'), { target: { value: 'summary' } });
 
         expect((find('outline-instance-parent') as HTMLSelectElement).value).toBe('');
@@ -304,25 +338,42 @@ describe('StoryOutline — "+ new phrase" starts an instance (AC5)', () => {
         );
     });
 
-    it('offers NEITHER arm on a derived kind, and starts it with the compiled body (AC7)', () => {
+    it('shows BOTH arms on a derived kind, and still starts it with the compiled body (AC7, WORKSPACE)', () => {
         const { starts, find, absent } = openForm();
 
         fireEvent.change(find('outline-instance-kind'), { target: { value: 'narrative' } });
 
-        // THE GATE IS THE CATALOG ROW, NOT THE PHRASE NAME. `seed_source:'derived'` is the server's word for "this
-        // Seed is composed at the Start" (`shared/phrase.ts`, and `narrative.ts:narrativeSeedOf` writes it), and the
-        // start route answers `source:'custom'` and `source:'phrase'` on such a kind with a 400. Before D-7 this
-        // form offered both arms on Narrative and the Author's press ended in that 400.
-        expect(absent('outline-instance-parent')).toBe(true);
-        expect(absent('outline-instance-seed')).toBe(true);
+        // THE FLAG IS A NOTE NOW, NOT A GATE. `seed_source:'derived'` is still the server's word for "this Seed is
+        // composed at the Start" (`shared/phrase.ts`, and `narrative.ts:narrativeSeedOf` writes it), and D-7 hid both
+        // supplied arms because the start route refuses them on such a kind. The upgrade retires that hiding: an
+        // Author who can read the Seed of any phrase must be able to seed FROM any phrase, including one the crew
+        // would otherwise compose. So the picker and the paste field are on screen whatever the catalog row says, and
+        // the line that used to be the only answer is now a note beside two live controls.
+        expect(absent('outline-instance-parent')).toBe(false);
+        expect(absent('outline-instance-seed')).toBe(false);
         expect(find('outline-instance-derived-note').textContent).toContain('writes its own Seed');
 
         fireEvent.click(find('outline-instance-start'));
 
-        // An EMPTY input, which the client sends as the compiled arm the route defaults to. No text, and no
-        // `from_phrase_id` — the two keys the route refuses here.
+        // THE CREW'S PATH IS STILL THE DEFAULT PRESS: no pick and no paste sends the EMPTY input, which the client
+        // sends as `source:'compiled'` — the arm the route accepts on a derived kind. Hiding the arms was never the
+        // only way to keep this press honest.
         expect(starts).toEqual([['narrative', {}]]);
         expect(absent('outline-start-instance-form')).toBe(true);
+    });
+
+    it('seeds a derived kind from another phrase, which is the arm the upgrade opened', () => {
+        const { starts, find } = openForm();
+
+        fireEvent.change(find('outline-instance-kind'), { target: { value: 'narrative' } });
+        fireEvent.change(find('outline-instance-parent'), { target: { value: 'ph_plotlines_1' } });
+        fireEvent.click(find('outline-instance-start'));
+
+        // The move that was not on the surface before: Narrative started on `Plotlines 1`'s compiled result rather
+        // than on the Seed the crew would compose. It is the same body every other kind sends — `source:'phrase'`
+        // plus the row's id — and the route's refusal of it on a derived definition is an INTEGRATION concern this
+        // desk no longer hides (the copy of that refusal comes back through the directive bar).
+        expect(starts).toEqual([['narrative', { source: 'phrase', from_phrase_id: 'ph_plotlines_1' }]]);
     });
 
     it('keeps both arms on every supplied kind, including the one that starts from a picked parent', () => {
@@ -343,5 +394,85 @@ describe('StoryOutline — "+ new phrase" starts an instance (AC5)', () => {
         const { absent } = mount({ noStart: true });
 
         expect(absent('outline-start-instance')).toBe(true);
+    });
+});
+
+describe('StoryOutline — the desk ships THREE kinds, so a legacy custom row is data, not surface (W-DESK C3)', () => {
+    /**
+     * A PRE-UPGRADE WORKSPACE, spelled as data: the catalog still answers the custom lane this book once added
+     * (`PHRASE_CUSTOM_ROW`, `key:'world-bible'`, order 4), and the instance read still carries a row of that kind.
+     * Both arrive over the wire the desk has always used, which is why the fix is a filter and not a migration.
+     */
+    function legacyView(): StoryViewData {
+        const [summaryOne] = fixturePhraseInstances();
+
+        return branchView(undefined, [
+            {
+                ...summaryOne,
+                id: 'ph_world_bible_1',
+                key: 'world-bible',
+                title: 'World Bible',
+                label: 'World Bible 1',
+                order: 4,
+                instance: 1
+            }
+        ]);
+    }
+
+    /** The rail over that book, with the catalog row that goes with it. */
+    function legacyMount(props: { openForm?: boolean } = {}) {
+        const mounted = mount({ view: legacyView(), phrases: [...PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW] });
+
+        if (props.openForm === true) fireEvent.click(mounted.find('outline-start-instance'));
+
+        return mounted;
+    }
+
+    it('lists no rail row for the custom instance, and no blank selection to click into', () => {
+        const { rail } = legacyMount();
+
+        // The six rows the presets account for — and nothing named `World Bible`, which is the row that used to
+        // paint here and open a pane `phraseSpecFor` had no spec for.
+        expect(railRowLabels(rail)).toEqual([
+            'Summary 1',
+            'Plotlines 1',
+            'Plotlines 2',
+            'Summary 2',
+            'Plotlines 3',
+            'narrative'
+        ]);
+        expect(railRowLabels(rail).some((label) => label.includes('World'))).toBe(false);
+    });
+
+    it('offers exactly the three preset kinds in the start form, whatever the catalog still lists', () => {
+        const { find } = legacyMount({ openForm: true });
+
+        // EXACT option list, in catalog order: the three presets, titled by their own catalog rows. The fourth
+        // option this form used to print is the defect — a Start that made another row of a kind with no pane.
+        expect(
+            Array.from(find('outline-instance-kind').querySelectorAll('option')).map((option) => [
+                option.value,
+                option.textContent
+            ])
+        ).toEqual([
+            ['summary', 'Summary Phrase'],
+            ['plotlines', 'Plotlines Phrase'],
+            ['narrative', 'Narrative Phrase']
+        ]);
+        // The Seed-source picker drops the custom ROW too: a Seed the Author cannot open is not a Seed to hand on.
+        expect(
+            Array.from(find('outline-instance-parent').querySelectorAll('option')).map((option) => option.value)
+        ).toEqual(['', 'ph_summary_1', 'ph_summary_2', 'ph_plotlines_1', 'ph_plotlines_2', 'ph_plotlines_3']);
+    });
+
+    it('still starts the preset it shows, with the legacy row nowhere in the body', () => {
+        const { starts, find } = legacyMount({ openForm: true });
+
+        fireEvent.change(find('outline-instance-seed'), { target: { value: 'The world before the flood.' } });
+        fireEvent.click(find('outline-instance-start'));
+
+        // The default kind is still Summary ① — the filter did not reorder the select behind the Author’s back —
+        // and the body is the pasted arm, exactly as on a book with no legacy row at all.
+        expect(starts).toEqual([['summary', { source: 'custom', text: 'The world before the flood.' }]]);
     });
 });

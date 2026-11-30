@@ -27,8 +27,10 @@ import {
     type BacktrackTarget,
     type FindingRevisionScope
 } from './story-contract';
-// U2 - `phrasePaneTitle` is the pane heading's one word: the focused instance's projected label, or the
-// kind's title. The pane gets the word from its caller (`StoryView`), because it is not a frame owner.
+// U2 / T10 — `phrasePaneTitle` is the pane heading's one word: the focused instance's projected label, else the
+// PHRASE ID (`summary`). The pane gets the word from its caller (`StoryView`), because it is not a frame owner — and
+// its OWN default spells the same key, so no caller, and no prop default, can print a pretty kind word the rail has
+// stopped printing.
 import { phrasePaneTitle } from './story-nav';
 import type { SummaryRevisionEntry } from './story-nav';
 
@@ -53,10 +55,12 @@ const SUMMARY_FIELDS: Array<{ key: keyof Summary; label: string; prose: true }> 
 export interface SummaryPaneProps {
     story: Story;
     /**
-     * U2 (2026-11-29) - the heading's word: the Summary INSTANCE the rail focused ("Summary 2"), or the
-     * kind's title ("Summary") when the frame has no focus. It arrives as a prop rather than being computed
-     * here because this pane is not a frame owner - it is handed `story`/`summary`, not the Story frame - and
-     * `StoryView` is the surface that holds the instance rows. Absent keeps the word the pane always used.
+     * U2 (2026-11-29) / T10 (2026-11-30) — the heading's word: the Summary INSTANCE the rail focused
+     * ("Summary 2"), or the PHRASE ID (`summary`) when the frame has no focused row. It arrives as a prop rather
+     * than being computed here because this pane is not a frame owner - it is handed `story`/`summary`, not the
+     * Story frame - and `StoryView` is the surface that holds the instance rows. The default spells that same ID:
+     * the pane used to fall back to the catalog's `Summary`, which is a second name for the phrase the rail above
+     * calls `summary`, and R3 allows only the label or the key.
      */
     paneTitle?: string;
     summary?: Summary | null;
@@ -486,7 +490,9 @@ export function SummaryPane({
     onSetSummaryReview,
     onBacktrack,
     backtrackNote,
-    paneTitle = 'Summary'
+    // T10 / R3 — the fallback spells the PHRASE ID, not the catalog's title: with no focused instance the rail row
+    // above this pane prints `summary`, and one phrase may not have two names on one screen.
+    paneTitle = 'summary'
 }: SummaryPaneProps) {
     const locked = story.summary_locked;
     const standardSampling = sampling ?? story.summary_sampling ?? 0;

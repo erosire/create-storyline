@@ -17,14 +17,16 @@
 //   · `PhaseThreeControls` (the completion prompt, the phase-③ accept) renders on both ③ surfaces, because phase
 //     ③'s sign-off IS `status:'completed'` and there is no fourth phase (L-25a);
 //   · the ③ Seed row opens the phrase's OWN copied text — the Summary-plus-contracts Seed its Plotlines
-//     sign-off composed, compiled arm only (T3's pin #5, T10);
+//     sign-off composed (T10) — and while the phrase has no copied text yet it offers all THREE Seed arms, on
+//     both lanes: the composed press, another phrase's text, and the Author's own (W-DESK C5 retired the
+//     "compiled arm only" rule this suite used to pin);
 //   · a plotlines accept's receipt prints under the Plotlines pane alone, and not on the ③ pane the pointer moved to.
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import { StoryView } from './StoryView';
 import { narrativeGroupRef, phraseSeedRef } from './story-nav';
-import { NOW, fixtureActions, fixtureCompletion, fixtureView } from '../testing/story-fixtures';
+import { NOW, fixtureActions, fixtureCompletion, fixturePhraseInstances, fixtureView } from '../testing/story-fixtures';
 import { narrativeDetailView } from '../testing/shell-fakes';
 import type { StoryViewData } from './story-contract';
 import type { PhaseLockReceipt } from '../api';
@@ -94,7 +96,7 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
         const { container } = mount(proseFrame());
 
         expect(screen.getByTestId('narrative-overview')).toBeTruthy();
-        expect(paneTitles(container)).toContain('Narrative');
+        expect(paneTitles(container)).toContain('narrative');
         // The three prose entries, in the seed's order, under the surface's own ids.
         expect(
             Array.from(container.querySelectorAll('[data-testid^="narrative-entry-chapter_"]')).map((row) =>
@@ -105,10 +107,11 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
         // loop has both kinds of row on the wire — showing both would be two surfaces for one phase.
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(0);
         expect(container.querySelector('.sv-chapters')).toBeNull();
-        // S2 (2026-11-29) — the heading is the rail row's WORD ("Narrative"), and the classic records pane
-        // would print that same word, so the absence can no longer be proved by name. It is proved by the
-        // pane's own node two lines above, and the count is the belt: exactly ONE pane names this phrase.
-        expect(paneTitles(container).filter((title) => title === 'Narrative')).toHaveLength(1);
+        // S2 (2026-11-29) / T10 — the heading is the rail row's WORD, spelled the one way (`narrative`, the phrase
+        // id, until the Author names an instance), and the classic records pane prints that same word, so the absence
+        // can no longer be proved by name. It is proved by the pane's own node two lines above, and the count is the
+        // belt: exactly ONE pane names this phrase.
+        expect(paneTitles(container).filter((title) => title === 'narrative')).toHaveLength(1);
         // Started, so the card that opens the phrase is gone — the prose under the Author IS the report.
         expect(screen.queryByTestId('narrative-open-card')).toBeNull();
     });
@@ -139,9 +142,10 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
         // Four chapter records, as the `chapters` panel shows them — the lane's phase 3 is these rows.
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(4);
         expect(container.querySelector('.sv-chapters')).toBeTruthy();
-        // THE HEADING NAMES THE ROW, NOT THE ARTIFACT CLASS: the rail says `Narrative` for every book, and a pane
-        // heading of `Chapters` under a row lit on `Narrative` is one thing with two names.
-        expect(paneTitles(container)).toContain('Narrative');
+        // THE HEADING NAMES THE ROW, NOT THE ARTIFACT CLASS (T10): the rail spells its ③ row `narrative` for every
+        // book until the Author names an instance, and the pane agrees. `Chapters` named the artifact class while the
+        // row above named the phrase — one thing, two names, and the reason the fallback is gone.
+        expect(paneTitles(container)).toContain('narrative');
         // And none of the prose surface: this book has no Narrative phrase to open (T3's pin #4).
         expect(screen.queryByTestId('narrative-overview')).toBeNull();
         expect(screen.queryByTestId('narrative-open-card')).toBeNull();
@@ -152,7 +156,7 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
         const { container } = mount(classicFrame(), { panel: 'narrative', ref: chapters[1].id });
 
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(1);
-        expect(paneTitles(container)).toContain('Narrative');
+        expect(paneTitles(container)).toContain('narrative');
     });
 
     it('asks the wire which lane the book is on, never the phrase flag', () => {
@@ -181,6 +185,34 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
 
         expect(calls.startPhrase).toEqual([['s1', 'narrative', { source: 'compiled' }]]);
     });
+    // T10 / R3 — THE LABEL TRAVELS TO EITHER SURFACE. `phrasePaneTitle` is the only word either ③ surface prints, so
+    // a named Narrative instance heads the prose overview AND the classic records pane, and the phrase ID heads them
+    // when the frame focuses no row of that kind. The lane decides WHICH surface opens; it never decides what the
+    // phrase is called — that was the second authority the review found (`Narrative` hardcoded on one pane,
+    // `Chapters` passed in as the other's fallback).
+    it('titles either ③ surface after a named instance, and after the phrase ID when none is focused (T10)', () => {
+        const rows = [
+            ...fixturePhraseInstances(),
+            // A NAMED Phrase-③ row: the projection supplies the name, the desk renders it verbatim.
+            { ...fixturePhraseInstances()[0], id: 'ph_narrative_1', key: 'narrative', instance: 1, label: 'the long tide' }
+        ];
+
+        const prose = mount(proseFrame({ phraseInstances: rows, activePhraseId: 'ph_narrative_1' }));
+
+        expect(paneTitles(prose.container)).toContain('the long tide');
+        expect(paneTitles(prose.container)).not.toContain('Narrative');
+
+        const records = mount(classicFrame({ phraseInstances: rows, activePhraseId: 'ph_narrative_1' }));
+
+        expect(paneTitles(records.container)).toContain('the long tide');
+        expect(paneTitles(records.container)).not.toContain('Chapters');
+
+        // And with the frame's focus on another kind's row, the ③ surfaces answer the KEY on both lanes — the rail
+        // row above them spells it the same way.
+        const unfocused = mount(classicFrame({ phraseInstances: rows, activePhraseId: 'ph_summary_1' }));
+
+        expect(paneTitles(unfocused.container)).toContain('narrative');
+    });
 });
 
 describe('StoryView — the classic `chapters` panel is untouched on both lanes', () => {
@@ -189,10 +221,11 @@ describe('StoryView — the classic `chapters` panel is untouched on both lanes'
 
         expect(container.querySelector('.sv-chapters')).toBeTruthy();
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(4);
-        // The heading here is the `chapters` panel's own: the rail row above it says `Chapters`, and the pane agrees
-        // — the two names belong to two rows, and neither borrows the other's (`Narrative` is the ③ row's
-        // heading, and only the ③ route may print it).
-        expect(paneTitles(container)).toContain('Chapters');
+        // T10 — the records pane is the ③ phrase's surface on either route, so it is titled by the ONE naming rule
+        // (`narrative`, the phrase id, with no instance in focus) rather than by the artifact class. The rail row
+        // above says the same word: a book's classic chapters hang off the ③ row (T3's pin #7), and a heading that
+        // said `Chapters` there was the second name the rule retires.
+        expect(paneTitles(container)).toContain('narrative');
         expect(container.querySelector('[data-testid="narrative-overview"]')).toBeNull();
     });
 
@@ -200,9 +233,9 @@ describe('StoryView — the classic `chapters` panel is untouched on both lanes'
         const { container } = mount(classicFrame(), { panel: 'chapters' });
 
         expect(container.querySelectorAll('.sv-chapter-row')).toHaveLength(4);
-        expect(paneTitles(container)).toContain('Chapters');
-        // The classic book's ③ row and its `chapters` row open the SAME records (T3's pin #7), and the difference
-        // between the two routes is the heading, which names the row the Author clicked.
+        expect(paneTitles(container)).toContain('narrative');
+        // The classic book's ③ row and its `chapters` row open the SAME records (T3's pin #7), and since T10 both
+        // routes title that pane from the ③ phrase — ONE name for one set of records.
         expect(container.querySelector('[data-testid="narrative-overview"]')).toBeNull();
     });
 });
@@ -278,19 +311,19 @@ describe('StoryView — phase ③’s close-out belongs to the phase, and to bot
 
         expect(plotlines.container.querySelector('[data-testid="phase-lock-receipt"]')?.textContent).toBe(
             'The accept landed: the plotlines are signed off, and Narrative did not open — the Narrative phrase row already exists. ' +
-                'It deleted 2 Ideas tray rows. “Open Narrative from the Summary and contracts” on the Narrative pane is the verb that finishes the handoff (L-25a / D-72).'
+                'It closed 2 internal proposals. “Open Narrative from the Summary and contracts” on the Narrative pane is the verb that finishes the handoff (L-25a / D-72).'
         );
     });
 });
 
 describe('StoryView — the ③ Seed row opens the phrase’s own copied text', () => {
-    it('shows the Seed the Start copied — Summary plus contracts — read-only, with the compiled arm only', () => {
+    it('shows the Seed the Start copied — Summary plus contracts — read-only, with no start control', () => {
         const { container } = mount(proseFrame(), { panel: 'narrative', ref: phraseSeedRef() });
 
         // THE SEED PANE IS THE WHOLE CONTENT AREA: the phrase's overview and the phase controls describe its output,
         // and the Author is reading its input (U-25).
         expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
-        expect(paneTitles(container)).toContain('Narrative · Seed');
+        expect(paneTitles(container)).toContain('narrative · Seed');
         expect(screen.queryByTestId('narrative-overview')).toBeNull();
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('started');
         // THE SOURCE IS THE SIGN-OFF'S OWN PACKAGE (T10): the Seed carries the accepted Summary the lock froze AND
@@ -298,7 +331,7 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         // and naming the contracts alone under-states the text the Critic verifies each chapter against. `seed_chars`
         // here is the fixture's own true length (377), so the number cannot be a pane-invented constant.
         expect(screen.getByTestId('phrase-seed-chars').textContent).toBe(
-            'Narrative started on its own Seed: these 377 characters, copied once at Start — the Seed its Plotlines sign-off composed: the accepted Summary, then every chapter’s contract in order, one entry per contract.'
+            'narrative started on its own Seed: these 377 characters, copied once at Start — the Seed its Plotlines sign-off composed: the accepted Summary, then every chapter’s contract in order, one entry per contract.'
         );
         expect(screen.getByTestId('phrase-seed-provenance').getAttribute('data-match')).toBe('compiled');
         expect(screen.getByTestId('phrase-seed-provenance').textContent).toContain(
@@ -314,7 +347,10 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         expect(wireSeed.seed_head).toBe(wireSeed.seed);
         // THE HEADING IS MARKDOWN, and the contracts' own labels survive it (`##` source is the T2 defect).
         expect(screen.getByTestId('phrase-seed-head').textContent).toContain('The crossing is attempted.');
-        // ONE ARM ONLY (T3's pin #5): the route has no `custom` body, so the paste form is not offered at all.
+        // NO START CONTROL, AND THE REASON IS THE ROW, NOT THE KIND (C5): the pane is standing on the instance that
+        // already copied this Seed, and D-72 says a copied Seed never moves — so there is nothing to offer until the
+        // Author wants ANOTHER phrase, which is what the rail's Start arms make. The retired claim ("the route has no
+        // `custom` body") is pinned away below, on the frames that do have the arms.
         expect(screen.queryByTestId('phrase-seed-custom-open')).toBeNull();
         expect(screen.queryByTestId('phrase-seed-custom-text')).toBeNull();
         expect(screen.getByTestId('phrase-seed-oneway')).toBeTruthy();
@@ -326,7 +362,7 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('ready to open');
         // THE SENTENCE IS THE OPEN CARD'S, word for word: two panes, one press, one account of what it does.
         expect(screen.getByTestId('phrase-seed-note').textContent).toBe(
-            'Opening Narrative composes this phrase’s Seed out of its Plotlines sign-off — the accepted Summary that sign-off froze, then every chapter’s contract, in chapter order — and writes one chapter entry per chapter the contracts declare, each expanded into full prose beat for beat, so the Seed the prose is written from carries the Overview AND the contracts; the Critic verifies every chapter against that whole Seed, so the prose has to hold the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). The plotlines are signed off, so this press only opens the phrase and moves the loop’s pointer into phase 3. There is no brief of your own to type: this phrase has the compiled arm only.'
+            'Opening Narrative composes this phrase’s Seed out of its Plotlines sign-off — the accepted Summary that sign-off froze, then every chapter’s contract, in chapter order — and writes one chapter entry per chapter the contracts declare, each expanded into full prose beat for beat, so the Seed the prose is written from carries the Overview AND the contracts; the Critic verifies every chapter against that whole Seed, so the prose has to hold the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). The plotlines are signed off, so this press only opens the phrase and moves the loop’s pointer into phase 3. That composed Seed is the default, not the only Seed: the phrase’s Seed row offers the other two arms as well — start the phrase from another phrase’s text, or write a Seed of your own (S3).'
         );
         const button = screen.getByTestId('phrase-seed-compiled');
 
@@ -339,16 +375,38 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         expect(calls.startPhrase).toEqual([['s1', 'narrative', { source: 'compiled' }]]);
     });
 
-    it('says a classic-lane book has no Narrative phrase, rather than waiting for a Start that never comes', () => {
-        mount(classicFrame(), { panel: 'narrative', ref: phraseSeedRef() });
+    it('starts the classic-lane phrase from the Seed row — the composed press is shut, the text arms are not (C5)', () => {
+        // THE FRAME THE REVIEW NAMES: a book whose phase ③ is the classic chapters pipeline, opened on the ③ row's
+        // own Seed. The pane used to print a lane sentence and no press at all.
+        const view = classicFrame({ phraseInstances: fixturePhraseInstances() });
+        const { calls } = mount(view, { panel: 'narrative', ref: phraseSeedRef() });
 
+        // The state word still names the lane — this book really has no Narrative phrase yet.
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('no Narrative phrase');
         expect(screen.getByTestId('phrase-seed-refusal').textContent).toBe(
-            'This Story signs its Plotlines on the classic lane, so phase 3 is the classic chapters pipeline — the accept promised no Narrative start, and the Chapters pane is that phase’s surface.'
+            'This Story signs its Plotlines on the classic lane, so phase 3 is the classic chapters pipeline and this press has no composed Seed to copy (L-25a). Only the composed arm is shut: a Narrative phrase still starts on this book, from another phrase’s text or from a Seed you write.'
         );
         expect(screen.getByTestId('phrase-seed-compiled').hasAttribute('disabled')).toBe(true);
-        // No paste arm here either: the phrase does not have one, gate or no gate.
-        expect(screen.queryByTestId('phrase-seed-custom-open')).toBeNull();
+        // THE ARM THAT USED TO BE HIDDEN HERE. The lane answers which SURFACE phase ③ is; it never decided which
+        // start the route takes, and `routes.ts` (S3) takes `custom` and `phrase` on this kind like any other.
+        // SEED-ONE-PRESS (R1) — on this lane the text arm is not an arm, it is the path: the field is open, and its
+        // submit is shut by nothing but its own empty content.
+        expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(true);
+        fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), { target: { value: 'the flood, indexed' } });
+        expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(false);
+        expect(
+            Array.from(
+                (screen.getByTestId('phrase-seed-source') as HTMLSelectElement).querySelectorAll('option')
+            ).map((option) => option.value)
+        ).toEqual(['', 'ph_summary_1', 'ph_summary_2', 'ph_plotlines_1', 'ph_plotlines_2', 'ph_plotlines_3']);
+
+        // THE PRESS GOES OUT, on the prose phrase's own key and the arm the Author picked.
+        fireEvent.change(screen.getByTestId('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
+        fireEvent.click(screen.getByTestId('phrase-seed-compiled'));
+
+        expect(calls.startPhrase).toEqual([
+            ['s1', 'narrative', { source: 'phrase', from_phrase_id: 'ph_summary_1' }]
+        ]);
     });
 
     it('reads Phrase ③’s Seed from the phrase-③ read, never from Phrase ②’s contracts', () => {

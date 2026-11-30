@@ -505,9 +505,11 @@ describe('StorylineApp — a create that started a phrase lands the desk on that
         expect(desk()).toContain('ref:header');
         expect(desk()).toContain('started:yes');
         // The book this create made is ONE frame old: its instance read has not landed, so the rail prints the
-        // fallback it printed before instances existed — one row per KIND, titled. The same rail says `Plotlines 1`
-        // the moment `GET /stories/:id/phrases` answers, which is pinned where a landed list is mounted.
-        expect(litPhrase()).toBe('Plotlines');
+        // fallback it printed before instances existed — one row per KIND. WORKSPACE LABEL (2026-11-30) — a kind row
+        // is an UNLABELED row, and an unlabeled row prints its phrase id (`plotlines`), which is the same string the
+        // projection answers for an instance nobody named. The same rail says `Plotlines 1` the moment
+        // `GET /stories/:id/phrases` answers, which is pinned where a landed list is mounted.
+        expect(litPhrase()).toBe('plotlines');
         // Phrase ②'s own read is fetched with the key the Author picked, on the create alone: the
         // cache starts empty on a book one frame old, and the pane's SEED (R3) comes from this read.
         expect(harness.detailKeys).toEqual(['plotlines']);
@@ -529,7 +531,8 @@ describe('StorylineApp — a create that started a phrase lands the desk on that
             { title: 'Hollow Sea', idea: 'A smuggler pays the tide to cross the salt road.' }
         ]);
         expect(desk()).toContain('panel:summary');
-        expect(litPhrase()).toBe('Summary');
+        // WORKSPACE LABEL (2026-11-30) — the kind-level fallback row prints its phrase id (see the pin above).
+        expect(litPhrase()).toBe('summary');
         expect(harness.client.getPhraseDetail).not.toHaveBeenCalled();
         expect(harness.store.getSnapshot().phraseDetails.story_new).toBeUndefined();
         expect(harness.store.getSnapshot().phraseLanding).toBeNull();
@@ -548,7 +551,8 @@ describe('StorylineApp — a create that started a phrase lands the desk on that
         // rows behind it — the same non-destructive half the start-phrase tests pin.
         expect(desk()).toContain('panel:summary');
         expect(desk()).toContain('started:no');
-        expect(litPhrase()).toBe('Summary');
+        // WORKSPACE LABEL (2026-11-30) — the kind-level fallback row prints its phrase id (see the pin above).
+        expect(litPhrase()).toBe('summary');
         // The read was still requested (the create asked for the phrase, whatever the read answers),
         // and the hint is spent anyway so it cannot move a later open of this book.
         expect(harness.detailKeys).toEqual(['plotlines']);

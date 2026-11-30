@@ -1,12 +1,13 @@
-// The supporting folders under the phrases: Continuity, Goal, Ideas, Digest, Settings — the per-phrase Findings
-// list (T4 moved it OUT of the folder row and INTO each phrase's pane) — plus the Seed pane, which the rail no
-// longer lists as a folder (U-25 moved the Seed under its phrase); `StoryView` routes it
-// for `{panel:'summary', ref: phraseSeedRef()}` and nothing else.
+// THE WORKSPACE PANES (2026-11-29). The Workspace column is Summary · Plotlines · Narrative, so this module now
+// holds what is LEFT of the old folder stack after Folders, Continuity, Ideas and Digest were removed from the
+// product: the per-phrase Requirements panel (`GoalPanel`, its own module), the per-phrase Findings list below, the
+// Seed pane, and the Settings pane — which is no longer a folder under the phrases but the workspace's fourth
+// destination, mounted by `StoryView` when `panel === 'settings'` (the rail lists it under `Workspace`).
+// `StoryView` routes the Seed pane for `{panel:'summary', ref: phraseSeedRef()}` and nothing else.
 //
-// WHY THEY ARE PANES AND NOT A STACK: each one answers a different question (what the book is
-// measured against, what facts it must respect, what the bar is, what decisions are owed, what is
-// broken, what the engine sees, how the machine is allowed to act). Putting them in the rail keeps
-// the content area to the one question the Author is asking.
+// WHY THEY ARE PANES AND NOT A STACK: each one answers a different question (what the workspace is
+// measured against, what decisions are owed, what the engine sees, how the machine is allowed to act). Putting
+// them in the rail keeps the content area to the one question the Author is asking.
 import { CostDistributionPanel } from './story-cost-distribution';
 // T4 (AC1) — the per-phrase findings filter and the phrase-title rule, both the RAIL's vocabulary: a pane's
 // heading and the rail's lit row must be one fact (`phraseTitleFor`), and the pane's list and the rail's badge
@@ -42,7 +43,7 @@ import {
     plotlinesModeTitle,
     plotlinesStarted
 } from './story-contract';
-import type { Cost, LedgerEntry } from '../../types';
+import type { Cost } from '../../types';
 import type { StoryActions, StoryViewData } from './story-contract';
 
 /**
@@ -283,35 +284,6 @@ export function SettingsPane({ view, actions }: SettingsPaneProps) {
     );
 }
 
-export function ContinuityPane({ view }: { view: StoryViewData }) {
-    return (
-        <section className="sv-pane sv-continuity" aria-label="Continuity">
-            <header className="sv-pane-head">
-                <h3 className="sv-pane-title">Continuity — the facts the story must respect</h3>
-                <span className="sv-pane-badge">setups, payoffs, and the facts a change must respect (D-10)</span>
-            </header>
-
-            {view.ledger.length === 0 ? (
-                <p className="sv-chapters-none">No continuity facts yet — the crew records them as it writes.</p>
-            ) : (
-                <ul className="cont-list">
-                    {view.ledger.map((entry: LedgerEntry) => (
-                        <li className={`cont-row cont-row--${entry.status}`} key={entry.id}>
-                            <div className="cont-row-head">
-                                <span className="cont-kind">{entry.kind}</span>
-                                <span className="cont-subject">{entry.subject}</span>
-                                <span className={`cont-status cont-status--${entry.status}`}>{entry.status}</span>
-                                {entry.chapter_ref ? <span className="cont-chapter">{entry.chapter_ref}</span> : null}
-                            </div>
-                            {entry.detail ? <p className="cont-detail">{entry.detail}</p> : null}
-                        </li>
-                    ))}
-                </ul>
-            )}
-        </section>
-    );
-}
-
 /**
  * T4 (AC1) — THE FINDINGS LIST OF ONE PHRASE, rendered INSIDE that phrase's pane.
  *
@@ -486,31 +458,6 @@ export function PhraseFindings({
                     </ul>
                 </details>
             ) : null}
-        </section>
-    );
-}
-
-export function DigestPane({ view }: { view: StoryViewData }) {
-    const digest = view.digest;
-
-    return (
-        <section className="sv-pane sv-digest" aria-label="Digest">
-            <header className="sv-pane-head">
-                <h3 className="sv-pane-title">Digest — the standing view a fresh crew is briefed with</h3>
-                <span className="sv-pane-badge">engine-derived, no agent wrote it (D-12a)</span>
-            </header>
-
-            {digest ? (
-                <>
-                    <p className="sv-digest-meta">
-                        rev {digest.rev}
-                        {digest.stale ? ' · stale — it blocks a review, never a fix (D-14)' : ''}
-                    </p>
-                    <pre className="sv-digest-body">{digest.body}</pre>
-                </>
-            ) : (
-                <p className="sv-chapters-none">The engine has not derived a Digest yet.</p>
-            )}
         </section>
     );
 }

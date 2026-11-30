@@ -19,7 +19,7 @@ describe('CompletionPrompt — the count, before the Accept (U-14, L-25b, L-26)'
 
         // THE sentence (L-25b), kept as the acceptance text rather than a tooltip.
         expect((document.querySelector('.sv-completion-discard') as HTMLElement).textContent).toBe(
-            '47 findings and 12 Ideas will be closed without action, the oldest from chapter 2 (L-25b).'
+            '47 findings and 12 internal proposals will be closed without action, the oldest from chapter 2 (L-25b).'
         );
         expect(screen.getByText('The crew proposes the book is done')).toBeTruthy();
         // L-26: the loop stopped looking for work; it is the Author who closes it.

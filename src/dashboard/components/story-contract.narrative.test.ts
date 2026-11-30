@@ -277,8 +277,12 @@ describe('story-contract — the four frames of phase ③, in one derivation the
         // instance, so the state is a fact about which rows are on screen, not a limit on the press. The card still
         // says out loud that a second phrase is what appears (`NarrativeOpenCard`'s own notice).
         expect(narrativeOpenRefusal(startedFrame(), hasAction)).toBe('');
+        // C5 (2026-11-29) — THE SENTENCE REFUSES THE COMPOSED ARM ONLY. It used to say the lane owed no Narrative
+        // start at all, and the Seed pane read that as permission to hide the picker and the paste arm — a press the
+        // route accepts (`routes.ts`, S3 takes `custom`/`phrase` on a derived kind), refused by the desk on the
+        // strength of a rule the server no longer has.
         expect(narrativeOpenRefusal(classicFrame(), hasAction)).toBe(
-            'This Story signs its Plotlines on the classic lane, so phase 3 is the classic chapters pipeline — the accept promised no Narrative start, and the Chapters pane is that phase’s surface.'
+            'This Story signs its Plotlines on the classic lane, so phase 3 is the classic chapters pipeline and this press has no composed Seed to copy (L-25a). Only the composed arm is shut: a Narrative phrase still starts on this book, from another phrase’s text or from a Seed you write.'
         );
         expect(narrativeOpenRefusal(frame(), hasAction)).toBe(
             'Accept the final Plotlines first: opening Narrative composes its Seed out of the accepted Summary and the chapter contracts that sign-off leaves behind, so there is nothing to hand over until the plotlines are signed off (L-7).'
@@ -289,12 +293,22 @@ describe('story-contract — the four frames of phase ③, in one derivation the
         expect(narrativeOpenRefusal(readyFrame(), false)).toBe(
             'The phrase start route is not available in this shell, so Narrative cannot be opened from here.'
         );
+        // C5 (2026-11-29) — AND THE LANE'S SENTENCE IS NO EXCEPTION. It promises "a Narrative phrase still starts
+        // from another phrase's text or a Seed you write", which is only true where the pane renders those arms;
+        // with no start verb the Seed pane renders neither, so the frame answers with the route's absence.
+        expect(narrativeOpenRefusal(classicFrame(), false)).toBe(
+            'The phrase start route is not available in this shell, so Narrative cannot be opened from here.'
+        );
     });
 
-    it("says what the press does, including that there is no brief to type (T3's pin #5)", () => {
+    it("says what the press does, and where the phrase's other two Seed arms are (T3's pin #5, C5)", () => {
         const head =
             'Opening Narrative composes this phrase’s Seed out of its Plotlines sign-off — the accepted Summary that sign-off froze, then every chapter’s contract, in chapter order — and writes one chapter entry per chapter the contracts declare, each expanded into full prose beat for beat, so the Seed the prose is written from carries the Overview AND the contracts; the Critic verifies every chapter against that whole Seed, so the prose has to hold the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). ';
-        const tail = ' There is no brief of your own to type: this phrase has the compiled arm only.';
+        // C5 (2026-11-29) — the tail used to end the sentence with "There is no brief of your own to type: this
+        // phrase has the compiled arm only", which was the route's retired rule and, on the Seed pane, a denial of
+        // the two controls printed under it. The clause now names this press's Seed AND points at the other arms.
+        const tail =
+            ' That composed Seed is the default, not the only Seed: the phrase’s Seed row offers the other two arms as well — start the phrase from another phrase’s text, or write a Seed of your own (S3).';
 
         // The ordinary frame: the plotlines are already signed, so the press only opens the phrase.
         expect(narrativeOpenStatement(readyFrame())).toBe(
@@ -303,16 +317,16 @@ describe('story-contract — the four frames of phase ③, in one derivation the
         // THE SIGN-OFF CLAUSE (T1 / R-T1b): starting a phrase that ENTERS a phase also signs the unsigned phase
         // below it, so the sentence says so instead of promising a lock-free press.
         expect(narrativeOpenStatement(frame())).toBe(
-            `${head}The plotlines are not signed off yet, so this press signs them off in its own act as well: its lock, its emptied Ideas tray and the end of the runs still working Plotlines come with it (T1 / R-T1b).${tail}`
+            `${head}The plotlines are not signed off yet, so this press signs them off in its own act as well: its lock, its closed internal proposals and the end of the runs still working Plotlines come with it (T1 / R-T1b).${tail}`
         );
-        // T10 RE-PINS THIS, AND THE PROPERTY MOVES. The sentence now names the accepted Summary, because the
-        // server COMPOSES the Seed out of the frozen Summary PLUS the contracts (`narrativeSeedOf`) — the old
-        // 'no Summary at all' pin was the contracts-only half-truth on paper. What stays falsifiable is that the
-        // sentence credits NEITHER Phrase ① alone NOR an Author-typed brief: the sign-off is the composer, and
-        // the route has no `custom` body (T3's pin #5).
+        // T10 RE-PINS THIS, AND THE PROPERTY MOVES AGAIN. The sentence still credits the SIGN-OFF as the composer of
+        // THIS press's Seed — neither Phrase ① alone (the R12 class) nor a typed brief. What C5 changes is the
+        // second half: the brief is an arm of the phrase, just not of this press, so the sentence names it instead
+        // of telling the Author the route has none.
         expect(narrativeOpenStatement(readyFrame())).not.toContain('from the compiled Summary');
-        expect(narrativeOpenStatement(readyFrame())).not.toContain('from your own brief');
         expect(narrativeOpenStatement(readyFrame())).toContain('its Plotlines sign-off');
+        expect(narrativeOpenStatement(readyFrame())).toContain('write a Seed of your own');
+        expect(narrativeOpenStatement(readyFrame())).not.toContain('compiled arm only');
     });
 });
 
@@ -383,19 +397,19 @@ describe("story-contract — the phase-② accept's receipt, and the phase that 
         // THE CHAPTER-ENTRY LANE: the card is the verb that finishes the handoff, and the sentence names it.
         expect(phaseLockReceiptNotice(plotlinesReceipt(), readyFrame())).toBe(
             'The accept landed: the plotlines are signed off, and Narrative did not open — the Narrative phrase row already exists. ' +
-                'It deleted 2 Ideas tray rows. “Open Narrative from the Summary and contracts” on the Narrative pane is the verb that finishes the handoff (L-25a / D-72).'
+                'It closed 2 internal proposals. “Open Narrative from the Summary and contracts” on the Narrative pane is the verb that finishes the handoff (L-25a / D-72).'
         );
         // THE CLASSIC LANE (T3's pin #4): this book gets no Narrative row, so the sentence names the lane and says no
         // start is owed, rather than promising a verb the route would refuse.
         expect(phaseLockReceiptNotice(plotlinesReceipt(), classicFrame())).toBe(
             'The accept landed: the plotlines are signed off, and Narrative did not open — the Narrative phrase row already exists. ' +
-                'It deleted 2 Ideas tray rows. This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and no Narrative start is owed (L-25a).'
+                'It closed 2 internal proposals. This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and no Narrative start is owed (L-25a).'
         );
         // D-78b: a plotlines lock OMITS the Summary leg's leftover keys rather than zeroing them, and the honest
         // middle clause says nothing was swept. The counts that ARE on the wire print verbatim.
         expect(phaseLockReceiptNotice(plotlinesReceipt({ deleted_ideas: 0 }), classicFrame())).toBe(
             'The accept landed: the plotlines are signed off, and Narrative did not open — the Narrative phrase row already exists. ' +
-                'It voided no findings, closed no tasks and left the Ideas tray empty. This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and no Narrative start is owed (L-25a).'
+                'It voided no findings, closed no tasks and swept no internal proposals. This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and no Narrative start is owed (L-25a).'
         );
         // AN ABSENT REASON IS THE ROUTE'S SILENCE, not the desk's guess about it.
         expect(phaseLockReceiptNotice(plotlinesReceipt({ phrase_start_reason: '' }), readyFrame())).toContain(
@@ -433,14 +447,14 @@ describe("story-contract — the phase-② accept's receipt, and the phase that 
         // THE PHASE-① LEG IS UNTOUCHED by any of this: its sentence still names Phrase 2 and the handoff card.
         expect(phaseLockReceiptNotice(summaryReceipt(), frame())).toBe(
             'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary to start the plotlines Phrase from (R5, D-76). ' +
-                'It voided 3 open findings, closed 1 open task as wontfix and deleted 2 Ideas tray rows. ' +
+                'It voided 3 open findings, closed 1 open task as wontfix and closed 2 internal proposals. ' +
                 '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
         );
     });
 });
 
 describe("story-contract — the phase-② accept's own line names Narrative, on the lane that has it (U-16)", () => {
-    /** Phase ② with the Goal passing and the tray empty, so `lockCheck`'s reasons are not what is under test. */
+    /** Phase ② with the Goal passing and the round settled, so `lockCheck`'s reasons are not what is under test. */
     function phaseTwo(overrides: Partial<Story> = {}): StoryViewData {
         const view = frame({ story: { phase: 'plotlines', plotlines_locked: false, ...overrides } });
 
@@ -454,7 +468,7 @@ describe("story-contract — the phase-② accept's own line names Narrative, on
         expect(gate.canLock).toBe(true);
         expect(gate.reasons).toEqual([]);
         expect(gate.statement).toBe(
-            'Accepting the final plotlines makes every chapter entry propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), deletes this phase’s Ideas tray in the same commit (D-36), and opens Narrative from the Seed this sign-off composes — the accepted Summary it froze plus every chapter contract: one prose chapter per contract, expanded beat for beat in order and held to its guardrails exactly, each verified by the Critic against that whole Seed (L-25a / D-72).'
+            'Accepting the final plotlines makes every chapter entry propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), closes this phase’s internal proposals in the same commit (D-36), and signs off this phrase only — Narrative starts when you press its own Start, from the Seed this sign-off composes (the accepted Summary it froze plus every chapter contract: one prose chapter per contract, expanded beat for beat in order and held to its guardrails exactly, each verified by the Critic against that whole Seed) or from a Seed of your own (L-25a / D-72).'
         );
         // A landed Phrase ② read answers the lane question ahead of the Setting, and the line follows it.
         const readSaysGroups = { ...phaseTwo(), phraseDetail: phraseDetailView('s1') };
@@ -466,7 +480,7 @@ describe("story-contract — the phase-② accept's own line names Narrative, on
         const gate = lockCheck(phaseTwo());
 
         expect(gate.statement).toBe(
-            'Accepting the final plotlines makes every plotline propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), and deletes this phase’s Ideas tray (D-36). This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and the accept starts no Narrative phrase (L-25a).'
+            'Accepting the final plotlines makes every plotline propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), and closes this phase’s internal proposals (D-36). This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and there is no Narrative phrase for this sign-off to hand over (L-25a).'
         );
         // A `mode:'classic'` read says the same thing as an absent Setting — the two witnesses agree, and neither
         // one reads a row count.
@@ -482,7 +496,7 @@ describe("story-contract — the phase-② accept's own line names Narrative, on
         const view = frame({ story: { phase: 'plotlines', plotlines_locked: true, plotlines_mode: 'groups' } });
 
         expect(lockCheck(view).statement).toBe(
-            'Locking the plotlines makes every plotline propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), and deletes the Ideas tray (D-36).'
+            'Locking the plotlines makes every plotline propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), and closes the phase’s internal proposals (D-36).'
         );
         // PHASE ③ KEEPS ITS OWN SENTENCE in every frame: its lock is completion, and the counts live in the
         // completion surfaces (L-25b). No Narrative wording appears on it, started phrase or not.

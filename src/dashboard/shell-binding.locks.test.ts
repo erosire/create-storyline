@@ -243,7 +243,13 @@ describe('shell-binding — the accept hands its receipt to the landing hook (T4
 
     it('fires no hook for a refused accept, so the rail stays in the phase that raised the sentence', async () => {
         const { actions, opened } = await boundWithHooks(async () => {
-            throw new ApiError(409, 'cannot lock phase summary: 3 Ideas still in the tray (L-7a)');
+            // L-33's rank rule is the refusal this route still answers (`engine.ts:3860`); the tray refusal this
+            // fixture used to throw is gone from the server (IDEAS, 2026-11-29). The behaviour under test — a
+            // refused accept fires no navigation hook — is unchanged.
+            throw new ApiError(
+                409,
+                'cannot lock summary: the Story is in phase chapters (L-33: a phase is locked by the work that reaches it)'
+            );
         });
 
         expect(await actions.lockPhase()).toBeNull();

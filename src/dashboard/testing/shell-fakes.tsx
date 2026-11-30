@@ -18,6 +18,8 @@ import type {
     PhraseGroupReviseResult,
     PhraseGroupRow,
     PhraseGroupScore,
+    // WORKSPACE LABEL (2026-11-30) — the label route's body, part of the wire this file stands in for.
+    PhraseLabelInput,
     PhraseReviewedChooseResult,
     PhraseReviewedGroup,
     PhraseReviewedSummary,
@@ -33,7 +35,9 @@ import type {
 } from '../api';
 // T6 (2026-11-28) — the value import (the type-only block above cannot carry it): the fake answers a phrase read by
 // the SAME key constant the routes, the store and the panes use, so a rename cannot leave the fakes behind.
-import { PHRASE_NARRATIVE_KEY } from '../api';
+// WORKSPACE LABEL (2026-11-30) — `ApiError` joins it: the label route 404s an id it has no row for, and the fake has
+// to refuse with the same class the real client throws, so a test asserting the refusal sees the desk's own path.
+import { ApiError, PHRASE_NARRATIVE_KEY } from '../api';
 import { DashboardContext, createDashboardStore, type DashboardStore } from '../state';
 import {
     DEFAULT_AUTO_APPROVE_COSTS,
@@ -975,6 +979,15 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     // the value the server now holds rather than from the value that was typed.
     let globalMaxConcurrent = 4;
 
+    // WORKSPACE LABEL (2026-11-30) — THE INSTANCE ROWS ARE MUTABLE STATE, and this is the only reason they are: the
+    // label route WRITES a row, so a fake that answered `PHRASE_INSTANCE_ROWS` fresh on every read would let a test
+    // press Save, see the rail commit the new name, and then watch the store's re-read erase it — the fake disagreeing
+    // with the route it stands in for. `PATCH /stories/:id/phrases/:id/label` therefore edits THIS copy and the rail
+    // read answers from it, which is what `routes.ts` does. The copy is per-`fakeApi()` (never the imported const), so
+    // one test's rename cannot leak into the next test's rail, and a test that wants its own rows still overrides the
+    // read verb with a `vi.fn`, exactly as before.
+    const instanceRows = PHRASE_INSTANCE_ROWS.map((row) => ({ ...row }));
+
     const base: ApiClient = {
         listStories: vi.fn(async () => [] as StoryRow[]),
         createStory: vi.fn(async (input) => storyRow('story_new', { title: input.title })),
@@ -998,7 +1011,9 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         // envelope, and the legacy bare-array and `{phrases:[…]}` fallbacks, are pinned at the wire in
         // `api.vectors.test.ts`. A test that wants a book that has branched overrides this verb with
         // `fixturePhraseInstances()`; a test that wants an unread or failed rail overrides it with a rejecting `vi.fn`.
-        getStoryPhraseInstances: vi.fn(async () => PHRASE_INSTANCE_ROWS.map((row) => ({ ...row }))),
+        // WORKSPACE LABEL (2026-11-30) — the answer comes from the fake's MUTABLE copy (see `instanceRows` above), so a
+        // label written through `patchPhraseLabel` survives the store's re-read the way it survives it on the server.
+        getStoryPhraseInstances: vi.fn(async () => instanceRows.map((row) => ({ ...row }))),
         // R2 — the Author's rewrite of ONE group. The result carries the fresh `view`, which is what the store
         // commits immediately (one phrases fetch per mutation, so a test can count the calls).
         //
@@ -1098,6 +1113,33 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
                 view: phraseDetailView(storyId)
             })
         ),
+        /**
+         * WORKSPACE LABEL (2026-11-30) — `PATCH /stories/:id/phrases/:phraseId/label`, the row's own name.
+         *
+         * THE FAKE EDITS THE ROW, because the route does: it trims, stores `null` for a blank name, and answers the
+         * row it wrote (`routes.ts`), which is the shape `state.ts:renamePhrase` commits and the rail renders. The
+         * unlabeled state is `label: <key>` (the projection's fallback), NOT an absent field — a fake that answered
+         * `null` there would let a test pass against a row shape the server never sends.
+         *
+         * THE 404 IS WHY THE ROW LOOKUP IS HERE AT ALL: an id the fake's rail does not carry is an id the route has
+         * no row for, and a fake that quietly answered a row it invented would let the desk believe a write landed on
+         * an instance nobody listed. A test that wants a refusal overrides this verb with its own rejecting `vi.fn`,
+         * the standing rule for a fake default.
+         */
+        patchPhraseLabel: vi.fn(async (storyId: string, phraseId: string, input: PhraseLabelInput) => {
+            const index = instanceRows.findIndex((row) => row.id === phraseId);
+
+            if (index < 0) throw new ApiError(404, `Phrase instance not found: ${phraseId}`, storyId);
+
+            const trimmed = input.label.trim();
+            // THE KEY IS THE NAME, exactly as the projection spells an unlabeled row (`api.ts:PhraseInstanceRow.label`);
+            // `instance` and `title` stay on the row because they are data, not the words the rail prints.
+            const row = { ...instanceRows[index]!, label: trimmed === '' ? instanceRows[index]!.key : trimmed };
+
+            instanceRows.splice(index, 1, row);
+
+            return { ...row };
+        }),
         // R7 / R6 (W2) — the one-time Seed cleanup, BOTH legs. THE DEFAULT IS "NOTHING TO FIX": the pass answers the
         // Author's own draft back unchanged (`changed:false`), which is the one proposal arm every fixture can render
         // without pretending a rewrite happened. A test that wants a real proposal, or a guard refusal, overrides
@@ -1227,12 +1269,12 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
             ...(input.brief === undefined ? {} : { brief: input.brief }),
             // T4 (AC0) — the canonical row: the field is `status`, there is no `requested_by`, and the send
             // answers in the OPEN state. The `dispatch` half of the 201 (`{request, dispatch}`) is unwrapped
-            // by `api.ts:createKnowledgeRequest`, so the fake answers the row, envelope-free — and the binding
-            // it names rides back on the row itself when the server binds one.
+            // by `api.ts:createKnowledgeRequest`, so the fake answers the row, envelope-free — and the workspace
+            // it names is the one the BODY carried (C7/S4: required on the send, and the dispatch repeats it).
             status: 'pending' as const,
             story_id: 's1',
-            // D5 — the pair the mirror now REQUIRES: this send binds a book, so `story_id` names it, and the
-            // queue row does not exist until the bound Story's sweep claims it.
+            // D5 — the pair the mirror now REQUIRES: this send names a workspace, so `story_id` says which, and
+            // the queue row does not exist until that workspace's sweep claims it.
             work_item_ref: null,
             requested_at: '2026-11-09T10:00:00.000Z'
         })),

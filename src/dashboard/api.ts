@@ -20,9 +20,14 @@
 //
 // ERRORS: every non-2xx response carries `{error: string}` and is thrown as `ApiError`
 // with the SERVER's text. This matters beyond plumbing: the 409s are the product's
-// sentences — "the Ideas tray still holds 3 proposed Ideas" (L-7a), "D-37: pause the Story
-// before editing prose" — and the Author reads exactly what the server said (L-13: an
-// explanation, not a log line).
+// sentences — "D-37: pause the Story before editing prose", the L-33 rank refusal on a
+// sign-off aimed at a phase the book is not in — and the Author reads exactly what the
+// server said (L-13: an explanation, not a log line).
+//
+// THE EXAMPLE USED TO BE "the Ideas tray still holds 3 proposed Ideas" (L-7a). That refusal is gone:
+// `server/api/routes.ts` moved the accept's gate answers into `lock_receipt.signoff_advisories` and then
+// dropped the tray from them too ("The Ideas tray is not read here at all any more"), so no route on this
+// surface 409s about Ideas. The rule it illustrated stands.
 //
 // NO `import.meta.env` READ: the root is one constant, `/v1/storyline`, which
 // `vite.config.ts` proxies to the gateway in dev. A configurable root would be a second
@@ -171,7 +176,12 @@ export interface StoryRow {
 export interface PhaseLockReceipt {
     /** The phase the lock closed — the phase the Story was on when the request landed. */
     phase: StoryPhase;
-    /** D-36 — the phase's Ideas rows the lock deleted, decided rows included. */
+    /** D-36 — the phase's Idea rows the lock deleted, decided rows included. THE ROWS ARE STILL REAL AND SO IS THE
+     *  COUNT; what retired on 2026-11-29 is the SURFACE. The desk prints this number as "closed N internal
+     *  proposals" (`story-contract.ts:acceptAccounting`) because the Ideas panel is gone from the workspace — a
+     *  receipt telling the Author a tray was emptied advertises a place to look that no longer exists. The key
+     *  stays exactly as the wire spells it: the count is the point of the clause, and the wire's name for it is
+     *  this (`server/loop/types.ts:646`). */
     deleted_ideas: number;
     /** L-7 — the phase the Story moved to; null when the lock IS the completion (L-25a). */
     next_phase: StoryPhase | null;
@@ -204,16 +214,22 @@ export interface PhaseLockReceipt {
      *
      * THE GATE STOPPED REFUSING. L-7a's undecided Ideas tray and U-16's unmet phase Goal used to 409 an Author's
      * accept; the Goal is the CREW's requirement and an Author's signature outranks it, so the route now signs the
-     * instance and returns the two sentences it used to throw. `routes.ts:signoffAdvisories` builds them BEFORE the
-     * accept's writes (the accept empties the tray and voids the findings, so the same reads taken afterwards
-     * would answer "clear" about a state the Author pressed through), and `lock_receipt.signoff_advisories` is
-     * where they land (swagger `:1193`, `:1233`, `:3598`).
+     * instance and returns the sentence it used to throw. `routes.ts:signoffAdvisories` builds it BEFORE the
+     * accept's writes (the accept voids the findings and closes the phase's internal proposals, so the same read
+     * taken afterwards would answer "clear" about a state the Author pressed through), and
+     * `lock_receipt.signoff_advisories` is where it lands (swagger `:1193`, `:1233`, `:3598`).
+     *
+     * IDEAS (2026-11-29) — AND THE TRAY HAS NO ADVISORY AT ALL. The same change that removed the desk's Ideas
+     * surface took the tray out of this list: `routes.ts:4180` says "The Ideas tray is not read here at all any
+     * more", and `engine.ts:3887` drops `undecidedIdeas` from the lock's imports. So the field carries ONE
+     * possible line — the Goal's — and a desk that recomputed a tray line here would invent an advisory the route
+     * never sends (the drift this key exists to prevent).
      *
      * WHY THE DESK MIRRORS IT RATHER THAN RE-DERIVING IT: this file's own preamble forbids a second client-side
      * implementation of a server rule — "a second implementation would drift". Until this key existed the Accept
      * panel printed a LOCAL recomputation (`story-contract.lockCheck`'s reasons) under a heading that read as the
      * route's, which is exactly the drift the rule names: the local list counts the group blockers the route does
-     * not, and it goes silent on the tray and the Goal the route does count. The panel prints THESE lines when the
+     * not, and it used to count the tray the route no longer reads at all. The panel prints THESE lines when the
      * receipt carries them, and `lockCheck` keeps its one remaining consumer — the rail's crew-readiness tick.
      *
      * OPTIONAL, because a receipt from a build before the field answers none, and `[]` is a real answer meaning
@@ -337,6 +353,12 @@ export interface CostDistribution {
  */
 export interface CompletionPreview {
     open_findings: number;
+    /**
+     * The phase's undecided INTERNAL proposals the completion will close. The key is the wire's (`open_ideas`) and
+     * the count is worth printing — L-25b's rule is that the Author sees what goes quietly — but the word on
+     * screen is not "Ideas": the surface those rows belonged to is gone, so
+     * `story-contract.ts:completionDiscardSentence` names them internal proposals and keeps the number.
+     */
     open_ideas: number;
     oldest?: string;
 }
@@ -1207,6 +1229,27 @@ export interface PhraseStartInput {
     /** The instance whose compiled result becomes this phrase's Seed (`PhraseInstanceRow.id`). */
     from_phrase_id?: string;
     text?: string;
+    /**
+     * WORKSPACE LABEL (2026-11-30) — the Author's OWN name for the row being started, sent once at the Start.
+     *
+     * It is OPTIONAL and the route TRIMS it: a blank or omitted `label` means an unlabeled row, and an unlabeled row
+     * answers its phrase `key` as the display name (see `PhraseInstanceRow.label`). The desk therefore OMITS the key
+     * when the box is empty rather than sending `''` — the wire's two states stay distinguishable, and a body that
+     * sends an empty string for every start would be the desk claiming it labeled a row it did not. Labels are
+     * PER INSTANCE, never per kind: two `summary` rows started in one workspace can carry two different names.
+     */
+    label?: string;
+}
+
+/**
+ * `PATCH /stories/:id/phrases/:phraseId/label` body (WORKSPACE LABEL, 2026-11-30).
+ *
+ * ONE FIELD, and its emptiness is a decision: a blank `label` CLEARS the row's name and it falls back to displaying
+ * its phrase `key`. There is no per-kind label map behind this — the route addresses ONE instance row (`phraseId`),
+ * which is the only address the desk has (`PhraseInstanceRow.id`).
+ */
+export interface PhraseLabelInput {
+    label: string;
 }
 
 /**
@@ -1251,7 +1294,16 @@ export interface PhraseInstanceRow {
     order?: number;
     /** The per-Story, per-kind ordinal (1-based). Never an identity: `(key, instance)` is not an address. */
     instance: number;
-    /** THE rail's display name, projected server-side ("Summary 1"). Render it; never rebuild it. */
+    /** THE rail's display name, projected server-side. Render it; never rebuild it.
+     *
+     * WORKSPACE LABEL (2026-11-30) — THE AUTHOR'S NAME IS NOW THE NAME, AND AN UNNAMED ROW ANSWERS ITS KEY. The
+     * projection used to synthesize `"Summary 1"` from the kind and the ordinal; the desk's rule now is that this field
+     * carries the trimmed label the Author typed for THIS row, and its phrase `key` (`summary`) when they typed
+     * nothing. Nothing on the desk re-derives a name from `key` + `instance` — that was the second authority over the
+     * one string the Author reads, and the ordinal is still carried separately (`instance`) for the places that need it.
+     * The fallback in `story-contract.phraseInstanceLabel` and `story-nav.phraseLabel` is therefore the KEY, so an
+     * older build that answers no label still names the row by something the wire itself asserts.
+     */
     label: string;
     /**
      * Whether this instance has been started (its Seed is copied). Optional for the same reason `order` is, and
@@ -1498,10 +1550,14 @@ export type PhraseBriefKind = 'seed_brief' | 'plotline_brief' | 'none';
  *
  * `'derived'` (2026-11-28, T9) is PHRASE ③'s word: the server COMPOSES that phrase's Seed at the Start — the
  * compiled Summary plus every chapter's heading, beats and guardrails, in chapter order
- * (`server/phrase/narrative.ts:narrativeSeedOf`) — rather than copying text a caller handed in. The field is also
- * what makes the start verb's arms legal by data: `source:'custom'` is accepted only on a `'supplied'` definition,
- * which is the desk's "Narrative has the compiled arm only" rule read off the catalog instead of a phrase-name
- * branch. THE ROW VOCABULARY IS DIFFERENT AND STAYS SEPARATE: `PhraseDetailView.seed_source` is
+ * (`server/phrase/narrative.ts:narrativeSeedOf`) — rather than copying text a caller handed in.
+ * WHAT THE FIELD DECIDES ABOUT THE START ARMS, and it is one thing less than it used to be. The desk long read it as
+ * "a `'derived'` kind has the compiled arm only" and shut the paste arm and the Seed-source picker on Narrative behind
+ * it. Since S3 (2026-11-29) the field describes the DEFAULT arm and nothing else: `routes.ts` takes
+ * `source:'custom'` and `source:'phrase'` on a derived definition exactly as on a supplied one, and only a press that
+ * names no arm consults the definition (`routes.ts:rawSeed` asks about `source` first). So the desk uses this field to
+ * title and explain the default press — never to decide which controls exist, which is what C5 corrected.
+ * THE ROW VOCABULARY IS DIFFERENT AND STAYS SEPARATE: `PhraseDetailView.seed_source` is
  * `'custom' | 'compiled'` provenance (`types.ts`), not this definition field.
  */
 export type PhraseSeedSource = 'story_idea' | 'supplied' | 'derived';
@@ -1653,8 +1709,23 @@ export interface LevelHistoryRow {
     runs_closed?: number;
 }
 
-/** §10.2 U-10 — the four flavours the Author's queue aggregates (findings, Ideas, escalations, tool gaps). */
-export const QUEUE_ITEM_KINDS = ['finding', 'idea', 'escalation', 'tool_gap'] as const;
+/**
+ * §10.2 U-10 — the flavours the Author's queue can carry (findings, escalations, tool gaps).
+ *
+ * IDEAS (2026-11-29, final correction) — `'idea'` IS OFF THIS UNION, IN LOCKSTEP WITH THE SERVER. The kind used
+ * to stay listed on the theory that an older server might still put one on the list, and the desk carried a
+ * filter for it. That theory has no producer: `server/api/projections.ts:queueItems` publishes no idea row, and
+ * `server/api/contract.ts:QueueItemKind` — the contract this file mirrors — took the member out of its enum on
+ * the same day, along with the swagger enum. It is safe in a way a STORED token is not (`pending_kind`'s
+ * `'idea_selection'` stays, because books written before the change carry that word): a queue item is DERIVED
+ * from findings, escalations and tool gaps at read time and is never stored, so a legacy book contributes no
+ * `idea` item and there is no old row to read tolerantly.
+ *
+ * WHY THE DESK STILL IGNORES A KIND IT CANNOT NAME (`AuthorQueue.tsx`): this list is also the desk's membership
+ * test, so a row from an older build is dropped rather than drawn as a title over no controls — the same honest
+ * outcome as before the rename, now with no dead `'idea'` branch to maintain.
+ */
+export const QUEUE_ITEM_KINDS = ['finding', 'escalation', 'tool_gap'] as const;
 export type QueueItemKind = (typeof QUEUE_ITEM_KINDS)[number];
 
 /**
@@ -1666,8 +1737,8 @@ export interface QueueItem {
     kind: QueueItemKind;
     /**
      * T5 (additive) — the FINDING's claim type, on the `finding` rows only. It cannot be called `kind`:
-     * that field is already this row's queue discriminator ('finding' | 'idea' | ...). Absent on the
-     * other three flavours, and `'issue'` for a finding raised before the field existed.
+     * that field is already this row's queue discriminator (`QUEUE_ITEM_KINDS`: 'finding' | 'escalation' |
+     * 'tool_gap'). Absent on the other two flavours, and `'issue'` for a finding raised before the field existed.
      *
      * T3 — typed as the dashboard's `FindingKindWire` rather than the shared enum, for the reason named
      * there: the proposal token is mid-rename server-side, and this row's ONLY consumer is
@@ -1705,10 +1776,19 @@ export interface QueueItem {
  * no follow-up Start press and no window in which a sweep catches a book in phase ① that was created to work
  * somewhere else. The legal values are `GET /phrases`' keys, validated server-side by the same
  * `isStartablePhraseKey` the cleanup verbs and the engine's guard call; omitting the key is the ordinary create.
+ *
+ * WORKSPACE NAME (2026-11-30) — `idea` IS OPTIONAL, AND AN OMITTED ONE IS NOT A PLACEHOLDER. The desk's create press
+ * now makes a WORKSPACE by NAME: `POST /stories` accepts `{ title }` with no `idea` at all, the route stores an empty
+ * idea, and the engine invents no sentence for the Author who has not written one yet ("create a Workspace using only
+ * its name, no Seed"). A Seed still arrives later on the phrase that needs it (`PhraseSeedPane`, `startPhrase`), which
+ * is why the field stays on this type: a create WITH an idea is wire-compatible and the directive bar's one-sentence
+ * path still sends one. What must not come back is a client-side stand-in — a blank workspace is a blank workspace
+ * (`components/NewStoryForm.tsx` sends only the title).
  */
 export interface CreateStoryInput {
     title?: string;
-    idea: string;
+    /** The workspace's Seed. Absent/blank means an empty idea, and the engine mints no placeholder. */
+    idea?: string;
     chapter_count?: number;
     /** A startable phrase's catalog key (`PhraseCatalogEntry.key`); absent means the loop's own opening phrase. */
     start_phrase?: string;
@@ -1863,12 +1943,19 @@ export interface StoryKnowledgeTree {
 }
 
 // ---------------------------------------------------------------------------
-// T2 (2026-11-28) — THE WORKSPACE KNOWLEDGE SURFACE
+// T2 (2026-11-28) / W-DESK (2026-11-29) — THE WORKSPACE KNOWLEDGE SURFACE
 //
-// THREE ROUTES, ONE SURFACE, NO STORY IN THE PATH:
-//   * `GET  /knowledge`            → the entries, grouped by canonical kind
-//   * `POST /knowledge/requests`   → a request for knowledge the Researcher has not been asked for
-//   * `GET  /knowledge/requests`   → every request and where it stands
+// THREE ROUTES, ONE SURFACE, AND ONE WORKSPACE PER CALL:
+//   * `GET  /knowledge?story_id=`           → the entries, grouped by canonical kind
+//   * `POST /knowledge/requests`            → a request for knowledge the Researcher has not been asked for
+//   * `GET  /knowledge/requests?story_id=`  → every request and where it stands
+//
+// W-DESK — THE SURFACE IS THE WORKSPACE'S, SO EVERY CALL NAMES ITS WORKSPACE. An author-facing Workspace is
+// the entity the desk calls a `Story` internally (decision 1: no identifier rename), and knowledge is scoped to
+// it: it arrives with the workspace, it is read per workspace, and it disappears with the workspace it belongs
+// to. The `?story_id=` query and the POST body's top-level `story_id` are the agreed contract with the backend
+// worker (`packages/underload/storyline`), and the desk's cache is keyed by it for the same reason — switching
+// workspaces may never show the previous workspace's rows.
 //
 // WHY THE READ IS GROUPED BY KIND RATHER THAN ONE FLAT LIST. The rail section this feeds is three
 // subdirectories (Characters, Locations, Items), and a flat array would make each pane filter one list
@@ -1877,10 +1964,10 @@ export interface StoryKnowledgeTree {
 // empty kind: `locations: []` says "no locations yet" while an absent key says "the build has no such
 // kind", and the pane answers differently for each.
 //
-// WHY NOTHING HERE IS SCOPED TO A STORY. These rows are shared across every Story and survive a Story
-// deletion, exactly because no row carries a `story_id`. So the desk must not filter them by the open
-// Story, and the read is NOT part of `StoryView` — it is its own cache slot in the store
-// (`state.ts:workspaceKnowledge`), read once for the workspace.
+// WHY NOTHING HERE IS SHARED BETWEEN WORKSPACES. W-DESK (2026-11-29) retires the host-wide reading of this
+// surface: knowledge is workspace-scoped, so a row belongs to the workspace the Author opened and is deleted
+// with it. Nothing was renamed to say so — `story_id` IS the workspace's id on the wire — but every call now
+// carries one, and `state.ts:workspaceKnowledge` is a per-workspace record rather than one host-wide slot.
 //
 // WHY NOT `StoryKnowledgeTree` ABOVE. That type is the STORY projection on
 // `GET /stories/:id/knowledge` (harness articles, nine sections, one book). Same word "knowledge",
@@ -1889,7 +1976,7 @@ export interface StoryKnowledgeTree {
 // ---------------------------------------------------------------------------
 
 /**
- * `GET /knowledge` — the workspace's entries, keyed by the canonical kind.
+ * `GET /knowledge?story_id=` — one WORKSPACE's entries, keyed by the canonical kind.
  *
  * Every key of {@link WorkspaceKnowledgeCategory} is present in the response the desk expects; a kind
  * with no rows answers an empty array rather than dropping its key. `degraded` mirrors the story
@@ -1911,24 +1998,56 @@ export interface WorkspaceKnowledgeSurface {
 }
 
 /**
- * `POST /knowledge/requests` — the body the route takes: which sheet, which subject, and the optional
- * scope the answer has to be good for.
+ * `POST /knowledge/requests` — the body the route takes: which workspace the knowledge belongs to, which
+ * sheet, which subject, and the optional scope the answer has to be good for.
  *
  * `subject` is required and is free text on purpose: the desk cannot know whether the Author is naming
  * a real place, an invented one, or a living person written as fiction — that is the Researcher's
  * question, not the form's.
  *
- * AND THERE IS NO STORY IN IT. R2 puts the binding on the SERVER: an explicit story, else the lowest-id
- * open story, else the request simply waits open. A desk that sent `story_id` because the Author pressed
- * the button inside a book would be re-deciding that rule from the wrong side of the wire, so the body
- * stays exactly `{kind, subject, brief?}` (`shell-binding.ts:requestKnowledge` is the one caller and it
- * is the ONE binding that does not fill in the shell's Story id).
+ * C7 / W-DESK (2026-11-29) — `story_id` IS REQUIRED, and the optionality this type carried was the desk
+ * agreeing with a server rule that no longer exists. R2 (2026-11-29) let the field be absent and let the
+ * SERVER choose the book ("an explicit story, else the lowest-id open story"); knowledge is workspace-scoped
+ * now, so a request that names no workspace has no shelf to file its answer on and no sweep to work it. The
+ * canonical mirror is the server's `KnowledgeRequestBody`
+ * (`packages/underload/storyline/src/server/api/contract.ts:402`, S4): the scope is required, a missing one is
+ * a 400 and an unknown one a 404, and neither writes a row. An optional field on this side would let a surface
+ * file — and show as filed — a request the route turns down.
+ *
+ * THE HOST THAT USED TO JUSTIFY THE ABSENCE — a read-only shell, or a directive pressed before a workspace
+ * exists — has no request to file either, so nothing is lost by asking for it: the pane's press is inside a
+ * workspace, and the binding (`shell-binding.ts:requestKnowledge`) supplies the id of the workspace it is bound
+ * to. The field is top-level, not nested, because that is the shape of the server contract — a nested or
+ * query-only id would be a second answer to "which workspace", and the route would read the wrong one.
  */
 export interface KnowledgeRequestInput {
+    /** THE workspace this knowledge belongs to — the wire's `story_id`, the desk's Workspace id. */
+    story_id: string;
     kind: WorkspaceKnowledgeCategory;
     subject: string;
     brief?: string;
 }
+
+/**
+ * What a PRESS supplies, as opposed to what the wire receives: the same body with the scope still open.
+ *
+ * WHY TWO TYPES RATHER THAN ONE OPTIONAL FIELD. The Author's form, the pane's actions and the shell binding all
+ * know the question and not the book — the workspace is the shell's scope, and the binding overwrites any id a
+ * caller brings (`shell-binding.ts:requestKnowledge`, pinned in `shell-binding.knowledge.test.ts`). The route,
+ * after S4, knows nothing else: the scope is required and its absence is a 400. One optional field forced those
+ * two facts into one type, which is how the desk ended up posting a body with no scope from the create screen and
+ * calling the route's refusal the server's business (C7). Two types say each thing where it is true: this one is
+ * what a caller hands over, `KnowledgeRequestInput` is what `ApiClient` posts, and the store is the single place
+ * that turns one into the other (`state.ts:requestKnowledge`).
+ *
+ * `story_id` stays OPTIONAL HERE, and not as the old hedge: a press may name a workspace — the row under the
+ * cursor, a restored frame — and when it does, that id wins over the one on screen (the desk re-reads the frame
+ * the ask belongs to, not whatever is active when the answer lands).
+ */
+export type KnowledgeRequestPress = Omit<KnowledgeRequestInput, 'story_id'> & {
+    /** The workspace the press NAMES, when its caller knows one; the store falls back to the one on screen. */
+    story_id?: string;
+};
 
 /**
  * R2 (2026-11-29) — the BINDING half of a `POST /knowledge/requests` answer: where the server put the work.
@@ -1937,22 +2056,26 @@ export interface KnowledgeRequestInput {
  * shows, and the binding is the server's decision about which book research runs against. It is typed and
  * kept anyway, for two honest reasons — the pane's "which book is this research for?" line can come from
  * here without a second read, and a client that did not model it would silently drop the answer the route
- * gives. `note` is the server's own sentence when the request is left waiting open (L-13).
+ * gives.
  *
- * D4 (2026-11-29) — `story_id` is NULLABLE, and the earlier comment here was FALSE. It claimed the route
- * "always names the book"; the canonical mirror is `KnowledgeRequestDispatch`
- * (`packages/underload/storyline/src/server/api/contract.ts:397`) and it answers `story_id: string | null` —
- * the swagger marks the same field `nullable: true`. The route binds an explicit id, else the lowest OPEN
- * Story, and a workspace with no open Story leaves the request unbound: the receipt then says so with a
- * literal `null`, so a desk typed `string` would hand a `story_id`-printing surface a string-shaped nothing.
+ * C7 (2026-11-29) — `story_id` IS NOT NULLABLE, which retires the D4 note that sat here. D4 was right about
+ * the server of its day: the field WAS `string | null`, because a request could be filed with no scope and
+ * left unbound while no Story was open. S4 removed both arms
+ * (`packages/underload/storyline/src/server/api/contract.ts:416-431`): the body's `story_id` is required, the
+ * 400/404 refusals run before anything is written, and the route builds this object from the id it validated,
+ * so every response that carries a dispatch names the workspace it landed in — `dispatch.story_id` always
+ * equals the request's. THE ROW BESIDE IT KEEPS ITS NULLABLE `story_id` (`WorkspaceKnowledgeRequest`, the
+ * stored record, which still answers rows written before the scope existed); do not read the two fields as
+ * one rule. `note` is REQUIRED here exactly as on the wire, because it is the server's own sentence for the
+ * binding rather than an optional aside.
  */
 export interface KnowledgeRequestDispatch {
-    /** The book the request is bound to, or `null` when nothing is open to bind it to. */
-    story_id: string | null;
-    /** The queue row the Researcher picked the work up under, when one was armed. */
-    work_item_ref?: string;
-    /** The server's sentence for the binding, most usefully when the request stays open. */
-    note?: string;
+    /** THE workspace the request landed in — the id the Author pressed in, never a server guess. */
+    story_id: string;
+    /** The queue row the Researcher picked the work up under, or `null` while no row is armed. */
+    work_item_ref: string | null;
+    /** The server's own sentence for the binding. */
+    note: string;
 }
 
 /**
@@ -1995,6 +2118,11 @@ export interface KnowledgeRequestList {
  * so threading it through the story frame would make it look like another per-story slice and invite a
  * filter by `story.id`. The shell assembles this from the store's workspace slots and hands it to the
  * rail and to the panes beside the story frame — two sources, named apart, no implied ownership.
+ *
+ * W-DESK (2026-11-29) — ONE FRAME PER WORKSPACE. `state.ts:workspaceKnowledge` is a record keyed by the
+ * workspace id and the shell passes `workspaceKnowledge[activeStoryId]`, so a pane can only ever be handed
+ * the rows of the workspace its rail is standing in. The frame itself stays id-free on purpose: the key that
+ * selected it is the id, and a second id inside the payload is a second answer that can disagree with the key.
  */
 export interface WorkspaceKnowledgeFrame {
     /** The grouped entries; `null`/absent means the read has not landed (or refused — see `error`). */
@@ -2004,6 +2132,19 @@ export interface WorkspaceKnowledgeFrame {
     /** The read's own refusal, in the server's words (L-13) — absent when the read answered. */
     error?: string | null;
 }
+
+/**
+ * THE FRAME A WORKSPACE HAS BEFORE ITS READ LANDS — the value a caller passes when the store has no key for the
+ * workspace it is standing in (`state.ts:workspaceKnowledge` is a record, so an absent key is the same answer as
+ * `entries: null`: "the desk does not know", not "this workspace knows nothing").
+ *
+ * WHY A SHARED CONSTANT RATHER THAN A FRESH LITERAL AT EACH CALL SITE. The panes are `React.memo` surfaces and the
+ * shell rebuilds this on every render; a new object each time would re-render the Knowledge section on an unrelated
+ * tick. The one state that must not be mutated is `requests`, and nothing in the desk writes to a frame — the store
+ * replaces the whole frame at commit (`state.ts:patchWorkspaceFrame`), so the shared value is read-only by
+ * construction rather than by convention.
+ */
+export const UNREAD_WORKSPACE_KNOWLEDGE: WorkspaceKnowledgeFrame = { entries: null, requests: [], error: null };
 
 /**
  * U-8 — the provider's model catalog (`GET /agents/models`), the only choices the roster's
@@ -2217,6 +2358,23 @@ export interface ApiClient {
      */
     getPhrase(storyId: string, options?: { phraseId?: string }): Promise<PhraseView>;
     /**
+     * WORKSPACE LABEL (2026-11-30) — `PATCH /stories/:id/phrases/:phraseId/label`: the Author NAMES one phrase
+     * instance, or clears its name.
+     *
+     * THE ROW ID IS THE ADDRESS, NOT THE KIND. `key` stopped being an identity when a book could hold several rows of
+     * one kind (S2), and a label is a fact about ONE row — an Author labels each phrase INSTANCE, and two `summary`
+     * rows in one workspace carry two different names. A leg addressed `/phrases/:key/label` would label whichever row
+     * the kind resolved to, which is the D-71 defect class (the rail lit on one row while the write landed on another).
+     *
+     * THE BODY HAS ONE FIELD, AND BLANK IS AN ANSWER: `''` clears the name, and an unnamed row displays its phrase
+     * `key` (see `PhraseInstanceRow.label`). The route trims, so a padded name is the same name; the desk trims too
+     * rather than round-tripping whitespace into the rail.
+     *
+     * IT ANSWERS THE UPDATED ROW, which is what `state.ts:renamePhrase` commits into the instance cache before
+     * `mutate`'s re-read lands — the rail shows the new name in the frame the Author pressed Save in.
+     */
+    patchPhraseLabel(storyId: string, phraseId: string, input: PhraseLabelInput): Promise<PhraseInstanceRow>;
+    /**
      * R2 — the Author rewrites ONE group by hand. Same install the loop uses, so the group gets a new
      * numbered revision, the text it replaces is archived and retained, its siblings keep their own
      * numbers, the Overview recomposes, and the legacy mirror is rewritten in the same commit (R6).
@@ -2405,18 +2563,21 @@ export interface ApiClient {
     /** The durable knowledge directory for one Story (eight section articles, harness-owned). */
     getStoryKnowledge(storyId: string): Promise<StoryKnowledgeTree>;
     /**
-     * T2 — `GET /knowledge`: the WORKSPACE's knowledge entries, grouped by kind (Characters /
-     * Locations / Items).
+     * T2 / W-DESK — `GET /knowledge?story_id=`: ONE WORKSPACE's knowledge entries, grouped by kind
+     * (Characters / Locations / Items).
      *
-     * There is deliberately no Story argument: the rows are shared by every Story and survive a Story
-     * deletion, so a story-scoped route would imply ownership the product does not have. The desk keeps
-     * this in its own store slot and never filters it by the open Story.
+     * THE WORKSPACE IS AN ARGUMENT NOW, and that is the whole change: knowledge is the workspace's, it is read
+     * when the workspace opens, and a deleted workspace's rows are gone with it. The desk keeps one cache slot
+     * per workspace id and never renders another workspace's frame (`state.ts:workspaceKnowledge`).
      */
-    getWorkspaceKnowledge(): Promise<WorkspaceKnowledgeSurface>;
+    getWorkspaceKnowledge(storyId: string): Promise<WorkspaceKnowledgeSurface>;
     /**
      * T2 — `POST /knowledge/requests`: ask for knowledge. The Author's pane and the Editor's directive
      * both land here, and it is the desk's ONLY write into the knowledge surface — the desk never edits
      * an entry itself.
+     *
+     * W-DESK (2026-11-29) — the body carries the workspace (`KnowledgeRequestInput.story_id`), because the
+     * entry it eventually lands is that workspace's knowledge and dies with it.
      *
      * The answer is the REQUEST, not an entry: research is asynchronous, so the row that comes back
      * carries a status and the pane shows that status until the entries re-read.
@@ -2431,7 +2592,8 @@ export interface ApiClient {
      */
     createKnowledgeRequest(input: KnowledgeRequestInput): Promise<WorkspaceKnowledgeRequest>;
     /**
-     * T2 — `GET /knowledge/requests`: every request and where it stands, in the server's order.
+     * T2 — `GET /knowledge/requests?story_id=`: one WORKSPACE's requests and where they stand, in the
+     * server's order.
      *
      * D1 (2026-11-29) — resolves to the ROWS, but the WIRE answers `{ requests: [...] }`. The route's body is
      * the server's `KnowledgeRequestList` (`contract.ts:358`, built at `routes.ts:2035`), and this method does
@@ -2439,7 +2601,7 @@ export interface ApiClient {
      * `createKnowledgeRequest` two rows above. See `KnowledgeRequestList` for why typing this as a bare array
      * was a real integration break rather than a paperwork fix.
      */
-    listKnowledgeRequests(options?: PageOptions): Promise<WorkspaceKnowledgeRequest[]>;
+    listKnowledgeRequests(storyId: string, options?: PageOptions): Promise<WorkspaceKnowledgeRequest[]>;
     /** The global employee roster: Writer/Editor/Critic/Reader, their models and live threads. */
     listAgents(): Promise<AgentStatusRow[]>;
     /** U-8 — the provider's model catalog, the roster dropdown's only choices. */
@@ -2471,7 +2633,12 @@ export interface ApiClient {
     stop(storyId: string): Promise<StoryRow>;
     resume(storyId: string): Promise<StoryRow>;
     clearPending(storyId: string): Promise<StoryRow>;
-    /** U-16 — locks the CURRENT phase; 409 naming the Ideas tray when it is non-empty (L-7a). */
+    /**
+     * U-16 / S2 — signs the CURRENT phase (or the named instance). The route refuses NOTHING except L-33's phase
+     * rank any more: the Goal answer arrives on the receipt as `signoff_advisories`, and the Ideas tray is not read
+     * for this decision at all (`routes.ts:4092,4180`, 2026-11-29) — so the old doc comment's "409 naming the
+     * Ideas tray when it is non-empty (L-7a)" describes a refusal this build never answers.
+     */
     lockPhase(storyId: string, options?: { phraseId?: string }): Promise<PhaseLockResult>;
     /** L-32 — 409-style text names what would be deleted; the client confirms first. */
     backtrack(storyId: string, phase: BacktrackPhase): Promise<StoryRow>;
@@ -2605,6 +2772,24 @@ function queryString(params: Record<string, string | undefined>): string {
 
 function pageQuery(options?: PageOptions): string {
     return queryString(pageParams(options));
+}
+
+/**
+ * WORKSPACE (2026-11-29) — the `?story_id=` suffix every Knowledge call now carries.
+ *
+ * Knowledge is WORKSPACE-SCOPED: an answer belongs to the workspace that asked for it and dies with it, so the scope
+ * is no longer something the desk filters client-side after a global read. The wire takes it as a query parameter
+ * (GETs) or as a top-level body field (the POST — see `KnowledgeRequestInput.story_id`), and one helper builds the
+ * suffix for both reads so the list and the request log cannot drift on what "this workspace" means.
+ *
+ * `queryString` drops `undefined` rather than `''`, so a caller handing over an unset id puts NO bare `?story_id=`
+ * on the request — the same rule `phraseFocus` applies to the phrase focus, and for the same reason: an empty scope
+ * segment reads as "filtered" while naming nothing.
+ */
+function knowledgeQuery(storyId?: string, options?: PageOptions): string {
+    const scope = (storyId ?? '').trim();
+
+    return queryString({ ...pageParams(options), story_id: scope.length === 0 ? undefined : scope });
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -2863,17 +3048,34 @@ export const api: ApiClient = {
     // compiled combination of it) whose result becomes this instance's Seed. Like the other two arms it sends one
     // arm per request: `from_phrase_id` rides ONLY with `'phrase'`, because a `compiled`/`custom` body that also
     // named an instance would be the route guessing which of the two the Author meant.
-    startPhrase: (storyId, key, input) =>
-        post<PhraseStartResult>(
-            storyPath(storyId, `/phrases/${encodeURIComponent(key)}/start`),
+    startPhrase: (storyId, key, input) => {
+        // WORKSPACE LABEL (2026-11-30) — THE NAME RIDES THE ARM, IT IS NOT A THIRD ARM. The route reads `label`
+        // alongside whichever Seed arm the press chose, so the label joins the body of all three (and of the empty
+        // compiled press a derived kind answers by default). A blank or absent label sends NO key at all: the wire's
+        // "unlabeled" state is an omitted field, and `label: ''` here would be the desk claiming it named a row the
+        // Author left unnamed. Trimming is the desk's, so the rail's row and the stored row cannot differ by spaces.
+        const label = (input?.label ?? '').trim();
+        const arm =
             input === undefined
                 ? {}
                 : input.source === 'custom'
                   ? { source: 'custom', text: input.text ?? '' }
                   : input.source === 'phrase'
                     ? { source: 'phrase', from_phrase_id: input.from_phrase_id ?? '' }
-                    : { source: 'compiled' }
-        ),
+                    : { source: 'compiled' };
+
+        return post<PhraseStartResult>(
+            storyPath(storyId, `/phrases/${encodeURIComponent(key)}/start`),
+            { ...arm, ...(label.length === 0 ? {} : { label }) }
+        );
+    },
+    // WORKSPACE LABEL (2026-11-30) — the row's name. `phraseId` is the ROW ID and goes through `encodeURIComponent`
+    // like every uuid leg here; the body carries one field, and `''` is the Author clearing the name rather than a
+    // blank the route would trim away into a different state.
+    patchPhraseLabel: (storyId, phraseId, input) =>
+        patch<PhraseInstanceRow>(storyPath(storyId, `/phrases/${encodeURIComponent(phraseId)}/label`), {
+            label: input.label
+        }),
     // R7 — THE SEED CLEANUP, and the reason the draft rides in a BODY rather than the request line: a pasted brief
     // is routinely larger than a request target can carry (`maxHeaderSize`), which is exactly when the proofread
     // matters (R6/W2). The verb still writes NOTHING (P10) — the body is how an unwritable draft travels, not how a
@@ -2898,12 +3100,12 @@ export const api: ApiClient = {
                 : { plotpoints: input.plotpoints, note: input.note }
         ),
     getStoryKnowledge: (storyId) => request<StoryKnowledgeTree>(storyPath(storyId, '/knowledge')),
-    // T2 — THE WORKSPACE KNOWLEDGE ROUTES. Note the absent `storyPath`: these three are the desk's only
-    // knowledge reads/writes with no Story in the path, which is the whole point — the rows are shared by
-    // every Story and outlive one. `/knowledge` (this) is the workspace surface;
-    // `storyPath(storyId, '/knowledge')` above is the STORY's 9-section article tree. Two routes, two
-    // names, and the path spells the difference.
-    getWorkspaceKnowledge: () => request<WorkspaceKnowledgeSurface>('/knowledge'),
+    // T2 / W-DESK — THE WORKSPACE KNOWLEDGE ROUTES. `?story_id=` is the workspace: `/knowledge` is that
+    // workspace's Characters/Locations/Items surface, and `storyPath(storyId, '/knowledge')` above is a
+    // different thing entirely — the STORY projection's 9-section harness article tree. Two routes, two
+    // names, and the shape of the reference spells the difference: a query for the workspace, a path for the book.
+    getWorkspaceKnowledge: (storyId) =>
+        request<WorkspaceKnowledgeSurface>(`/knowledge${knowledgeQuery(storyId)}`),
     // The POST answers the REQUEST record with its status, never an entry: the research pass is a separate
     // thread, and the pane shows the status until the entries re-read (see `state.ts:requestKnowledge`).
     // R2 (2026-11-29) — THE UNWRAP LIVES HERE. The route answers `201 { request, dispatch }`; every caller
@@ -2920,8 +3122,10 @@ export const api: ApiClient = {
     // stub in `api.knowledge.test.ts` now has to answer the body the route really emits, which is the drift the
     // array-shaped stub hid — and `StorylineApp.knowledge.test.tsx` drives that envelope through THIS method to
     // the pane, so the unwrap is pinned at both ends.
-    listKnowledgeRequests: (options) =>
-        request<KnowledgeRequestList>(`/knowledge/requests${pageQuery(options)}`).then((answer) => answer.requests),
+    listKnowledgeRequests: (storyId, options) =>
+        request<KnowledgeRequestList>(`/knowledge/requests${knowledgeQuery(storyId, options)}`).then(
+            (answer) => answer.requests
+        ),
     listAgents: () => request<AgentStatusRow[]>('/agents'),
     listAgentModels: () => request<AgentModelCatalog>('/agents/models'),
     listAgentThreads: (kind, options) =>

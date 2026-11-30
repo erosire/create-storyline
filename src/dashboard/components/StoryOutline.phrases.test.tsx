@@ -1,25 +1,24 @@
-// T4 (2026-11-29) — A PHRASE THE AUTHOR ADDED IS A RAIL ROW, AND THE RAIL IS WHERE IT IS ADDED AND REMOVED.
+// WORKSPACE (2026-11-29) — THE RAIL LISTS THE THREE KINDS THE PLATFORM SHIPS.
 //
-// AC2 puts a custom phrase in three places at once — a row on the rail, a pane behind it, and a pressable verb
-// at each end — and the rail is where all three are visible. What the cases below refuse to accept:
+// This file used to be the proof that a phrase the Author ADDED was a first-class rail row: a catalog row from
+// `GET /phrases` had to reach the rail, open a pane, and grow a remove button. The upgrade retired the fourth kind,
+// and the three things it existed to pin are now pinned as ABSENCES — which is a different claim, and a stricter one:
 //
-//   - A CUSTOM ROW WEARING A PRESET'S BADGES. The circle numbers ①②③ are the pipeline's own vocabulary, and a
-//     custom has no rung: a row that printed "Phrase 4 — World Bible" would claim a place in a sequence the
-//     catalog never assigned (and `number: 0` is how the desk spells that, `story-nav.ts:customPhraseSpec`).
-//   - A CUSTOM ROW WITH PIPELINE CHILDREN. The Seed leaf is the preset loop's compiled input; a phrase with no
-//     loop has no Seed to open, and a row that led with one would navigate to an empty pane.
-//   - A VERB THE SHELL HAS NOT BONDED. `onCreatePhrase`/`onRemovePhrase` are optional props for a reason: the
-//     desk's create/delete routes exist behind the store, and a rail that offered "+ phrase" with nothing behind
-//     it would take a click and produce nothing. Symmetrically, a PRESET never grows a remove button, because
-//     `DELETE /phrases/:key` refuses presets and the desk does not offer a press it knows is a refusal.
-//   - A CREATE THAT GUESSES. The form's own checks are the two the server will refuse anyway (a phrase needs a
-//     key AND a title; a key that already has a row would put the same panel in the rail twice), and the value
-//     the verb receives is asserted as an exact object, so an untrimmed field, a stray empty `description`, or a
-//     field the Author never typed cannot ride along to `POST /phrases`.
+//   · THE RAIL'S LIST IS THE PRESET SET. `story-nav.railPhraseSpecs` answers Summary, Plotlines, Narrative. A
+//     workspace that still CARRIES a fourth catalog row — a book made before the upgrade — draws no row for it,
+//     because a rail row is a promise that the content area can open that phrase and the loop can sign it off, and
+//     the desk has no criteria, roles, or Seed rule for a kind it never shipped.
+//   · THERE IS NO ADD CONTROL. "+ phrase" POSTed a KIND. It is gone, and it is gone rather than disabled: a
+//     disabled control still advertises an act whose only honest outcome is a refusal sentence.
+//   · THERE IS NO REMOVE CONTROL. `DELETE /phrases/:key` takes custom rows only, so with no custom rows to list the
+//     button had nothing to delete; the preset rows are not deletable at any price.
 //
-// `PHRASE_CUSTOM_ROW` (testing/product-values.ts) is the wire's own answer for a workspace that has one custom
-// phrase, and it is deliberately NOT part of `PHRASE_CATALOG_ROWS`: the rail sees it only through the `phrases`
-// prop, which is what makes "the rail lists the catalog" a testable claim rather than a fixture assumption.
+// THE CATALOG READ IS STILL ALIVE, and this file says so: the rail's three rows are a decision about the RAIL, not a
+// desk that stopped reading `GET /phrases`. The start form still renders off the catalog — the server's `order`, the
+// rows' own `title`s, and WHICH of the three this build has (P15) — but since W-DESK C3 (2026-11-29) the kinds it
+// OFFERS are the three presets, not every enabled row: a workspace that still CARRIES a fourth kind is read without
+// being offered, because starting another row of a kind the desk no longer lists, pans, or judges is the blank
+// surface the same upgrade retires.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
@@ -27,7 +26,7 @@ import { StoryOutline } from './StoryOutline';
 import { DEFAULT_STORY_SELECTION } from './story-nav';
 import { PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW } from '../testing/product-values';
 import { fixtureView } from '../testing/story-fixtures';
-import type { PhraseCatalogEntry, PhraseCreateInput } from '../api';
+import type { PhraseCatalogEntry, PhraseCreateInput, PhraseStartInput } from '../api';
 import type { StorySelection } from './story-nav';
 
 /** The rail's phrase rows by name — the row list the content column can open, in rail order. */
@@ -38,219 +37,158 @@ function phraseRows(container: HTMLElement): Array<{ name: string | null; hasInd
     }));
 }
 
-function mount(props: {
+function mount({
+    phrases,
+    onCreatePhrase,
+    onRemovePhrase,
+    onStartPhrase
+}: {
     phrases?: PhraseCatalogEntry[] | null;
     onCreatePhrase?: (input: PhraseCreateInput) => void;
     onRemovePhrase?: (key: string) => void;
-}) {
+    onStartPhrase?: (key: string, input: PhraseStartInput) => void;
+} = {}) {
     const selections: StorySelection[] = [];
+    const starts: Array<[string, PhraseStartInput]> = [];
     const view = render(
         <StoryOutline
             view={fixtureView()}
             selection={DEFAULT_STORY_SELECTION}
             onSelect={(selection) => selections.push(selection)}
-            {...props}
+            // Each prop is spread ONLY when the caller passed it: `{...props}` would hand the rail an explicit
+            // `undefined` for the verbs, which is the ABSENT-prop case the rail treats as "no press offered". The
+            // start verb defaults to a counter so a case can read the body the form sent.
+            {...(phrases === undefined ? {} : { phrases })}
+            {...(onCreatePhrase === undefined ? {} : { onCreatePhrase })}
+            {...(onRemovePhrase === undefined ? {} : { onRemovePhrase })}
+            {...(onStartPhrase === undefined
+                ? { onStartPhrase: (key: string, input: PhraseStartInput) => starts.push([key, input]) }
+                : { onStartPhrase })}
         />
     );
 
-    return { ...view, selections };
+    return { ...view, selections, starts };
 }
 
-describe("StoryOutline — the Author's phrase is a rail row (AC2)", () => {
-    it('lists the custom after the three presets, titled as the catalog titled it', () => {
+describe('StoryOutline — the workspace ships three phrase kinds (WORKSPACE)', () => {
+    it('lists the three presets, and no row for a custom kind the workspace still carries', () => {
         const { container } = mount({ phrases: [PHRASE_CUSTOM_ROW] });
 
-        // S2 (2026-11-29) — NO ROW WEARS A PHRASE NUMBER. The chip printed `Phrase 1`/`Phrase 2`/`Phrase 3` beside
-        // the name; the rail is a tree of instances now, so the name IS the row's identity and a number beside it
-        // would be a second, contradicting claim about the same row. The custom row never had one, and now nothing
-        // does — which is why the four rows differ only by their titles.
+        // NO ROW WEARS A PHRASE NUMBER either: the chip printed `Phrase 1/2/3`, the rail is a tree of instances now,
+        // and a number beside a name would be a second, contradicting claim about the same row (AC4).
+        // WORKSPACE LABEL (2026-11-30) — and the three rows print their PHRASE IDS. This rail is the kind-level
+        // fallback (no instance rows in the frame), and a row with no label is named by the key the routes address —
+        // the same string the projection answers for an instance nobody named (`story-nav.phraseLabel`).
         expect(phraseRows(container)).toEqual([
-            { name: 'Summary', hasIndex: false },
-            { name: 'Plotlines', hasIndex: false },
-            { name: 'Narrative', hasIndex: false },
-            { name: 'World Bible', hasIndex: false }
+            { name: 'summary', hasIndex: false },
+            { name: 'plotlines', hasIndex: false },
+            { name: 'narrative', hasIndex: false }
         ]);
-
-        // Its accessible name is the catalog's word, so a keyboard Author hears the phrase they added and not a
-        // panel key.
-        expect(screen.getByRole('button', { name: /World Bible/ })).toBeTruthy();
+        // The custom kind is absent from the accessible names as well as from the row list — a screen reader never
+        // hears a phrase the content area cannot open.
+        expect(screen.queryByRole('button', { name: /World Bible/ })).toBeNull();
     });
 
-    it('lists nothing but the presets while the catalog read is missing, refused, or empty', () => {
+    it('lists the same three rows while the catalog read is missing, refused, or empty', () => {
+        // `null` is "unknown" and `[]` is "this workspace has no rows of its own"; neither may empty the rail,
+        // because the three kinds are the platform's, not this workspace's.
         for (const catalog of [undefined, null, []]) {
             const { container } = mount({ phrases: catalog });
 
-            expect(phraseRows(container).map((row) => row.name)).toEqual(['Summary', 'Plotlines', 'Narrative']);
+            // WORKSPACE LABEL (2026-11-30) — the keys, not the titles: an unlabeled rail row prints its phrase id
+            // (`story-nav.phraseLabel`), which is what all three of these rows are (no instance read has landed).
+            expect(phraseRows(container).map((row) => row.name)).toEqual(['summary', 'plotlines', 'narrative']);
         }
     });
 
-    it('gives the custom row no Seed child, because a phrase with no loop has no Seed to open', () => {
-        const { container } = mount({ phrases: [PHRASE_CUSTOM_ROW] });
-
-        expect(container.querySelector('#outline-children-world-bible')).toBeNull();
-        expect(container.querySelectorAll('[data-testid="outline-seed"]')).toHaveLength(3);
-    });
-
-    it('selects the phrase by its catalog key, which is the key every route addresses', () => {
-        const { container, selections } = mount({ phrases: [PHRASE_CUSTOM_ROW] });
-        const row = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find((element) =>
-            element.textContent?.includes('World Bible')
-        )!;
-
-        fireEvent.click(row);
-
-        expect(selections).toEqual([{ panel: 'world-bible' }]);
-    });
-
-    it('keeps folding a custom row with the same disclosure the presets use', () => {
-        const { container } = mount({ phrases: [PHRASE_CUSTOM_ROW] });
-        const row = screen.getByRole('button', { name: /World Bible/ });
-
-        // `aria-expanded` is always present and current (the rail's rule for every phrase header, so a reader's
-        // announced state never goes stale mid-fold), and `aria-controls` names a list only while that list is in
-        // the DOM — a custom phrase has no rows, so the IDREF is absent rather than pointing at nothing.
-        expect(row.getAttribute('aria-expanded')).toBe('true');
-        expect(row.getAttribute('aria-controls')).toBeNull();
-        expect(container.querySelector('#outline-children-world-bible')).toBeNull();
-    });
-});
-
-describe('StoryOutline — the verbs on the phrase rows (AC2)', () => {
-    it('offers remove only on the custom row, and only where the host binds the verb', () => {
+    it('offers no add-phrase form and no remove affordance, even where the host wires both verbs', () => {
+        const onCreatePhrase = vi.fn();
         const onRemovePhrase = vi.fn();
-        const { container } = mount({ phrases: [PHRASE_CUSTOM_ROW], onRemovePhrase });
-
-        expect(
-            Array.from(container.querySelectorAll<HTMLElement>('.outline-remove')).map((row) =>
-                row.getAttribute('aria-label')
-            )
-        ).toEqual(['Remove World Bible phrase']);
-
-        fireEvent.click(screen.getByTestId('outline-remove-world-bible'));
-
-        expect(onRemovePhrase.mock.calls).toEqual([['world-bible']]);
-    });
-
-    it('offers no remove for a preset, whose route would answer with a refusal', () => {
         const { container } = mount({
-            // The full catalog answer: the three presets (unflagged) plus the workspace's one custom row.
+            // The full catalog answer — three presets plus the workspace's custom row — and BOTH verbs bound, which
+            // is the state that used to draw "+ phrase" and a `Remove World Bible` button.
             phrases: [...PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW],
-            onRemovePhrase: vi.fn()
+            onCreatePhrase,
+            onRemovePhrase
         });
 
-        expect(container.querySelector('#outline-remove-summary')).toBeNull();
-        expect(container.querySelectorAll('.outline-remove')).toHaveLength(1);
-    });
-
-    it('shows no affordance at all when the shell wires no verb', () => {
-        const { container } = mount({ phrases: [PHRASE_CUSTOM_ROW] });
-
-        expect(container.querySelector('.outline-remove')).toBeNull();
         expect(container.querySelector('[data-testid="outline-add-phrase"]')).toBeNull();
-    });
-});
-
-describe('StoryOutline — the add-phrase form (AC2)', () => {
-    /** Opens the form and returns the three fields plus its controls. */
-    function openForm() {
-        fireEvent.click(screen.getByTestId('outline-add-phrase'));
-
-        return {
-            key: screen.getByTestId('outline-phrase-key') as HTMLInputElement,
-            title: screen.getByTestId('outline-phrase-title') as HTMLInputElement,
-            description: screen.getByTestId('outline-phrase-description') as HTMLInputElement,
-            create: screen.getByTestId('outline-phrase-create')
-        };
-    }
-
-    it('refuses a phrase with no key or no title, and sends nothing', () => {
-        const onCreatePhrase = vi.fn();
-        mount({ phrases: [PHRASE_CUSTOM_ROW], onCreatePhrase });
-
-        const fields = openForm();
-
-        fireEvent.change(fields.key, { target: { value: '   ' } });
-        fireEvent.click(fields.create);
-
-        expect(screen.getByTestId('outline-add-phrase-error').textContent).toBe('a phrase needs a key and a title');
+        expect(container.querySelector('[data-testid="outline-phrase-key"]')).toBeNull();
+        expect(container.querySelector('[data-testid="outline-phrase-create"]')).toBeNull();
+        expect(container.querySelector('#outline-remove-summary')).toBeNull();
+        expect(container.querySelector('[data-testid="outline-remove-world-bible"]')).toBeNull();
+        expect(container.querySelectorAll('.outline-remove')).toHaveLength(0);
+        // A bound verb costs the rail nothing: the store's `createPhrase`/`removePhrase` and their routes stay, and
+        // nothing on the rail presses them.
         expect(onCreatePhrase.mock.calls).toEqual([]);
-
-        fireEvent.change(fields.title, { target: { value: 'Themes' } });
-        fireEvent.change(fields.key, { target: { value: '' } });
-        fireEvent.click(fields.create);
-
-        expect(screen.getByTestId('outline-add-phrase-error').textContent).toBe('a phrase needs a key and a title');
-        expect(onCreatePhrase.mock.calls).toEqual([]);
+        expect(onRemovePhrase.mock.calls).toEqual([]);
     });
 
-    it('refuses a key that already has a row — a preset key and a custom key alike', () => {
-        const onCreatePhrase = vi.fn();
-        // The rail's own row keys are the collision list, so "a row already exists" is the SAME fact the rail
-        // printed rather than a second list the form could drift away from.
-        mount({ phrases: [...PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW], onCreatePhrase });
+    // W-DESK C3 (2026-11-29) — THE KINDS ON OFFER ARE THE THREE PRESETS, and the catalog still decides the rest.
+    // This test used to pin "custom rows included": the form listed every enabled catalog row, which is the rule that
+    // let a workspace's legacy fourth kind reach an Author as a START option. Pressing Start on it made another row
+    // of a kind the desk no longer lists, pans, or judges — the blank surface C3 names. What P15 actually asked for
+    // survives: the catalog supplies the order, the titles, and WHICH of the three this build has (a server with no
+    // `narrative` kind gets no option for it), and a persisted fourth row is read without being offered.
+    it('feeds the start form from the three presets, in the catalog’s order, and offers no fourth kind (C3 / P15)', () => {
+        const { container, starts } = mount({ phrases: [...PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW] });
 
-        const fields = openForm();
+        // THE ONE ADD VERB LEFT starts an INSTANCE of a kind, and the kinds it can name are the presets.
+        fireEvent.click(container.querySelector('[data-testid="outline-start-instance"]') as HTMLElement);
 
-        fireEvent.change(fields.title, { target: { value: 'Another Bible' } });
+        const kindSelect = container.querySelector('[data-testid="outline-instance-kind"]') as HTMLSelectElement;
 
-        for (const taken of ['summary', 'world-bible']) {
-            fireEvent.change(fields.key, { target: { value: taken } });
-            fireEvent.click(fields.create);
-
-            expect(screen.getByTestId('outline-add-phrase-error').textContent).toBe(
-                'that key already has a row on the rail'
-            );
-        }
-
-        expect(onCreatePhrase.mock.calls).toEqual([]);
-    });
-
-    it('sends the trimmed phrase, and omits a description the Author left blank', () => {
-        const onCreatePhrase = vi.fn();
-        const { container } = mount({ phrases: [PHRASE_CUSTOM_ROW], onCreatePhrase });
-
-        const fields = openForm();
-
-        fireEvent.change(fields.key, { target: { value: '  themes  ' } });
-        fireEvent.change(fields.title, { target: { value: ' Themes ' } });
-        fireEvent.change(fields.description, { target: { value: '   ' } });
-        fireEvent.click(fields.create);
-
-        expect(onCreatePhrase.mock.calls).toEqual([[{ key: 'themes', title: 'Themes' }]]);
-        // The form closes itself: the row that arrives is the receipt, and a field left open would invite the
-        // same phrase twice.
-        expect(container.querySelector('[data-testid="outline-add-phrase-form"]')).toBeNull();
-    });
-
-    it('keeps the description it was given, trimmed, in the create input', () => {
-        const onCreatePhrase = vi.fn();
-        const { container } = mount({ phrases: null, onCreatePhrase });
-
-        const fields = openForm();
-
-        fireEvent.change(fields.key, { target: { value: 'world-bible' } });
-        fireEvent.change(fields.title, { target: { value: 'World Bible' } });
-        fireEvent.change(fields.description, { target: { value: '  the rules nothing may break  ' } });
-        fireEvent.click(fields.create);
-
-        expect(onCreatePhrase.mock.calls).toEqual([
-            [{ key: 'world-bible', title: 'World Bible', description: 'the rules nothing may break' }]
+        expect(
+            Array.from(kindSelect.querySelectorAll('option')).map((option) => [option.value, option.textContent])
+        ).toEqual([
+            ['summary', 'Summary Phrase'],
+            ['plotlines', 'Plotlines Phrase'],
+            ['narrative', 'Narrative Phrase']
         ]);
-        // With the catalog unread the form is still the desk's one way to add a phrase, and `world-bible` is not
-        // a row the desk knows, so nothing is refused.
-        expect(container.querySelector('[data-testid="outline-add-phrase-error"]')).toBeNull();
+        // THE PERSISTED ROW IS TOLERATED, NOT OFFERED: it costs the form nothing (no crash, no option, no press), and
+        // the desk never invents a key the catalog did not name either.
+        expect(kindSelect.value).toBe('summary');
+        expect(Array.from(kindSelect.querySelectorAll('option')).map((option) => option.value)).not.toContain(
+            'world-bible'
+        );
+
+        // A PRESET START IS STILL THE FORM'S BUSINESS, Seed and all: the pasted text is the phrase's own Seed, sent
+        // as the route's `custom` arm on a kind whose Seed the crew would otherwise compose (C5).
+        fireEvent.change(container.querySelector('[data-testid="outline-instance-kind"]') as HTMLElement, {
+            target: { value: 'narrative' }
+        });
+        fireEvent.change(container.querySelector('[data-testid="outline-instance-seed"]') as HTMLElement, {
+            target: { value: 'The sea keeps a register of every name it has taken.' }
+        });
+        fireEvent.click(container.querySelector('[data-testid="outline-instance-start"]') as HTMLElement);
+
+        expect(starts).toEqual([
+            ['narrative', { source: 'custom', text: 'The sea keeps a register of every name it has taken.' }]
+        ]);
     });
 
-    it('cancels without a word to the server', () => {
-        const onCreatePhrase = vi.fn();
-        const { container } = mount({ phrases: [PHRASE_CUSTOM_ROW], onCreatePhrase });
+    it('offers only the presets this build actually has, in the server’s order (P15)', () => {
+        // A server that ships no `narrative` kind gets no Narrative option, and the order is the catalog's, not a
+        // desk constant: this is the half of P15 that survives the C3 filter — the catalog still chooses.
+        const { container } = mount({
+            phrases: [
+                { ...PHRASE_CATALOG_ROWS[1]!, order: 1 },
+                { ...PHRASE_CATALOG_ROWS[0]!, order: 2 },
+                PHRASE_CUSTOM_ROW
+            ]
+        });
 
-        const fields = openForm();
+        fireEvent.click(container.querySelector('[data-testid="outline-start-instance"]') as HTMLElement);
 
-        fireEvent.change(fields.key, { target: { value: 'themes' } });
-        fireEvent.click(screen.getByTestId('outline-phrase-cancel'));
-
-        expect(onCreatePhrase.mock.calls).toEqual([]);
-        expect(container.querySelector('[data-testid="outline-add-phrase-form"]')).toBeNull();
+        expect(
+            Array.from(
+                (container.querySelector('[data-testid="outline-instance-kind"]') as HTMLSelectElement).querySelectorAll(
+                    'option'
+                )
+            ).map((option) => [option.value, option.textContent])
+        ).toEqual([
+            ['plotlines', 'Plotlines Phrase'],
+            ['summary', 'Summary Phrase']
+        ]);
     });
 });

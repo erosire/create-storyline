@@ -13,8 +13,8 @@
 // `the clean Summary the Accept control hangs on` below. In one line: the Summary accept opens when a CLEAN
 // Summary exists (a complete reviewed selection, or the one the Author chose); open Critic findings and open
 // queue tasks are no longer blockers — they are counted into the sentence the control prints under itself,
-// because the accept voids the findings and closes the tasks. The Goal (U-16), the Ideas tray (L-7a), the
-// phrase read and a live Writer (R4) still hold it shut, and an incomplete selection answers with ONE
+// because the accept voids the findings and closes the tasks. The Goal (U-16), the phrase read and a live Writer
+// (R4) still hold it shut, and an incomplete selection answers with ONE
 // gap-naming reason rather than the old findings/task list.
 //
 // D-67/D-68 add a second set of those rules — WHICH text the Summary tab prints, which number belongs beside
@@ -95,7 +95,8 @@ function grouped(overrides: Partial<PhraseView> = {}, storyOverrides: Partial<St
     return { ...view, story: { ...view.story, ...storyOverrides } };
 }
 
-/** Phase ①, Goal passing, Ideas tray empty — the frame the gate is asked about. */
+/** Phase ①, Goal passing, the round settled — the frame the gate is asked about (an undecided Idea rides the
+ *  view and decides nothing; IDEAS, 2026-11-29). */
 function signOffFrame(view: StoryViewData): StoryViewData {
     return {
         ...view,
@@ -525,9 +526,9 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(gate.reasons).toEqual([]);
         // THE WHOLE SENTENCE, every conditional clause at once, in the order the acts happen.
         expect(gate.statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
                 ', voids 1 open finding on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
-                ' leaves 2 blocked tasks for you, and starts Plotlines from the compiled Summary (D-72).'
+                ' leaves 2 blocked tasks for you, and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
         // THE OVERSTATEMENT IT CAN NO LONGER MAKE: the read carries 6 queue rows and the queue is 4 open rows
         // wide, and neither number may appear in the "closes" clause — only the 2 the sweep moves.
@@ -542,8 +543,8 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(blockedOnly.canLock).toBe(true);
         expect(blockedOnly.reasons).toEqual([]);
         expect(blockedOnly.statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', leaves 1 blocked task for you, and starts Plotlines from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
+                ', leaves 1 blocked task for you, and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
     });
 
@@ -607,8 +608,8 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(gate.canLock).toBe(true);
         expect(gate.reasons).toEqual([]);
         expect(gate.statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', voids 4 open findings on the Summary phrase, and starts Plotlines from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
+                ', voids 4 open findings on the Summary phrase, and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
         // THE TOO-LOW NUMBER THE OLD CODE PRINTED, and the every-row-in-the-read number it could never print:
         // the clause names what the click discards, which is neither of those.
@@ -647,8 +648,8 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
 
         // And the clause goes with it: the sentence states only the acts that really happen.
         expect(lockCheck(signOffFrame(mixed)).statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', and starts Plotlines from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
+                ', and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
     });
 
@@ -673,8 +674,8 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         expect(gate.canLock).toBe(true);
         expect(gate.reasons).toEqual([]);
         expect(gate.statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', closes 1 open task in the queue as wontfix, and starts Plotlines from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
+                ', closes 1 open task in the queue as wontfix, and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
     });
 
@@ -767,9 +768,9 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         // the click voids even though it never held the sign-off) and its two unfinished tasks (`claimed`,
         // `open`), with the Phrase 2 promise the control's label makes.
         expect(gate.statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
                 ', voids 3 open findings on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
-                ' and starts Plotlines from the compiled Summary (D-72).'
+                ' and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
 
         const clean = lockCheck(signOffFrame(grouped()));
@@ -779,8 +780,8 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         // Nothing open on the book, so neither leftover clause is printed: the line states only the acts that
         // really happen, and never an empty "voids 0 findings".
         expect(clean.statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', and starts Plotlines from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
+                ', and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
     });
 
@@ -922,10 +923,13 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
             ]);
         });
 
-        it('still refuses while this phase\u2019s Ideas tray is not empty, and ignores another phase\u2019s (L-7a, D-36)', () => {
-            // AC4, and the server fact behind it: `routes.ts:POST /stories/:id/lock` refuses with an undecided
-            // Idea in the tray, so this is one blocker R2 may NOT relax — and it is phase-scoped, which the
-            // chapter-phase Ideas the fixtures carry never are.
+        it('signs off over an undecided Idea in THIS phase, and never read another phase’s (IDEAS, 2026-11-29)', () => {
+            // IDEAS (2026-11-29) — THIS TEST USED TO BE THE OPPOSITE ONE: "still refuses while this phase's Ideas
+            // tray is not empty (L-7a, D-36)", justified by `routes.ts:POST /stories/:id/lock` refusing over an
+            // undecided Idea. That refusal is gone from the server twice over — `loop/status.ts` dropped the two
+            // `idea_selection` arms and `engine.ts:lockPhase` dropped the matching refusal
+            // (`shared/types.ts:66-71`) — so the desk's group bar, which was never the clause that mentioned
+            // Ideas, is now the WHOLE answer on this frame.
             const clean = reviewedFrame('ready');
             const [proposal] = fixtureIdeas().filter((idea) => idea.state === 'proposed');
             const tray: StoryViewData = {
@@ -938,13 +942,13 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
 
             const gate = lockCheck(tray);
 
-            expect(gate.canLock).toBe(false);
-            expect(gate.reasons).toEqual([
-                '1 Idea still in the tray — each must be selected, discarded, or deferred first (L-7a)'
-            ]);
+            // THE GATE IS CLEAR WITH THE UNDECIDED ROW ON SCREEN — the row is internal evidence, not a blocker.
+            expect(gate.canLock).toBe(true);
+            expect(gate.reasons).toEqual([]);
 
-            // The same book with the tray DECIDED opens, and the fixture's `chapters`-phase Ideas never held it.
-            expect(lockCheck({ ...tray, ideas: clean.ideas }).canLock).toBe(true);
+            // AND THE SAME BOOK WITHOUT IT, byte-identical: the Idea contributed no line to remove, rather than a
+            // line that is now filtered out on the way to the screen.
+            expect(lockCheck({ ...tray, ideas: clean.ideas })).toEqual(gate);
         });
     });
 
@@ -969,7 +973,7 @@ describe('story-contract — the sign-off gate cannot claim a grouped book is re
         // is the clause about the accept's COUNTS: those read the phrase rows, and a sampling book has none, so its
         // sentence is the short D-72 one rather than the grouped book's "voids N findings and closes M tasks".
         expect(lockCheck(sampling).statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Plotlines from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36), and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
     });
 });

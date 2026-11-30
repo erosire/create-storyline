@@ -28,7 +28,7 @@ import { formatElapsed, isLiveRun, panelDissent } from './story-contract';
 // R4 — the phrase mark comes from the rail's OWN vocabulary list, so "Phrase 2 — Plotlines" is one string in the
 // desk. The projection ships a phrase KEY (`api.ts:RunPhraseKey`), never a label: a rail that renumbers cannot
 // leave the crew panel printing the old number.
-import { phraseLabel, phraseSpecFor } from './story-nav';
+import { phraseTitle, phraseSpecFor } from './story-nav';
 // T4 — the catalog rows travel as wire data so a custom phrase's mark shows its title; see `phraseMark`.
 import type { PhraseCatalogEntry, ProjectedRun, RunPhraseKey } from '../api';
 import type { RoleKind, Template } from '../../types';
@@ -81,7 +81,10 @@ function phraseMark(
 
     if (phrase !== undefined) {
         return {
-            text: phraseLabel(phrase),
+            // T5 / T7 C2 — the chip carries a `phrase_key` and no instance id (a crew listing attributes a THREAD, not
+            // a row), so the one naming rule answers with its id fallback here; only a spec that really holds an
+            // instance `label` prints a name, and this surface never invents an association the wire did not send.
+            text: phraseTitle(phrase),
             title: `which phrase this thread belongs to, read off the group rows it holds or the phrase its claim key is keyed on (R4, V-3)`,
             tone: key
         };

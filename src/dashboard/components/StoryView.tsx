@@ -27,7 +27,6 @@ import { ItemsPane } from './ItemsPane';
 import { LocationsPane } from './LocationsPane';
 import { CompletionPrompt } from './CompletionPrompt';
 import { GoalPanel } from './GoalPanel';
-import { IdeasTray } from './IdeasTray';
 import { PlotlineChapters } from './PlotlineChapters';
 import { PlotlinesPane } from './PlotlinesPane';
 // T-W4 — Phrase ②'s surface (the brief, the chapter entries and the entry pane) and the Summary column's handoff card.
@@ -42,7 +41,7 @@ import { SummaryGroupPane } from './SummaryGroupPane';
 import { SummaryOverviewPane } from './SummaryOverviewPane';
 import { SummaryPane } from './SummaryPane';
 import { PhaseControls } from './story-phase-controls';
-import { ContinuityPane, DigestPane, PhraseFindings, SeedPane, SettingsPane } from './story-folders';
+import { PhraseFindings, SettingsPane } from './story-folders';
 import {
     ALL_STORY_PHRASES,
     // R10 — the crew line's words come from the rail's vocabulary, exactly as `CrewPanel`'s mark does.
@@ -54,11 +53,11 @@ import {
     narrativeGroupFocus,
     plotlineGroupFocus,
     // T4 (AC1c/AC2) — the phrase pane's own findings filter, and the pair that titles a CUSTOM phrase's pane.
-    phraseFindings,
-    phraseLabel,
     phrasePaneTitle,
+    // T5 / T7 C2 — the Seed panes' spec comes off the ROW the selection addresses, so an instance the Author named
+    // prints its label in the heading and prose exactly as the rail row does.
+    phraseSurfaceSpec,
     phraseSpecFor,
-    phraseTitleFor,
     recommendedRevisionId,
     selectionExists,
     summaryGroupFocus,
@@ -102,10 +101,22 @@ import type { WorkspaceKnowledgeFrame } from '../api';
 // that titles a custom row reads the same catalog the rail listed it from.
 import type { PhraseCatalogEntry } from '../api';
 
-/** D-2a/L-34/L-37a: awaiting the Author is calm, stalled is urgent — and neither is an error. */
+/**
+ * D-2a/L-34/L-37a: awaiting the Author is calm, stalled is urgent — and neither is an error.
+ *
+ * IDEAS (2026-11-29) — A LEGACY `idea_selection` HOLD IS NOT AN AUTHOR WAIT, so it does not take the calm
+ * "awaiting the Author" colour. The badge's own words are `crew working` (`story-contract.storyStatusLabel`), the
+ * header files the book under Working (`TopBar.tsx:countWaits`) and its row paints `running`
+ * (`StoriesPanel.pendingTone`); the neutral activity colour is the same call, and it is the one this rule already
+ * answers for a book the loop is simply running. Real waits — a sign-off, an approval, drained leftovers — keep
+ * the calm colour, because those really are the Author's.
+ */
 function statusClass(status: string, pendingKind: string): string {
     if (status === 'pending' && pendingKind === 'stalled') {
         return 'sv-status-stalled';
+    }
+    if (status === 'pending' && pendingKind === 'idea_selection') {
+        return 'sv-status-ready';
     }
     if (status === 'pending') {
         return 'sv-status-awaiting';
@@ -290,17 +301,31 @@ export function StoryView({
     // what `PhraseSeedPane` prints from that phrase's own read. A KNOWLEDGE panel is not a phrase, so the rail never
     // offers it a Seed row, and `KnowledgePane` already falls back to the whole subdirectory for a ref it cannot
     // resolve, so leaving it ungated is the honest fallback rather than a blank content area.
-    const seedPhrase = seedOpen ? ALL_STORY_PHRASES.find((candidate) => candidate.key === active.panel) : undefined;
-    // T4 (AC2b) — is the rail standing on a phrase the AUTHOR created? `phraseSpecFor` answers a spec for a
-    // preset too, so the custom check is the flag itself, not the absence of a branch. With the catalog
-    // unread a custom panel key resolves to nothing and the pane falls through to its honest "no rows"
-    // wording rather than inventing a title. Declared AFTER `seedOpen` on purpose: the Seed leaf owns the
-    // content area whatever the panel, and both route flags defer to it.
-    const activePhraseSpec = phraseSpecFor(active.panel, phrases);
-    const customPhrasePane = activePhraseSpec?.custom === true && !seedOpen;
+    //
+    // T5 / T7 C2 — THE SEED PANES SEE THE INSTANCE, NOT JUST THE KIND. `seedKind` is the preset gate it always was
+    // (the desk ships three phrase kinds, so a Seed row exists only under one); `seedPhrase` is the SPEC the two
+    // panes print, and it resolves through `phraseSurfaceSpec` — the row this selection addresses (`StorySelection
+    // .phrase`, the id the rail's press carries) or the frame's focused row, falling back to the kind spec. That is
+    // what lets a labeled instance read its OWN label in the rail row, the Seed heading, the title bar and the
+    // pane's sentences, and an unnamed one read `summary · Seed` in all four.
+    const seedKind = seedOpen ? ALL_STORY_PHRASES.find((candidate) => candidate.key === active.panel) : undefined;
+    const seedPhrase = seedKind === undefined ? undefined : phraseSurfaceSpec(view, seedKind.key, { rowId: active.phrase });
+    // WORKSPACE (2026-11-29) — THE PHRASE SPECS ARE THE THREE KINDS THE DESK SHIPS. `phraseSpecFor` will answer a spec
+    // for a catalog row too, and this call deliberately does NOT pass the catalog: the rail lists the presets
+    // (`story-nav.railPhraseSpecs`), so a workspace that still carries a fourth kind — a book made before the upgrade
+    // — has no row to stand on, and a pane for a key nothing can navigate to is dead surface: a Requirements list and
+    // a findings section addressed to a lane the loop never signs off. A stale `?panel=world-bible` therefore resolves
+    // to no phrase pane at all, exactly as a retired folder key does. Declared AFTER `seedOpen` on purpose: the Seed
+    // leaf owns the content area whatever the panel, and both route flags defer to it.
+    const activePhraseSpec = phraseSpecFor(active.panel);
     // T4 (AC1c) — every PHRASE pane lists its own findings, and only its own: presets and customs alike,
     // overview and addressed child alike (a group row is still Summary-phrase business). The Seed leaf and
-    // the folders/knowledge panes are not phrase work surfaces, so they get no list.
+    // the knowledge panes are not phrase work surfaces, so they get no list.
+    //
+    // WORKSPACE (2026-11-29) — the same gate now also mounts the phrase's REQUIREMENTS (`GoalPanel`): the criteria
+    // and the findings answer one question — "what does this phrase still owe?" — so they appear together at the
+    // foot of every phrase pane and nowhere else. The CUSTOM pane this gate used to feed is gone with the custom
+    // kinds, so the `customPhraseFlag` it computed has no surface left to choose and is gone with it.
     const phraseFindingsPane = activePhraseSpec !== undefined && !seedOpen;
 
     return (
@@ -351,21 +376,27 @@ export function StoryView({
                 {/* U-25 — THE SEED PANES, ONE PER PHRASE. `panel:'seed'` is gone from the nav model, so the Seed opens
                     through its phrase: Phrase ①'s row shows the Author's idea (the P5 badge, the Editor's accepted
                     brief, the D-3b measure), Phrase ②'s row shows the text THAT phrase was started from — never the
-                    Author's idea, which is the defect the request named. Both are read-only: the desk has no Seed
-                    write verb for Phrase ①, and D-72 forbids re-seeding a started phrase. */}
-                {seedPhrase === undefined ? null : seedPhrase.key === 'summary' ? (
-                    <SeedPane view={view} phrase={seedPhrase} />
-                ) : (
-                    <PhraseSeedPane
-                        view={view}
-                        actions={actions}
-                        phrase={seedPhrase}
-                        // S2 (2026-11-29) — the rail row that opened this Seed may have PICKED a Seed source
-                        // (its "+ from this Seed" press, `story-nav.railSpawnTarget`). It rides the selection,
-                        // not the frame, so the pane sees exactly the press that focused it - and only as a
-                        // default: the Author can still change the select.
-                        seedFrom={active.seedFrom}
-                    />
+                    Author's idea, which is the defect the request named.
+
+                    SEED-ONE-PRESS (2026-11-30) — ONE CARD, and the premise sheet lives INSIDE it now. The two panes used
+                    to be stacked: `SeedPane` printed the workspace premise above `PhraseSeedPane`, so the Summary's Seed row
+                    showed two cards about one Seed — one of them titled “Seed”, neither of them the field the Author
+                    came to type in. The leaf owns the row now, and `PhraseSeedPane` renders the same sheet (the same
+                    component, the same D-67/D-76 selectors) under its own collapsed “where this Seed came from” line.
+                    Nothing was dropped; the duplicate heading is. */}
+                {seedPhrase === undefined ? null : (
+                    <>
+                        <PhraseSeedPane
+                            view={view}
+                            actions={actions}
+                            phrase={seedPhrase}
+                            // S2 (2026-11-29) — the rail row that opened this Seed may have PICKED a Seed source
+                            // (its "+ from this Seed" press, `story-nav.railSpawnTarget`). It rides the selection,
+                            // not the frame, so the pane sees exactly the press that focused it - and only as a
+                            // default: the Author can still change the select.
+                            seedFrom={active.seedFrom}
+                        />
+                    </>
                 )}
 
                 {active.panel === 'summary' && !seedOpen ? (
@@ -410,9 +441,11 @@ export function StoryView({
                             )
                         ) : (
                             <SummaryPane
-                                // U2 - the heading names the instance the rail focused ("Summary 2"), or the kind
-                                // word with no focus; the pane itself takes no frame, so the word is passed in.
-                                paneTitle={phrasePaneTitle(view, 'summary', 'Summary')}
+                                // U2 / T10 — the heading is the one naming rule: the focused instance's projected label
+                                // ("Summary 2"), else the PHRASE ID (`summary`). The pane takes no frame, so the word is
+                                // passed in — and it is passed in as NOTHING, because a caller-supplied word was the
+                                // second authority over the name the rail above already prints.
+                                paneTitle={phrasePaneTitle(view, 'summary')}
                                 story={story}
                                 summary={view.summary}
                                 revisions={revisions}
@@ -578,7 +611,12 @@ export function StoryView({
                             // instance read in the frame the helper answers `undefined` and the pane lists everything
                             // it always listed (`story-contract.findingsForPhraseInstance`'s fallback).
                             phraseId={focusedPhraseInstanceId(view, 'narrative')}
-                            title={phrasePaneTitle(view, 'narrative', 'Chapters')}
+                            // T10 / R3 — and the heading is the ONE naming rule, with no caller-supplied word: the
+                            // focused Narrative instance's label when the frame has one, otherwise the PHRASE ID
+                            // (`narrative`). This used to pass `'Chapters'` as the fallback, which named the artifact
+                            // class while the rail row above it named the phrase — the two-names-for-one-thing defect
+                            // the same helper was written to stop, and the reason the parameter no longer exists.
+                            title={phrasePaneTitle(view, 'narrative')}
                             onlyChapterRef={active.ref}
                         />
                         {/* T6 — the close-out half moved into `PhaseThreeControls`, because phase 3 gained a second
@@ -653,11 +691,32 @@ export function StoryView({
                     )
                 ) : null}
 
-                {active.panel === 'continuity' ? <ContinuityPane view={view} /> : null}
-                {active.panel === 'goal' ? (
+                {/* WORKSPACE (2026-11-29) — THE FOLDERS ARE GONE, and each removal is a rule, not a deletion:
+                      CONTINUITY — its rows were the crew's findings and the phrase panes' own marks, restated in a
+                        second place the Author never opened;
+                      IDEAS — the whole surface: the folder, the tray, the rail mark
+                        (`story-nav.storyAttention`) and the queue's idea row are all gone, so nothing on the desk
+                        offers an Idea to decide and there is no tray to keep open;
+                      DIGEST — a second telling of what the phrase panes already print;
+                      GOAL — not deleted but MOVED: the Goal is the phrase's Requirements now, and it rides inside
+                        each phrase pane below (see the `GoalPanel` mount), because "what has to be true before this
+                        phrase is final" is a question about the phrase under the cursor, not about the book.
+                    A selection that still names a removed panel resolves through `STORY_FOLDERS`/`selectionTitle`
+                    to nothing and renders no pane — which is the honest outcome for a deep link to a surface the
+                    desk no longer has. */}
+
+                {/* WORKSPACE (2026-11-29) — THE PHRASE'S REQUIREMENTS, mounted where the phrase's work is. The gate is
+                    the findings gate (`activePhraseSpec !== undefined && !seedOpen`) on purpose: both lists answer
+                    "is this a phrase work surface?", and a pane that shows what the phrase still owes its crew
+                    (findings) without showing what it owes its bar (the criteria) is half an answer. `phraseKey` is
+                    what picks the LEVEL — the Summary's C-14/C-15, the Plotlines' own set, phase ③'s chapter levels
+                    plus the whole-Story bar (`GoalPanel.phraseRequirementLevels`) — so the panel never prints another
+                    phrase's criteria beside these rows. */}
+                {activePhraseSpec !== undefined && !seedOpen ? (
                     <GoalPanel
                         goal={view.goal.goal}
                         phase={story.phase}
+                        phraseKey={active.panel}
                         progress={view.goal.phase_progress}
                         failing={view.goal.failing}
                         chapterProgress={view.goal.chapter_progress}
@@ -675,70 +734,17 @@ export function StoryView({
                         }
                     />
                 ) : null}
-                {active.panel === 'ideas' ? (
-                    <IdeasTray
-                        ideas={view.ideas}
-                        phase={story.phase}
-                        onSelect={
-                            actions.selectIdea
-                                ? (ideaId) => void actions.selectIdea?.(story.id, ideaId, 'selected by the Author')
-                                : undefined
-                        }
-                        onDiscard={
-                            actions.discardIdea ? (ideaId) => void actions.discardIdea?.(story.id, ideaId) : undefined
-                        }
-                        onDefer={actions.deferIdea ? (ideaId) => void actions.deferIdea?.(story.id, ideaId) : undefined}
-                    />
-                ) : null}
-                {/* D7 (2026-11-29) — THE CUSTOM PHRASE PANE, WITH THE SENTENCE THE SERVER ACTUALLY ANSWERS.
-                    This pane used to claim a custom phrase "has no group rows, no entry rows", and that was
-                    FALSE: `POST /stories/:id/phrases/:key/start` materializes the entries the phrase's
-                    DEFINITION declares — pinned server-side at
-                    `packages/underload/storyline/src/server/api/custom-phrase-routes.test.ts:385-397`, where a
-                    start of `epilogue` writes `['aftermath','Aftermath',1,'']` and `['echo','Echo',7,'']`,
-                    scoped to that phrase, and `GET /stories/:id/phrases/<custom>` answers them. What a custom
-                    lane genuinely lacks is a LOOP, not rows: its catalog entry owns no phase
-                    (`custom-phrase-routes.test.ts:365-376`, `phase_opened: false`) and no crew work item, so
-                    nothing fills those entries by itself, and the Author fills them with the same group revise
-                    verb a Summary group's text uses (`api.ts:revisePhraseGroup`). The sentence below states the
-                    half that IS true — no pass writes this lane, so nothing fills itself — and points at the
-                    entries as fillable rows instead of denying they exist. It does not promise loop behavior a
-                    custom lane deliberately never gets.
-                    THE PANE PRINTS NO ENTRY LIST, and that is a decision rather than an oversight: nothing in
-                    this build renders a CUSTOM lane's entry rows. The grouped surface belongs to Phrase ②/③
-                    (`state.ts:refreshPhraseDetail` / `:refreshNarrativeDetail`, framed at
-                    `shell-binding.ts:134`), and a list here would need a renderer that does not exist yet — the
-                    phrase/loop area for these lanes is still moving, so the desk claims nothing it cannot show.
-                    It stays gated on the CATALOG FLAG, not on the panel missing a preset branch: a preset key
-                    never lands here even with the catalog unread, and a custom key whose catalog has not landed
-                    falls through to nothing rather than wearing a preset's clothes. */}
-                {customPhrasePane && activePhraseSpec !== undefined ? (
-                    <section className="sv-pane sv-phrase-custom" aria-label={`Phrase — ${activePhraseSpec.title}`}>
-                        <header className="sv-pane-head">
-                            <h3 className="sv-pane-title">{phraseLabel(activePhraseSpec)}</h3>
-                            <span className="sv-pane-badge">
-                                {activePhraseSpec.description ?? 'a phrase the Author added to this workspace'}
-                            </span>
-                        </header>
-                        {/* The copy, as one expression so the pin is one string: no apostrophes, because this is
-                            JSX text and the sentence is asserted verbatim (`StoryView.test.tsx`). */}
-                        <p className="sv-chapters-none">
-                            {'No loop pass writes a phrase the Author adds — a lane like this owns no phase, so ' +
-                                'nothing here fills itself. Its rows are the ones its definition declares: minted ' +
-                                'empty when you start the phrase, and filled by the same revise verb that rewrites ' +
-                                'a Summary group. Until you do, the findings under this phrase are the surface that moves.'}
-                        </p>
-                    </section>
-                ) : null}
                 {/* T4 (AC1b/AC1c) — THE FINDINGS FOLDER IS GONE, and the list it held lives inside every
                     phrase pane, filtered by the finding's own `phrase_key` (`story-nav.phraseFindings` — one
                     filter with the rail badge, so pane and rail cannot disagree about what ② still owes).
-                    This single route serves presets and customs alike; the Seed leaf and the folders are
-                    excluded by `phraseFindingsPane`, not by a panel list that would drift behind the rail. */}
+                    This single route serves every phrase; the Seed leaf and the knowledge panes are excluded by
+                    `phraseFindingsPane`, not by a panel list that would drift behind the rail. */}
                 {phraseFindingsPane ? (
                     <PhraseFindings view={view} phraseKey={active.panel} phrases={phrases} actions={actions} />
                 ) : null}
-                {active.panel === 'digest' ? <DigestPane view={view} /> : null}
+                {/* WORKSPACE (2026-11-29) — Settings is a DESTINATION OF THE WORKSPACE, not a folder under the
+                    phrases: it is the one panel that configures the thing the rail is standing in, so it stays
+                    reachable from the rail's destination row and renders beside nothing else. */}
                 {active.panel === 'settings' ? <SettingsPane view={view} actions={actions} /> : null}
             </div>
         </div>

@@ -106,15 +106,15 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
 
         // S2 (2026-11-29) — the rows wear the projection's labels (or the kind's title, which is what this
         // fixture's rail prints while no instance rows exist). No row prints a `Phrase N` word any more.
-        expect(screen.getAllByText('Summary').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('Plotlines').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('summary').length).toBeGreaterThan(0);
+        expect(screen.getAllByText('plotlines').length).toBeGreaterThan(0);
         expect(container.textContent).not.toContain('Phrase 1');
 
         // Plotlines is a rail row and Characters — which left the numbered rail — is a row of the KNOWLEDGE
         // section (T2: the workspace's three subdirectories), still one click and still the same
         // `{panel:'characters'}` selection. Chapters is not on the rail at all: it was not before this phase
         // either (the rail reaches it from a pane's own link), and T-W4 does not change that.
-        for (const shown of ['Plotlines', 'Characters']) {
+        for (const shown of ['plotlines', 'Characters']) {
             expect(screen.getAllByText(shown).length).toBeGreaterThan(0);
         }
 
@@ -134,13 +134,24 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
             Array.from(document.querySelectorAll<HTMLElement>('.outline-item--phrase')).map(
                 (row) => row.querySelector('.outline-name')?.textContent
             )
-        ).toEqual(['Summary', 'Plotlines', 'Narrative']);
+        ).toEqual(['summary', 'plotlines', 'narrative']);
 
-        // T4 (AC1) — THE FINDINGS ROW IS GONE, and this is the rail-level half of the move: the claims live inside
-        // the phrase panes that own them, so a folder row named `Findings` would be a row into a pane that no
-        // longer exists. The five folders that remain are the desk's, in rail order.
-        for (const folder of ['Continuity', 'Goal', 'Ideas', 'Digest', 'Settings']) {
-            expect(screen.getAllByText(folder).length).toBeGreaterThan(0);
+        // WORKSPACE (2026-11-29) — THE DESTINATIONS OUTSIDE THE PHRASES ARE THE WORKSPACE'S OWN. Continuity, Ideas
+        // and Digest restated what the phrase panes already print, and the Goal was not deleted but MOVED: it is a
+        // phrase's Requirements now, and it rides inside the phrase pane (`StoryView.tsx:684`). So the rail's folder
+        // list is `story-nav.STORY_FOLDERS` — Settings, one row, under the heading that says who it belongs to —
+        // beside the three Knowledge directories the section above owns.
+        expect(
+            Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).map(
+                (row) => row.querySelector('.outline-name')?.textContent
+            )
+        ).toEqual(['Characters', 'Locations', 'Items', 'Settings']);
+
+        // THE RETIRED WORDS ARE NOT ON THE RAIL AT ALL. A row is a promise that the content area opens something,
+        // and a deep link to any of these keys answers with an empty frame (`StoryView`'s retired-panel rule) —
+        // so a row here would be a press into nothing.
+        for (const retired of ['Continuity', 'Goal', 'Ideas', 'Digest']) {
+            expect(screen.queryByText(retired)).toBeNull();
         }
 
         expect(screen.queryByText('Findings')).toBeNull();
@@ -223,21 +234,28 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         );
 
         // The fixture waits on an Idea pick and has competing Summary drafts.
-        const ideas = Array.from(container.querySelectorAll<HTMLElement>('.outline-item')).find((element) =>
-            element.textContent?.includes('Ideas')
-        )!;
         const summary = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find((element) =>
-            element.textContent?.includes('Summary')
+            element.textContent?.includes('summary')
         )!;
 
-        expect(ideas.getAttribute('data-attention')).toBe('awaiting');
-        expect(ideas.getAttribute('title')).toContain('Idea');
+        // WORKSPACE (2026-11-29) — THE IDEAS ROW IS GONE, and C6 (2026-11-29) took the last Idea MARK with it: the
+        // `pending_kind:'idea_selection'` hold this fixture rides no longer draws a rail mark at all, because the
+        // press led to a phrase pane with no Ideas in it. So the Summary row's mark is the one the Author can act on
+        // — the competing drafts — and there is no Idea sentence behind it or beside it.
         expect(summary.getAttribute('data-attention')).toBe('awaiting');
         expect(summary.getAttribute('title')).toBe('choose a draft');
 
-        // The reason is a dot and a tooltip, not a paragraph of detail on the rail.
-        expect(ideas.querySelector('.outline-attention')).toBeTruthy();
-        expect(ideas.textContent).not.toContain('Critic proposed');
+        // The reason is still a dot and a tooltip, not a paragraph of detail on the rail (U-1c).
+        expect(summary.querySelector('.outline-attention')).toBeTruthy();
+        expect(summary.textContent).not.toContain('Critic proposed');
+
+        // And there is no tray row left to light: the queue is the decision surface, so a second place to pick an
+        // Idea — with its own awaiting dot competing with the phrase's — is the duplication this removes.
+        expect(
+            Array.from(container.querySelectorAll<HTMLElement>('.outline-item')).filter((element) =>
+                element.textContent?.includes('Ideas')
+            )
+        ).toHaveLength(0);
     });
 
     it('opens the phrase or the exact entry the Author clicked', () => {
@@ -253,15 +271,15 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         // A sampling book's rows are its Revisions (U1 keeps that rail for books the group model never took
         // over), and the row's ref is the draft's own id — the address the pane and the override both use.
         fireEvent.click(getByText('Revision 1'));
-        // T4 (AC1) — `Digest` replaces `Findings` as the folder this case clicks: the Findings row is off the
-        // rail, and the point of the case is the SHAPE of what a row emits (a bare panel, no ref), which any
-        // folder row can show.
-        const digestFolder = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).find(
-            (element) => element.textContent?.includes('Digest')
+        // WORKSPACE (2026-11-29) — `Settings` is the folder this case clicks (Digest and Findings are both off the
+        // rail now), and the point of the case is unchanged: the SHAPE of what a destination row emits is a bare
+        // panel with no ref, because a destination has no record behind it.
+        const workspaceFolder = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).find(
+            (element) => element.textContent?.includes('Settings')
         )!;
-        fireEvent.click(digestFolder);
+        fireEvent.click(workspaceFolder);
 
-        expect(selections).toEqual([{ panel: 'summary', ref: 'revision:rv-sum-a' }, { panel: 'digest' }]);
+        expect(selections).toEqual([{ panel: 'summary', ref: 'revision:rv-sum-a' }, { panel: 'settings' }]);
     });
 
     it('files each Writer round as a flat Revision 1…N entry with its outstanding-findings badge', () => {
@@ -292,7 +310,7 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         );
 
         const summary = Array.from(container.querySelectorAll<HTMLElement>('.outline-phase')).find((element) =>
-            element.textContent?.includes('Summary')
+            element.textContent?.includes('summary')
         )!;
 
         for (const label of ['Revision 1', 'Revision 2', 'Revision 3', 'Revision 4', 'Revision 5']) {
@@ -398,7 +416,7 @@ describe('StoryOutline — the phrase rail (U-4 / the phrase redesign)', () => {
         );
 
         const phrase = Array.from(container.querySelectorAll<HTMLElement>('.outline-phase')).find((element) =>
-            element.textContent?.includes('Summary')
+            element.textContent?.includes('summary')
         )!;
 
         // U-25 — exactly ONE child row while the groups are on their way: the phrase's Seed. It is not a row-shaped
@@ -706,7 +724,7 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
             />
         );
 
-        const summary = phraseHeader(container, 'Summary');
+        const summary = phraseHeader(container, 'summary');
         const group = summary.closest('.outline-phase')!;
 
         // Default EXPANDED: the rail the suite has always seen, and the header points at the list it governs —
@@ -786,7 +804,7 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
             <StoryOutline view={fixtureView()} selection={DEFAULT_STORY_SELECTION} onSelect={() => undefined} />
         );
 
-        const summary = phraseHeader(container, 'Summary');
+        const summary = phraseHeader(container, 'summary');
 
         expect(summary.getAttribute('aria-expanded')).toBe('true');
         expect(summary.getAttribute('aria-controls')).toBe('outline-children-summary');
@@ -809,9 +827,11 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
         // heading, between Phrases and Folders. The knowledge rows deliberately reuse the folder row's class
         // (`outline-item--folder`) because they are un-numbered one-click panes — the same claim the folders make —
         // and the count below is what catches a fourth subdirectory appearing without a wire kind behind it.
-        // T4 (AC1) takes `findings` out of the FOLDERS list (`story-nav.ts:STORY_FOLDERS`), so the section is five
-        // rows and the folder-class total is EIGHT — five folders + three knowledge subdirectories.
-        expect(container.querySelectorAll('.outline-item--folder')).toHaveLength(8);
+        // WORKSPACE (2026-11-29) — the FOLDERS list is down to Settings, so the folder-class total is FOUR: three
+        // knowledge subdirectories + one workspace destination (`story-nav.ts:STORY_FOLDERS`). Continuity, Goal,
+        // Ideas and Digest are not rows any more, which is the same removal the section above pins from the other
+        // direction.
+        expect(container.querySelectorAll('.outline-item--folder')).toHaveLength(4);
         expect(
             Array.from(container.querySelectorAll('[data-testid="outline-knowledge"] .outline-item--folder')).map(
                 (row) => row.querySelector('.outline-name')?.textContent
@@ -834,7 +854,7 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
         // T6 (2026-11-28) — THREE phrases now, and every one of them still carries its own Seed row: the promise this
         // file pins is that no phrase is Seed-less, and Phrase ③ inherits it from the phrase list rather than from a
         // branch (`seedChild()` is prepended to whatever children a phrase has).
-        expect(seedOwners()).toEqual(['Summary', 'Plotlines', 'Narrative']);
+        expect(seedOwners()).toEqual(['summary', 'plotlines', 'narrative']);
 
         fireEvent.click(summary);
 
@@ -848,7 +868,7 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
         expect(folderRows()).toEqual(foldersBefore);
         // T6 (2026-11-28) — the fold takes only the Summary's own rows: Phrase ②'s Seed AND Phrase ③'s Seed are still
         // there, in their own lists, in the rail's order.
-        expect(seedOwners()).toEqual(['Plotlines', 'Narrative']);
+        expect(seedOwners()).toEqual(['plotlines', 'narrative']);
 
         // Navigating to a folder does not unfold the phrase: the fold is the rail's own view state, and the
         // selection is a separate one (the same separation `aria-current` is pinned behind in the test above).
@@ -898,7 +918,7 @@ describe('StoryOutline — the phrase header is a disclosure control (U-21)', ()
 
         // The header is the Overview: clicking it clears the row ref, exactly as it clears a revision ref, so a
         // folded-and-reopened phrase never strands the content column on a group the Author left.
-        fireEvent.click(phraseHeader(container, 'Summary'));
+        fireEvent.click(phraseHeader(container, 'summary'));
 
         expect(selections).toEqual([{ panel: 'summary', ref: 'summary-group:grp-premise' }, { panel: 'summary' }]);
     });
@@ -951,7 +971,7 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
     /** The rail's Phrase ② header row — the row that carries the marks, found by name, never by index. */
     function plotlinesRow(container: HTMLElement): HTMLButtonElement {
         return Array.from(container.querySelectorAll<HTMLButtonElement>('.outline-item--phrase')).find(
-            (element) => element.querySelector('.outline-name')?.textContent === 'Plotlines'
+            (element) => element.querySelector('.outline-name')?.textContent === 'plotlines'
         )!;
     }
 
@@ -1181,7 +1201,7 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
             Array.from(container.querySelectorAll('.outline-item--phrase .outline-name')).map(
                 (name) => name.textContent
             )
-        ).toEqual(['Summary', 'Plotlines', 'Narrative']);
+        ).toEqual(['summary', 'plotlines', 'narrative']);
     });
 });
 
@@ -1298,7 +1318,7 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
     /** The Summary phrase's rows as (title, state mark, badge, score) — the whole list, so a reorder fails. */
     function rowsOfSummary(container: HTMLElement): Array<Array<string | null>> {
         const summary = Array.from(container.querySelectorAll<HTMLElement>('.outline-phase')).find((element) =>
-            element.textContent?.includes('Summary')
+            element.textContent?.includes('summary')
         )!;
 
         return Array.from(summary.querySelectorAll<HTMLElement>('.outline-child')).map((row) => [
@@ -1525,7 +1545,7 @@ describe('StoryOutline — the Summary phrase’s five groups (R6)', () => {
         );
 
         const summary = Array.from(container.querySelectorAll<HTMLButtonElement>('.outline-item--phrase')).find(
-            (element) => element.querySelector('.outline-name')?.textContent === 'Summary'
+            (element) => element.querySelector('.outline-name')?.textContent === 'summary'
         )!;
 
         expect(summary.getAttribute('aria-expanded')).toBe('true');

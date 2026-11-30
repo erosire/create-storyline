@@ -1,35 +1,37 @@
-// T4 (2026-11-29) — CUSTOM PHRASES AS THE AUTHOR MEETS THEM: the real rail, the real pane, the real directive
-// bar, over a fake server.
+// WORKSPACE (2026-11-29) — THE PHRASE SURFACE AS THE DESK ACTUALLY SHIPS IT: the real rail, the real content
+// area, the real directive bar, over a fake server.
 //
-// `StoryOutline.phrases.test.tsx` hands the rail a catalog prop and `state.phrases.test.ts` hands the store a
-// route. Neither can answer the questions this file is about, because every one of them is a WIRING question:
+// This file used to be the CUSTOM-PHRASE suite: a workspace could invent a fourth kind, and every case here proved
+// one leg of that round trip (catalog row → rail row → pane → directive bar). The upgrade retired the fourth kind,
+// and the WIRING questions this file exists for are the same ones with different answers:
 //
-//   1. DOES THE DESK ACTUALLY SHOW THE WORKSPACE'S ROWS? The rail's custom rows come from `GET /phrases` through
-//      the store's `phraseCatalog` slot (`StorylineApp.tsx:266`). A component suite cannot tell that slot from a
-//      prop a test happened to pass, and the desk is where a missing prop would show up as a rail that never
-//      grows — the exact defect AC2 reports.
-//   2. DOES A PRESS TRAVEL? "+ phrase" → the form's input → `store.createPhrase` → `POST /phrases` → the catalog
-//      re-read → a row in the rail, with no reload in between. That chain crosses four files, and the honest
-//      assertion is the rail's own row list AFTER the press, plus the route's exact argument tuple.
-//   3. DOES THE REST OF THE DESK SPEAK THE PHRASE? The pane heading, the findings heading and the directive bar
-//      each title the same row off the same catalog. If one of them kept its own vocabulary, the Author would
-//      see "world-bible" in one place and "World Bible" in another and would be right to distrust both.
-//
-// AC1 shows up here as the shape of the content area: NO story-level Findings row on the rail, and the phrase the
-// rail is standing on carries its own findings section under a heading that names it.
+//   1. DOES THE DESK SHOW ONLY THE THREE KINDS? The rail's rows come from `GET /stories/:id/phrases`; the catalog
+//      comes from `GET /phrases`. A workspace that still CARRIES a custom row — a book made before the upgrade —
+//      must not grow a fourth row: the rail's list is the preset set (`story-nav.railPhraseSpecs`), and a fourth
+//      row would name a phrase the loop has no criteria, roles, or Seed rule for.
+//   2. IS THE CATALOG READ STILL HONORED? The desk must not quietly stop reading `GET /phrases`: the rail's start
+//      form and every pane title still come off it. So the suite pins BOTH halves at once — the custom key IS in
+//      the store's `phraseCatalog`, and it is NOT on the rail. Pinning only the second half would also pass with a
+//      desk that dropped the route.
+//   3. IS THERE NO ADD/REMOVE AFFORDANCE LEFT? "+ phrase" POSTed a kind, and `DELETE /phrases/:key` refuses a
+//      preset; both controls are gone, and leaving them asserted would pin markup the workspace cannot use.
+//   4. DOES THE DIRECTIVE BAR STILL SPEAK THE PHRASE? Unchanged per kind, and every label comes off one
+//      vocabulary (`story-nav.selectionFocus`), which is the claim the two per-kind cases make.
+//   5. DOES THE WORKSPACE HAVE ITS OWN DESTINATION? Settings is a rail row outside the phrases (D4), and the
+//      content area answers it with the workspace's Settings pane.
 import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, type RenderResult } from '@testing-library/react';
+import { act, screen, within, type RenderResult } from '@testing-library/react';
 
 import { StorylineApp } from './StorylineApp';
 import { click, fakeHarness, renderWithStore, storyRow } from './testing/shell-fakes';
 import { PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW } from './testing/product-values';
-import { ApiError, type ApiClient, type PhraseCatalogEntry, type PhraseCreateInput } from './api';
+import type { ApiClient, PhraseCatalogEntry, PhraseCreateInput } from './api';
 
 /**
- * The desk over one book, with the three phrase routes counted and the two write routes STATEFUL: the create
- * appends the row the server assigned, the delete drops it, and `GET /phrases` answers whatever the writes left.
- * A stateless fake would let a desk that never re-read the catalog pass these cases on a rail that happened to
- * render the fixture — the statefulness is what makes "the row appears because the desk asked" a real claim.
+ * The desk over one book, with the three phrase routes counted and the two catalog WRITE routes stateful: the
+ * create appends the row the server assigned, the delete drops it, and `GET /phrases` answers whatever the writes
+ * left. The statefulness survives from the old suite on purpose — it is what makes "the rail's list is the catalog
+ * the desk re-read, filtered" a real claim rather than a fixture that happened to render.
  */
 async function mountDesk(overrides: Partial<ApiClient> = {}) {
     let rows: PhraseCatalogEntry[] = [...PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW];
@@ -79,6 +81,13 @@ function railPhraseNames(container: HTMLElement): string[] {
     );
 }
 
+/** The rail's non-phrase rows by name: the knowledge directories, then the workspace's own destinations. */
+function railOtherNames(container: HTMLElement): string[] {
+    return Array.from(container.querySelectorAll<HTMLElement>('.outline-item--folder')).map(
+        (row) => row.querySelector('.outline-name')?.textContent ?? ''
+    );
+}
+
 /** Clicks a phrase row of the rail and lets the desk settle. */
 async function pressPhrase(container: HTMLElement, title: string): Promise<void> {
     const row = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find((element) =>
@@ -88,30 +97,26 @@ async function pressPhrase(container: HTMLElement, title: string): Promise<void>
     await click(row);
 }
 
-describe("the desk — the workspace's phrase is a row, a pane, and a sentence (T4, AC2)", () => {
-    it("lists the custom phrase under the catalog's title, after the numbered presets", async () => {
-        const { container } = await mountDesk();
+describe('the desk — the workspace ships three phrase kinds (WORKSPACE)', () => {
+    it("lists the book's phrase instances, and no row for a custom kind the workspace still carries", async () => {
+        const { container, client, store } = await mountDesk();
 
-        // S2 (2026-11-29) — the rail's rows are INSTANCES (`GET /stories/:id/phrases`), so the preset rungs print
-        // the projection's labels ("Summary 1", "Plotlines 1-3"), and only a kind with NO instance keeps a
-        // kind-level row - which is why `Narrative` and the workspace's custom phrase still read as titles.
-        expect(railPhraseNames(container)).toEqual([
-            'Summary 1',
-            'Plotlines 1',
-            'Plotlines 2',
-            'Plotlines 3',
-            'Narrative',
-            'World Bible'
+        // The rail's rows are INSTANCES (`GET /stories/:id/phrases`), so the kinds print the projection's labels —
+        // "Summary 1", "Plotlines 1-3" — and a kind with NO instance keeps a kind-level row. WORKSPACE LABEL
+        // (2026-11-30) — that kind-level row prints its PHRASE ID (`narrative`), not its title: `story-nav.phraseLabel`
+        // is the row authority, and an unlabeled row is named by the key the routes address. The pane heading beside
+        // it still says `Narrative`, because a heading names a kind (`story-nav.phraseTitle`).
+        expect(railPhraseNames(container)).toEqual(['Summary 1', 'Plotlines 1', 'Plotlines 2', 'Plotlines 3', 'narrative']);
+        // The custom kind is still on the wire and still in the store, so the rail's four rows are a FILTER, not a
+        // read the desk dropped: `world-bible` is a catalog row the desk holds and refuses to draw.
+        expect(store.getSnapshot().phraseCatalog?.map((row) => row.key)).toEqual([
+            ...PHRASE_CATALOG_ROWS.map((row) => row.key),
+            PHRASE_CUSTOM_ROW.key
         ]);
-        // S2 (2026-11-29) — NO ROW WEARS A NUMBER. The presets used to keep a `Phrase 1/2/3` chip and the custom
-        // row had none to keep, and that asymmetry was itself the numbering the request retired. The rail now prints
-        // the projection's label per instance and the kind's title otherwise, so no row carries a number of the
+        expect(callsOf(client, 'getPhraseCatalog').length).toBeGreaterThan(0);
+        // AC4 — NO ROW WEARS A NUMBER. The presets used to keep a `Phrase 1/2/3` chip; the rail prints the
+        // projection's label per instance and the kind's title otherwise, so nothing carries a number of the
         // desk's making — which is what the count below says out loud.
-        const customRow = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find((row) =>
-            row.textContent?.includes('World Bible')
-        )!;
-
-        expect(customRow.querySelector('.outline-index')).toBeNull();
         expect(
             Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).filter(
                 (row) => row.querySelector('.outline-index') !== null
@@ -119,120 +124,54 @@ describe("the desk — the workspace's phrase is a row, a pane, and a sentence (
         ).toHaveLength(0);
     });
 
-    it('opens the phrase as a phrase: its catalog identity, and its own findings section', async () => {
+    it('offers no add-phrase form and no remove affordance, and leaves the workspace its own destination', async () => {
         const { container } = await mountDesk();
 
-        await pressPhrase(container, 'World Bible');
-
-        expect(screen.getByRole('region', { name: 'Phrase — World Bible' })).toBeTruthy();
-        // AC1 — the claims list rides the phrase, and its heading names the phrase rather than a folder.
-        expect(screen.getByRole('region', { name: 'Findings — World Bible' })).toBeTruthy();
-        // The rail never grew a story-level Findings row to open instead, and the folders that remain do.
-        expect(screen.queryByText('Findings')).toBeNull();
-        expect(screen.getByText('Digest')).toBeTruthy();
+        // "+ phrase" POSTed a KIND and the remove button DELETEd one. Neither is a press the workspace can make:
+        // the pipeline is three kinds, and `DELETE /phrases/:key` refuses a preset. The controls are gone, so a
+        // press on a stale DOM node is not a thing the Author can do either.
+        expect(container.querySelector('[data-testid="outline-add-phrase"]')).toBeNull();
+        expect(container.querySelector('[data-testid="outline-phrase-create"]')).toBeNull();
+        expect(container.querySelector('[data-testid="outline-remove-world-bible"]')).toBeNull();
+        expect(container.querySelectorAll('.outline-remove')).toHaveLength(0);
+        // WHAT THE RAIL DOES OFFER besides the phrases: the workspace's three knowledge directories, then the one
+        // destination that configures the workspace itself. The retired folders (Continuity, Ideas, Digest) are not
+        // in the list, and the list is exactly this, in this order.
+        expect(railOtherNames(container)).toEqual(['Characters', 'Locations', 'Items', 'Settings']);
     });
 
-    it('addresses the directive bar at the phrase the rail is standing on', async () => {
-        const { container } = await mountDesk();
-
-        await pressPhrase(container, 'World Bible');
-
-        const bar = screen.getByTestId('directive-bar');
-
-        // The label the bar prints and the label the rail row carries are one fact from `GET /phrases`. (The
-        // focus object's own sentence and placeholder are pinned in `story-nav.phrases.test.ts`; the bar renders
-        // the label and sends the refs, and its well keeps its own fixed prompt.)
-        expect(bar.getAttribute('data-focus')).toBe('World Bible → Editor');
-        expect(bar.querySelector('.directive-bar__label')?.textContent).toBe('World Bible → Editor');
-    });
-
-    it("keeps a preset's sentence byte-for-byte while the workspace carries a custom row", async () => {
+    it('addresses the directive bar at the phrase the rail is standing on, in each kind’s own words', async () => {
         const { container } = await mountDesk();
 
         await pressPhrase(container, 'Summary');
 
-        expect(screen.getByTestId('directive-bar').getAttribute('data-focus')).toBe('Summary → Editor');
-    });
-});
+        // The label the bar prints and the label the rail row carries are one fact from the desk's vocabulary
+        // (`story-nav.selectionFocus`), not two strings that happen to match.
+        const bar = screen.getByTestId('directive-bar');
 
-describe('the desk — adding and removing a phrase, with no reload in between (T4, AC2)', () => {
-    it('posts the phrase the form was given, and the rail shows the row the re-read answered', async () => {
-        const { container, client, store } = await mountDesk();
+        expect(bar.getAttribute('data-focus')).toBe('Summary → Editor');
+        expect(bar.querySelector('.directive-bar__label')?.textContent).toBe('Summary → Editor');
 
-        await click(container.querySelector('[data-testid="outline-add-phrase"]') as HTMLElement);
+        // The second kind, addressed at the instance the Author pressed (Plotlines 2). The sentence names the KIND,
+        // because the sentence is about the phrase, not the row — the row is what the rail stands on, and the bar
+        // addresses the phrase it belongs to.
+        await pressPhrase(container, 'Plotlines 2');
 
-        fireEvent.change(screen.getByTestId('outline-phrase-key'), { target: { value: 'themes' } });
-        fireEvent.change(screen.getByTestId('outline-phrase-title'), { target: { value: 'Themes' } });
-        // `click` is the desk's own settle helper: the press fires an async store verb, and the rail only moves
-        // once the catalog re-read it starts has committed.
-        await click(screen.getByTestId('outline-phrase-create'));
-
-        expect(callsOf(client, 'createPhrase')).toEqual([[{ key: 'themes', title: 'Themes' }]]);
-        // The rail is the receipt: the row the create route appended is on it, in catalog order, and the desk
-        // never reloaded or re-opened the book to get there.
-        expect(railPhraseNames(container)).toEqual([
-            'Summary 1',
-            'Plotlines 1',
-            'Plotlines 2',
-            'Plotlines 3',
-            'Narrative',
-            'World Bible',
-            'Themes'
-        ]);
-        expect(callsOf(client, 'getPhraseCatalog').length).toBeGreaterThan(1);
-        expect(store.getSnapshot().phraseCatalog?.map((row) => row.key)).toEqual([
-            ...PHRASE_CATALOG_ROWS.map((row) => row.key),
-            'world-bible',
-            'themes'
-        ]);
+        expect(screen.getByTestId('directive-bar').getAttribute('data-focus')).toBe('Plotlines → Editor');
     });
 
-    it('removes the custom row through its own button, and leaves the preset rows standing', async () => {
-        const { container, client, store } = await mountDesk();
+    it('opens the workspace’s own Settings destination, and nothing else beside it', async () => {
+        const { container } = await mountDesk();
 
-        await click(container.querySelector('[data-testid="outline-remove-world-bible"]') as HTMLElement);
+        const rail = container.querySelector('[data-testid="story-outline"]') as HTMLElement;
 
-        expect(callsOf(client, 'deletePhrase')).toEqual([['world-bible']]);
-        expect(railPhraseNames(container)).toEqual([
-            'Summary 1',
-            'Plotlines 1',
-            'Plotlines 2',
-            'Plotlines 3',
-            'Narrative'
-        ]);
-        // A preset never grows the affordance, so the desk cannot offer a press the route would refuse.
-        expect(container.querySelector('[data-testid="outline-remove-summary"]')).toBeNull();
-        expect(container.querySelectorAll('.outline-remove')).toHaveLength(0);
-    });
+        await click(within(rail).getByRole('button', { name: 'Settings' }));
 
-    it("keeps the phrase out of the rail when the route refuses, and says the server's sentence", async () => {
-        const { container, client, store } = await mountDesk({
-            // Counted, like every route these cases read: a bare async fn has no call list to assert.
-            createPhrase: vi.fn(async () => {
-                throw new ApiError(409, 'a phrase named bibles already exists');
-            })
-        });
-
-        await click(container.querySelector('[data-testid="outline-add-phrase"]') as HTMLElement);
-
-        fireEvent.change(screen.getByTestId('outline-phrase-key'), { target: { value: 'bibles' } });
-        fireEvent.change(screen.getByTestId('outline-phrase-title'), { target: { value: 'Bibles' } });
-        await click(screen.getByTestId('outline-phrase-create'));
-
-        expect(callsOf(client, 'createPhrase')).toEqual([[{ key: 'bibles', title: 'Bibles' }]]);
-        // Nothing appeared, because nothing was created — and the refusal is the server's own line, not a
-        // paraphrase or a silent rail.
-        // S2 (2026-11-29) — the rail's rows are INSTANCES (`GET /stories/:id/phrases`), so the preset rungs print
-        // the projection's labels ("Summary 1", "Plotlines 1-3"), and only a kind with NO instance keeps a
-        // kind-level row - which is why `Narrative` and the workspace's custom phrase still read as titles.
-        expect(railPhraseNames(container)).toEqual([
-            'Summary 1',
-            'Plotlines 1',
-            'Plotlines 2',
-            'Plotlines 3',
-            'Narrative',
-            'World Bible'
-        ]);
-        expect(store.getSnapshot().error).toBe('a phrase named bibles already exists');
+        expect(screen.getByRole('region', { name: 'Settings' })).toBeTruthy();
+        // The folders the upgrade retired leave no pane behind either: a deep link that still names one resolves to
+        // no surface, so a second telling of the phrase's work cannot appear under the workspace's own row.
+        for (const retired of ['Digest', 'Ideas', 'Continuity', 'Goal']) {
+            expect(screen.queryByRole('region', { name: retired })).toBeNull();
+        }
     });
 });

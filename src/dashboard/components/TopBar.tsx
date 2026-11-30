@@ -33,6 +33,15 @@ function countWaits(stories: StoryRow[]) {
         } else if (row.status === 'pending') {
             if (row.pending_kind === 'stalled') {
                 stalled += 1;
+            } else if (row.pending_kind === 'idea_selection') {
+                // C6 (2026-11-29) — AN IDEA SELECTION IS CREW WORK, NOT A WAIT ON THE AUTHOR. It counted as
+                // `awaiting`, which put "Awaiting you" in the header for a book whose next step the crew takes by
+                // itself. L-34's split is a stall / a wait / activity, and this is the third: the desk is not owed a
+                // decision, so the book belongs beside the crews that are moving. The server agrees at the source —
+                // `loop/status.ts` stopped producing this value on 2026-11-29 (C4: "the tray no longer holds the
+                // OFFER"), and the value survives only on books written before that change
+                // (`shared/types.ts:66-71`). See `StoriesPanel.pendingTone`, which paints the same call on the row.
+                working += 1;
             } else {
                 awaiting += 1;
             }
@@ -51,10 +60,19 @@ function crewWord(counts: ReturnType<typeof countWaits>): string {
     return 'Idle';
 }
 
-/** What the Author's decision is, per wait kind — the to-do list has to name the verb. */
-const PENDING_VERBS: Record<StoryRow['pending_kind'], string> = {
+/**
+ * What the Author's decision is, per wait kind — the to-do list has to name the verb.
+ *
+ * C6 (2026-11-29) — `idea_selection` IS NOT A KEY HERE, and that omission is the finding. The map used to answer it
+ * with "pick an Idea from the tray", and the tray is gone from the workspace: the row opened the book on its current
+ * phrase, and no pane under that phrase lists an Idea, so the to-do led the Author to a screen with nothing to press.
+ * The server stopped PRODUCING that value the same day (`loop/status.ts`'s two arms are gone, `shared/types.ts:66-71`
+ * keeps it only for rows written before the change), and the Ideas queue row is gone with it
+ * (`server/api/projections.ts:queueItems`' C4 note), so no surface on the desk can answer it any more. A wait the
+ * Author owes nothing for gets no verb — and `todoRows` files the book under activity rather than inventing a line.
+ */
+const PENDING_VERBS: Record<Exclude<StoryRow['pending_kind'], 'idea_selection'>, string> = {
     phase_signoff: 'sign off the phase',
-    idea_selection: 'pick an Idea from the tray',
     finding_approval: 'approve or discard a Finding',
     drained: 'work the leftovers',
     stalled: 'unstick it — the loop stopped converging',
@@ -86,12 +104,28 @@ function todoRows(stories: StoryRow[]): TodoRow[] {
         }
     }
     for (const row of stories) {
-        if (row.status === 'pending' && row.pending_kind !== 'stalled') {
+        if (row.status === 'pending' && row.pending_kind !== 'stalled' && row.pending_kind !== 'idea_selection') {
             rows.push({
                 id: row.id,
                 title: row.title,
                 note: `${PENDING_VERBS[row.pending_kind]} — ${row.phase}`,
                 tone: 'awaiting'
+            });
+        }
+    }
+    for (const row of stories) {
+        // C6 (2026-11-29) — THE IDEA SELECTION RIDES THE ACTIVITY GROUP, with generic crew activity rather than an
+        // author verb. The Story is still worth naming — the dialog answers "is anything moving?" — but its next step
+        // belongs to the crew, so it sits beside the working rows instead of above them as a to-do. The fallback
+        // names no Idea: the desk has no Idea surface left to send the Author to (`AuthorQueue.tsx` renders no idea
+        // row, and the server's queue stopped publishing them), and a line about a panel nobody can open is the dead
+        // end this correction removes everywhere else.
+        if (row.status === 'pending' && row.pending_kind === 'idea_selection') {
+            rows.push({
+                id: row.id,
+                title: row.title,
+                note: row.progress || 'the crew is working',
+                tone: 'working'
             });
         }
     }
@@ -135,7 +169,12 @@ export function TopBar() {
         : workingRows.length
           ? workingRows.map((row) => `${row.title}: ${row.progress || `${row.active_runs} crews on it`}`).join(' · ')
           : stories.length === 0
-            ? 'no stories yet — write a Seed and the crews have something to work against'
+            ? // T5 / T7 C1+C3 — the empty-workspace guidance, corrected to what the create actually asks for. It used
+              // to tell an Author with no workspace to "write a Seed", which is the field the create stopped requiring:
+              // a name opens the workspace, and each phrase's Seed arrives on that phrase's own pane
+              // (`PhraseSeedPane`). Only this clause moved; the stalled, working and idle lines are the engine's own
+              // facts and still say what they said (U-11: story text, never a spinner).
+              'no workspaces yet — give one a name, and its crews have something to work against'
             : 'no crew is working · the sweep will pick up anything you set ready';
 
     const pullCord = (): void => {
@@ -248,7 +287,7 @@ export function TopBar() {
                                 data-size="xl"
                                 data-testid="global-stop"
                                 onClick={pullCord}
-                                title="Stop every Story now: no new dispatch, in-flight runs killed (P8)"
+                                title="Stop every workspace now: no new dispatch, in-flight runs killed (P8)"
                             >
                                 Stop everything
                             </button>

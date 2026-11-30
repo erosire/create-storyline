@@ -6,12 +6,12 @@
 //
 //   1. ONE ORDER (`phraseInstancesInOrder`): catalog `order`, then the per-kind ordinal, then the id. The rail walks the
 //      tree in it and the picker lists candidates in it, so the same book is never numbered two ways.
-//   2. A SEED SOURCE IS A ROW WITH A COMPILED RESULT TO HAND ON (`isPhraseInstanceSeedable`): signed off, or itself
-//      seeded from a compiled result. `Summary 2`, still open, is not one — that is AC3's gate, and it is the wire's
-//      `signed_off` / `seed_source` fields rather than a desk guess about the phase pointer.
-//   3. CANDIDATES ARE UPSTREAM (`phraseSeedCandidates`): rows whose kind's catalog `order` is BELOW the kind being
-//      started, minus the row itself. A Summary offers nothing (it is the tree's root, so its Seed is pasted), and a
-//      downstream kind sees every kind above it — the Author seeding a Narrative from a Plotlines result is the case.
+//   2. A COMPILED RESULT IS A WIRE FACT (`isPhraseInstanceSeedable`): signed off, or itself seeded from a compiled
+//      result. Since the workspace upgrade this is NOT the seed-source gate — it stays because the handoff card and
+//      the phrase panes still read that fact off the row.
+//   3. A CANDIDATE IS ANY OTHER STARTED ROW (`phraseSeedCandidates`): the lineage rule is gone (W-DESK, 2026-11-29),
+//      so the picker offers every other row in this workspace that has text to hand on — whatever its kind — minus
+//      the row being seeded, in the rail's order. An unstarted row has no Seed to copy.
 //   4. THE option TEXT is the projection's `label` plus the seed identity (`phraseSeedCandidateLabel`):
 //      `(parent_phrase_id, seed_from_vector_hash)` is what names a combination server-side, and two compiled results of
 //      ONE Summary are otherwise unreadable as the same words.
@@ -28,6 +28,10 @@ import {
     phraseInstancesInOrder,
     phraseSeedCandidateLabel,
     phraseSeedCandidates,
+    // C3 (2026-11-29) — the trio every phrase surface filters against, pinned here because this is the module that
+    // owns it: a fourth key in the list, or a gate that stopped consulting it, fails in this file first.
+    PRESET_PHRASE_KEYS,
+    isPresetPhraseKind,
     plotlinesCustomStartRefusal,
     plotlinesHandoffRefusal,
     isPhraseInstanceSeedable
@@ -74,13 +78,17 @@ describe('story-contract — phrase instance rows (S2)', () => {
         expect(phraseInstanceById(null, 'ph_summary_1')).toBeUndefined();
     });
 
-    it('names a row with the projection’s label, and no label at all with the kind’s title', () => {
+    it('names a row with the projection’s label, and an unnamed row with its phrase key', () => {
         expect(phraseInstanceLabel(ROWS[0])).toBe('Summary 1');
         expect(phraseInstanceLabel(ROWS[4])).toBe('Plotlines 3');
-        // A row the projection left unnamed still gets a word: the row's own title plus its ordinal, so a blank
-        // `label` never prints an empty rail row. `key` is the last resort, for a custom with no title either.
-        expect(phraseInstanceLabel({ ...ROWS[0], label: '   ' })).toBe('Summary Phrase 1');
-        expect(phraseInstanceLabel({ ...ROWS[0], label: '', title: '', key: 'themes' })).toBe('themes 1');
+        // WORKSPACE LABEL (2026-11-30) — THE FALLBACK IS THE KEY, NOT A SYNTHESIS. The projection answers an unnamed
+        // row with its `key` (`api.ts:PhraseInstanceRow.label`), and the old desk-side construction (`title` + the
+        // ordinal → "Summary Phrase 1") was a second authority over the one string the Author reads: the rail printed
+        // one word for a row and the wire carried another. A blank `label` therefore falls back to the key the routes
+        // address, and the ordinal stays what it always was — display data on its own field (`instance`), never part
+        // of a name. Both blank-label shapes below land on the same rule, including a custom with no title either.
+        expect(phraseInstanceLabel({ ...ROWS[0], label: '   ' })).toBe('summary');
+        expect(phraseInstanceLabel({ ...ROWS[0], label: '', title: '', key: 'themes' })).toBe('themes');
         // A custom kind the server gave no ordinal (`instance: 0`, which is also how the catalog spells "no number")
         // prints its key alone — no invented " 0" and no phrase number.
         expect(phraseInstanceLabel({ ...ROWS[0], label: '', title: '', key: 'themes', instance: 0 })).toBe('themes');
@@ -110,30 +118,96 @@ describe('story-contract — phrase instance rows (S2)', () => {
         ).toBe(false);
     });
 
-    it('offers only UPSTREAM kinds as Seed sources, in the server’s order, and never the row itself', () => {
-        // Plotlines (order 2) sees the Summaries only — and of those, only the signed-off one. `Summary 2` is open, so
-        // AC3's gate keeps it out of the list rather than offering a Seed the route would refuse.
-        expect(phraseSeedCandidates(ROWS, { key: 'plotlines', order: 2 }).map((row) => row.id)).toEqual([
-            'ph_summary_1'
-        ]);
-        // Narrative (order 3) sees every kind above it, which is the case the tree makes real: prose seeded from a
-        // Plotlines result, listed in the server's order.
-        expect(phraseSeedCandidates(ROWS, { key: 'narrative', order: 3 }).map((row) => row.id)).toEqual([
+    it('lists no legacy custom row as a Seed source, whatever its state (W-DESK C3)', () => {
+        // A started, signed-off row of the kind the desk no longer ships: every "does it have text" test passes, so
+        // the ONLY thing that can keep it out of the picker is the kind gate.
+        const customRow: PhraseInstanceRow = {
+            ...PHRASE_INSTANCE_ROWS[0]!,
+            id: 'ph_world_bible_1',
+            key: 'world-bible',
+            title: 'World Bible',
+            label: 'World Bible 1',
+            order: 4
+        };
+
+        expect(phraseInstancesInOrder([customRow]).map((row) => row.id)).toEqual(['ph_world_bible_1']);
+        // The row is a real candidate by every other rule — started, seeded, signed off — which is what makes the
+        // exclusion below about the KIND and not about the text.
+        expect(phraseSeedCandidates([customRow]).map((row) => row.id)).toEqual([]);
+        // Mixed in with the branched family, the preset list is byte-identical to the one without it, in the same
+        // order: the legacy row is skipped, not sorted to the end of the picker.
+        expect(phraseSeedCandidates([...ROWS, customRow]).map((row) => row.id)).toEqual(
+            phraseSeedCandidates(ROWS).map((row) => row.id)
+        );
+        // The trio itself, since four surfaces read it: the kinds the desk ships, in pipeline order.
+        expect(PRESET_PHRASE_KEYS).toEqual(['summary', 'plotlines', 'narrative']);
+        expect(isPresetPhraseKind('narrative')).toBe(true);
+        expect(isPresetPhraseKind('world-bible')).toBe(false);
+        expect(isPresetPhraseKind('chapters')).toBe(false);
+    });
+
+    it('offers EVERY other started row as a Seed, in the Author’s order, whatever the kind', () => {
+        // WORKSPACE (2026-11-29) — THE LINEAGE RULE IS GONE. The requirement now reads "a Phrase takes its Seed
+        // from any other Phrase, regardless of the kind", so the two old filters stopped applying: the kind's
+        // catalog `order` relative to a target, and `isPhraseInstanceSeedable`'s compiled-result test. What is left
+        // is the one question that has an honest answer from the row alone — does this row have text to hand on
+        // (`phraseInstanceStarted`) — and the order the list keeps is the rail's.
+        expect(phraseSeedCandidates(ROWS).map((row) => row.id)).toEqual([
             'ph_summary_1',
+            'ph_summary_2',
             'ph_plotlines_1',
             'ph_plotlines_2',
             'ph_plotlines_3'
         ]);
-        // A Summary is the tree's ROOT: nothing is upstream of order 1, so its Seed comes from the Author's paste — the
-        // picker renders no select for it rather than an empty one.
-        expect(phraseSeedCandidates(ROWS, { key: 'summary', order: 1 })).toEqual([]);
-        // An instance seeds children, never itself.
-        expect(phraseSeedCandidates(ROWS, { key: 'narrative', order: 3 }, 'ph_summary_1').map((row) => row.id)).toEqual(
-            ['ph_plotlines_1', 'ph_plotlines_2', 'ph_plotlines_3']
-        );
-        // A kind the desk has no order for, and unread rows: no candidates, rather than a list invented from nothing.
-        expect(phraseSeedCandidates(ROWS, undefined)).toEqual([]);
-        expect(phraseSeedCandidates(null, { key: 'plotlines', order: 2 })).toEqual([]);
+        // THE CASE THE OLD RULE REFUSED, PINNED AS IDS. A Summary is no longer the tree's root with nothing to
+        // seed from: it may take a Plotlines row's text, and `Summary 2` — open, its Seed pasted, nothing compiled
+        // — is a candidate for anything, which is exactly the row AC3 used to keep out of the list.
+        expect(phraseSeedCandidates(ROWS).map((row) => row.label)).toEqual([
+            'Summary 1',
+            'Summary 2',
+            'Plotlines 1',
+            'Plotlines 2',
+            'Plotlines 3'
+        ]);
+        // An instance seeds another phrase, never itself: the row under the cursor is the only one dropped.
+        expect(phraseSeedCandidates(ROWS, 'ph_summary_1').map((row) => row.id)).toEqual([
+            'ph_summary_2',
+            'ph_plotlines_1',
+            'ph_plotlines_2',
+            'ph_plotlines_3'
+        ]);
+        // A row nobody started has no Seed in it. The four proofs live in `phraseInstanceStarted`; this is the
+        // row that fails all four, and offering it would be a press the route answers with a refusal the desk
+        // should have predicted.
+        const fresh: PhraseInstanceRow = {
+            ...ROWS[0],
+            id: 'ph_summary_4',
+            instance: 4,
+            label: 'Summary 4',
+            started: false,
+            signed_off: false,
+            signed_off_at: null,
+            signed_off_by: null,
+            seed_source: null,
+            parent_phrase_id: null,
+            seed_from_vector_hash: null,
+            entries: 0,
+            revision: 0
+        };
+
+        expect(phraseSeedCandidates([...ROWS, fresh]).map((row) => row.id)).toEqual([
+            'ph_summary_1',
+            'ph_summary_2',
+            'ph_plotlines_1',
+            'ph_plotlines_2',
+            'ph_plotlines_3'
+        ]);
+        // A row whose `started` flag is absent but whose entry count says otherwise is still a candidate — the
+        // mirror keeps `started` optional for the older payload, and the desk reads the state off what is there.
+        expect(phraseSeedCandidates([{ ...fresh, started: undefined, entries: 2 }])).toHaveLength(1);
+        // Unread rows: no candidates, rather than a list invented from nothing.
+        expect(phraseSeedCandidates(null)).toEqual([]);
+        expect(phraseSeedCandidates([])).toEqual([]);
     });
 
     it('spells a candidate as its label plus the seed identity that tells two compiled results apart', () => {

@@ -10,8 +10,10 @@
 // consumer changed.
 //
 // WHY EVERY STRING ON THIS CONTROL COMES FROM `lockCheck` AND NONE IS WRITTEN HERE: the Summary's accept is
-// the one lock that ALSO runs out of this commit — it voids the phase's open findings, closes its open tasks
-// as wontfix and opens Phrase 2 from the compiled Summary (T12's server leg, D-72) — so the enabled state has
+// the one lock that ALSO sweeps the phase's leftovers in the same commit — it voids the phase's open findings,
+// closes its open tasks as wontfix and discards its internal proposals (T12's server leg, D-36, D-72) — while
+// starting NO phrase (S2/R1, 2026-11-29: the accept and the Phrase-② start are two presses, so the next phrase
+// waits for the Seed its Author chooses). So the enabled state has
 // to promise those acts and the advice block has to name only the crew's real waits (R2: open findings and
 // an open queue are NOT waits any more, and U1 removed the last one the button kept). `story-contract.lockCheck`
 // is the single source of both halves, and the rail's ready tick reads the same call, so a warning the Author
@@ -129,24 +131,25 @@ export function backtrackTargets(story: Story): BacktrackTarget[] {
  * T6 (2026-11-28) — the lock button's NAME, in one place, because the control now has three destinations and
  * two of them depend on which lane the book is on.
  *
- *   · phase ① — `Accept final Summary → Plotlines`, the fused accept T4 pinned. Unchanged, and unconditional:
- *     every book in phase ① has a Phrase ② to open, whatever its receipt later says about the handoff.
+ *   · phase ① — `Accept final Summary`, the sign-off. S2/R1 (2026-11-29) took the arrow off it: the accept and
+ *     the Phrase-② start are no longer one fused verb, and an arrow naming the next phrase read as a promise to
+ *     open it. The sentence under the control says what the click really does and where the Start is
+ *     (`story-contract.summaryAcceptStatement`).
  *     D-9 (2026-11-29) changed one word of it: the arrow used to point at `Phrase 2`, and the Author's sentence for
  *     that target is a KIND — "Summary 1, Summary 2, and from those you sample out Plotline 1, Plotline 2" — not a
- *     rung of a three-step ladder the desk invented. The label names the kind and lets the rail print the ordinal,
+ *     rung of a three-step ladder the desk invented. The label names the act and lets the rail print the ordinal,
  *     which is the row's projected `label`; a control that numbered the target would be a second authority over
  *     the one string the Author reads (D-72).
- *   · phase ② — `Accept final Plotlines → Narrative` on the CHAPTER-ENTRY lane, where the accept copies those
- *     contracts into the Narrative phrase in the same act (T3's pin #4). On the classic lane the arrow is
- *     dropped, because that book gets no Narrative row at all — the server has no contract text to copy, and a
- *     button that promised a phrase the route will not create is the exact over-promise T4 removed from phase ①.
- *     `isPlotlinesGroups` is a wire answer (`mode`, else the Setting), so this is a reading, not a prediction.
+ *   · phase ② — `Accept final Plotlines` on the CHAPTER-ENTRY lane, whose sign-off composes Narrative's Seed (T3's
+ *     pin #4, T10) without starting the phrase. On the classic lane the accept takes its plain lock name, because
+ *     that book gets no Narrative phrase at all — the server has no contract text to hand on — and `isPlotlinesGroups`
+ *     is a wire answer (`mode`, else the Setting), so this is a reading, not a prediction.
  *   · phase ③ — the plain lock sentence. Its sign-off IS `status:'completed'` (L-25a); there is no fourth
  *     phrase for an arrow to point at.
  */
 function lockLabel(view: StoryViewData, gate: LockCheck): string {
-    if (gate.phase === 'summary') return 'Accept final Summary → Plotlines';
-    if (gate.phase === 'plotlines' && isPlotlinesGroups(view)) return 'Accept final Plotlines → Narrative';
+    if (gate.phase === 'summary') return 'Accept final Summary';
+    if (gate.phase === 'plotlines' && isPlotlinesGroups(view)) return 'Accept final Plotlines';
 
     return `Lock phase ${PHASE_LABELS[gate.phase]}`;
 }
@@ -167,7 +170,7 @@ export interface PhaseControlsProps {
      *
      * WHY IT NEEDS NAMING AT ALL. The receipt is one record per Story — the LAST lock the Author answered — and the
      * accept that opened nothing has to be reported UNDER THE CONTROL THAT WAS PRESSED (T4's rule). Phase ② is the
-     * awkward frame: pressing `Accept final Plotlines → Narrative` moves the loop's pointer to phase 3, so by the
+     * awkward frame: pressing `Accept final Plotlines` moves the loop's pointer to phase 3, so by the
      * frame the notice is for, `story.phase` is `chapters` and this control is no longer showing a lock at all. A
      * notice gated on the current phase would then have nowhere to print, and the Author would be back to an accept
      * that appears to do nothing. `StoryView` names the phase whose accept each pane offers, and the receipt's own
@@ -234,35 +237,30 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
                 <div className="sv-lock-block">
                     <ConfirmButton
                         className="sv-lock-button"
-                        // The verb's destination is part of the control's name: phase ①'s lock IS the accept of
-                        // the final Summary, and the accept is the act that opens Phrase 2 (D-78 as fused on
-                        // 2026-11-28) — which is why the arrow is a promise the statement line then spells out
-                        // (`story-contract.summaryAcceptStatement`), not decoration.
+                        // The verb's object is part of the control's name: phase ①'s lock IS the accept of the final
+                        // Summary, and the accept is the sign-off — nothing more (S2/R1, 2026-11-29). The arrow that
+                        // used to hang off this label ("→ Plotlines", "→ Narrative") promised the accept OPENS the
+                        // next phrase, which was true while `POST /lock` and the start were one fused verb (D-78 as
+                        // fused on 2026-11-28) and stopped being true when the workspace un-fused them: the accept
+                        // writes no phrase row, and the phrase begins at the Author's own Start press, carrying the
+                        // Seed that verb makes them choose. An arrow is a promise a BEFORE-click label cannot keep
+                        // on any book, so it is gone, and the sentence under the button says where the Start is
+                        // (`story-contract.summaryAcceptStatement`, and `PlotlinesHandoff` / `NarrativeOpenCard`).
                         //
-                        // WHY THE ARROW IS UNCONDITIONAL, AND WHY THAT IS NOT A LIE ON THE EDGE BOOKS (T4). The
-                        // label used to be the one place this control could be read as over-promising, because the
-                        // statement line under it dropped the "starts Phrase 2" clause on any book that was not
-                        // group-managed. The two sentences disagreed with each other and the button won the
-                        // argument the Author actually has — "what happens when I press this". With the accept
-                        // and the start fused, the arrow holds for every book mode that has a Phrase ② to open,
-                        // so the label and the line say the same thing for every book in phase ①. The residue is
-                        // the books whose receipt still answers `phrase_started: false` (nothing compiled to
-                        // copy, an already-started phrase, a legacy lane): a BEFORE-click promise cannot name an
-                        // outcome it cannot know, and neither can a label. What that book gets instead is the
-                        // receipt line under this block, printed the moment the click answers it — which is the
-                        // half that used to be missing entirely.
+                        // WHAT THE BOOK STILL LEARNS AFTER THE CLICK. The accept's receipt answers
+                        // `phrase_started: false` with the route's own reason, and `phaseLockReceiptNotice` prints it
+                        // under this block until the phrase is actually open — which is the ordinary path now, not an
+                        // edge, and the half that used to be missing entirely when the desk said nothing at all.
                         //
-                        // PHASE ② NOW CARRIES THE SAME ARROW, AND THE SAME LANE EXCEPTION (T6, 2026-11-28). Pressing
-                        // this control in the Plotlines phase accepts the final chapter contracts, and the accept
-                        // opens PHRASE ③ in the same act — the Narrative phrase's Seed is that sign-off's own package:
-                        // the accepted Summary this lock freezes PLUS exactly those contracts (T3's pin #4, T10). One book is the exception, and it is a WIRE answer rather than a guess: on
-                        // the classic lane (`!isPlotlinesGroups`) the server gives the Story no Narrative row at all,
-                        // because phase 3 there is the §4.6 chapter pipeline and there is no contract text to copy.
-                        // The arrow is therefore dropped on that lane, and the statement line under the button drops
-                        // its Narrative clause for the same reason (`story-contract.lockCheck`), so label and
-                        // sentence still agree in every frame — the T4 rule, applied to the phase that gained a
-                        // second destination. Phase ③'s lock signs the chapters and completes the book: it opens no
-                        // phrase (there is no fourth one, L-25a), so it keeps the plain lock sentence.
+                        // PHASE ②'S LABEL STILL SPLITS ON THE LANE, and it is a WIRE answer rather than a guess: on
+                        // the classic lane (`!isPlotlinesGroups`) the server gives the Story no Narrative phrase at
+                        // all, because phase 3 there is the §4.6 chapter pipeline and there is no contract text for a
+                        // Seed to hand on. That book's accept is named `Lock phase Plotlines`, the grouped book's is
+                        // `Accept final Plotlines`, and the statement line under the button drops its Narrative
+                        // clause for the same reason (`story-contract.lockCheck`), so label and sentence still agree
+                        // in every frame — the T4 rule, applied to the phase that gained a second destination. Phase
+                        // ③'s lock signs the chapters and completes the book: there is no fourth phrase, so it keeps
+                        // the plain lock sentence (L-25a).
                         label={lockLabel(view, gate)}
                         confirmText={gate.statement}
                         // U1 (2026-11-29): the Author is never gated. The control is shut ONLY when this shell
@@ -309,7 +307,7 @@ export function PhaseControls({ view, actions, lock, showLock = true, acceptPhas
                         renders on exactly one state: a Summary the Author HAS accepted, over a Phrase ② the
                         accept did NOT open. It is the desk's answer to "the accept seems to do nothing": the
                         lock landed, the route said why the handoff did not finish, and the counts of what the
-                        click DID sweep (voided findings, closed tasks, deleted tray rows) are on the same line,
+                        click DID sweep (voided findings, closed tasks, closed internal proposals) are on the same line,
                         in the receipt's own numbers rather than the confirm line's estimates.
                         It is NOT an error strip: the request succeeded, and L-13's rule about a route's sentence
                         applies to a route's REASON — this prints `phrase_start_reason` verbatim. */}

@@ -10,7 +10,7 @@
 //      surface the server never started;
 //   2. THE PHASE THE LOCK OPENS IS THE PHASE THE RECEIPT NAMES. `lockPhase` used to hand the landing hook
 //      `'plotlines'` for every lock, which became the reported symptom the moment the plotlines accept existed: an
-//      Author who pressed `Accept final Plotlines → Narrative` got the lock, the phase step, and a desk that stayed
+//      Author who pressed `Accept final Plotlines` got the lock, the phase step, and a desk that stayed
 //      on Phrase ②. The mapping (`story-contract.lockOpensPhrase`) reads the RECEIPT's own `phase` first and falls
 //      back to the phase read off the STORE BEFORE the click — in that order, because after `mutate`'s refetch
 //      `story.phase` is the phase the lock MOVED TO, and a caller that read the Story row afterwards would map every
@@ -217,7 +217,12 @@ describe('shell-binding — the accept names the phrase its receipt opened (T6)'
         const { actions, opened } = await bound({
             phase: 'plotlines',
             lockPhase: async () => {
-                throw new ApiError(409, 'cannot lock phase plotlines: 3 Ideas still in the tray (L-7a)');
+                // The refusal this route still answers (L-33's rank, `engine.ts:3877`); the tray refusal this
+                // fixture threw is gone from the server (IDEAS, 2026-11-29).
+                throw new ApiError(
+                    409,
+                    'cannot lock the plotlines while the Summary is unlocked (L-33: phase plotlines may not be entered)'
+                );
             }
         });
 

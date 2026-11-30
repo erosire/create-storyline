@@ -47,7 +47,7 @@ import type {
     PhraseInstanceRow,
     // T2 (2026-11-28) — the knowledge request body, so the tolerant binding below forwards the WIRE body
     // rather than a shape this file invents for it.
-    KnowledgeRequestInput,
+    KnowledgeRequestPress,
     PhraseDetailView,
     PhraseEntryReviseInput,
     PhraseGroupReviseInput,
@@ -359,13 +359,19 @@ export interface ShellActions {
      */
     sendDirective?(storyIdOrText?: string, text?: string, refs?: string[]): Promise<unknown>;
     /**
-     * T2 (2026-11-28) — the Author asks for KNOWLEDGE. This is the ONE verb in this table with NO Story
-     * scope: `POST /knowledge/requests` has no Story in its path, because the entry it eventually lands
-     * belongs to the workspace and outlives every Story. So the binding forwards the body untouched to
-     * `state.ts:requestKnowledge` — it must not reach for `scopeOf(...)`, which would bolt the open book's
-     * id onto a workspace write.
+     * T2 (2026-11-28) / WORKSPACE (2026-11-29) — the Author asks for KNOWLEDGE. This used to be the ONE verb in
+     * this table with no scope at all: `POST /knowledge/requests` has no Story in its path, and the desk treated the
+     * surface as host-wide. Knowledge is the WORKSPACE's now — the entry lands in the workspace the Author opened and
+     * is deleted with it — so the scope travels in the BODY (`api.ts:KnowledgeRequestInput.story_id`), which the
+     * binding fills in from the workspace its rail is standing in. The path stays scope-less; only the body carries
+     * it, which is why this still must not reach for a per-Story route helper.
+     *
+     * C7 (2026-11-29) — THE PARAMETER IS THE PRESS, NOT THE BODY. `api.ts:KnowledgeRequestPress` is the question
+     * without its scope: what a pane can honestly send, since it does not know the workspace id. The wire shape
+     * requires the scope (S4 made it a 400 without one), so the binding's `scopeOf()` is not a preference here — it
+     * is the field's only source, and it overwrites any id a stale selection brings along.
      */
-    requestKnowledge?(input?: KnowledgeRequestInput): Promise<unknown>;
+    requestKnowledge?(input?: KnowledgeRequestPress): Promise<unknown>;
     /** Phase ① — "not final yet": the Story is the shell's scope, the note optional. */
     requestSummaryRevision?(storyId?: string, note?: string): Promise<unknown>;
     /**
@@ -419,6 +425,18 @@ export interface ShellActions {
      * and the loop writes it (R1: `starts_on_demand` is catalog data).
      */
     startPhrase?(
+        storyIdOrKey?: string,
+        keyOrInput?: string | PhraseStartInput,
+        input?: PhraseStartInput
+    ): Promise<unknown>;
+    /**
+     * SEED-ONE-PRESS (2026-11-30) — the Seed pane's ONE submit, tolerant in exactly `startPhrase`'s two shapes:
+     * pinned `(storyId, key, {source:'custom', text})` and local `(key, {source…})` / `({source…})` with the Story and
+     * (when omitted) Phrase ② implied by the shell. It is a SEPARATE name from `startPhrase` on purpose: this is the
+     * press that may write the workspace's premise before it starts the phrase
+     * (`state.ts:submitPhraseSeed`), and the rail's additional-instance press must never pick it up by accident.
+     */
+    submitPhraseSeed?(
         storyIdOrKey?: string,
         keyOrInput?: string | PhraseStartInput,
         input?: PhraseStartInput
@@ -543,18 +561,53 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
         return run(scopeOf(first), id);
     };
 
+    /**
+     * T-W4 / SEED-ONE-PRESS — the ONE tolerant read of a phrase-start call, shared by the two bindings that take it.
+     *
+     * Both verbs address `(storyId, key, body)` and both arrive in either shape: the pinned
+     * `(storyId, key, {source, text})` the Seed pane sends, and the local `(key, {source…})` / `({source…})` the rest
+     * of this table accepts, with the Story being the shell's scope (D-29's rule). The body is whatever argument
+     * actually carries an object, so `{source:'custom', text}` survives both shapes and a bare call means the route's
+     * own default. A call naming no phrase is Phrase ② — the phrase this desk's start route has always answered.
+     *
+     * It is a helper rather than two copies because the two bindings MUST resolve one press to one key: a Seed pane
+     * whose submit resolved `summary` while the rail's spawn press resolved `plotlines` from the same arguments is the
+     * mis-slot class R5 removed, and the day a fourth phrase lands is the day two copies disagree.
+     */
+    const phraseStartCall = (
+        first: string | undefined,
+        second: string | PhraseStartInput | undefined,
+        input: PhraseStartInput | undefined
+    ): { storyId: string; key: string; body: PhraseStartInput | undefined } => {
+        /** The start body is the one argument that is an OBJECT; a string argument is the Story or the key. */
+        const bodyOf = (value: unknown): PhraseStartInput | undefined =>
+            value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value)
+                ? (value as PhraseStartInput)
+                : undefined;
+
+        const key =
+            typeof second === 'string'
+                ? second
+                : typeof first === 'string' && first !== storyId && first !== store.getSnapshot().activeStoryId
+                  ? first
+                  : PHRASE_PLOTLINES_KEY;
+
+        return { storyId: scopeOf(first), key, body: bodyOf(input) ?? bodyOf(second) };
+    };
+
     return {
         stop: (id) => store.stop(scopeOf(id)),
         resume: (id) => store.resume(scopeOf(id)),
         // §6.3a / L-31 — ③ is the current phase, so only ① and ② can be backed into.
-        // R4 — in the Summary phase this control is labelled "Accept final Summary → Phrase 2"
-        // (`story-phase-controls.tsx:134`): pressing it is the Author handing the compiled Overview to the
-        // chapter pipeline, so it is one of the two verbs that can OPEN Phrase ②, and the desk follows the
-        // book.
+        // R4 — in the Summary phase this control is labelled "Accept final Summary"
+        // (`story-phase-controls.tsx:lockLabel`). Since S2/R1 (2026-11-29) it is a SIGN-OFF and nothing else: the
+        // accept writes no phrase row, so it cannot open Phrase ② — the desk moves to that pane anyway because the
+        // handoff card lives there, and the Author's Start press is the act that begins the phrase with the Seed
+        // they choose. "The desk follows the book" still describes the landing; it no longer describes the verb.
         //
-        // T6 (2026-11-28) — WHICH PHRASE this lock opens is no longer a constant. The binding used to pass
+        // T6 (2026-11-28) — WHICH PHRASE this lock lands on is no longer a constant. The binding used to pass
         // `'plotlines'` for EVERY lock, which was right while the plotlines accept did not exist and became the
-        // reported symptom the moment it did: an Author who pressed `Accept final Plotlines → Narrative` on a book
+        // reported symptom the moment it did: an Author who pressed `Accept final Plotlines` on a book
         // that has a Narrative phrase got the lock, the phase step, and a desk that stayed on Phrase ②. The mapping
         // is `story-contract.lockOpensPhrase`, which reads the RECEIPT's `phase` first — the phase the verb locked,
         // recorded inside the commit — and falls back to the phase read off the STORE BEFORE the click. The order is
@@ -749,10 +802,13 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
             second === undefined
                 ? store.sendDirective(storyId, first ?? '', refs)
                 : store.sendDirective(first ?? storyId, second, refs),
-        // T2 — the knowledge request. NO Story scope is filled in here, unlike nearly every other binding:
-        // the route takes only `{kind, subject, brief?}` and the row it lands outlives the book the Author is
-        // standing in. An empty subject is a client-side dead press rather than a server refusal, so it is
-        // named here (L-13) instead of POSTing a request the Researcher cannot act on.
+        // T2 / WORKSPACE (2026-11-29) — the knowledge request, and it DOES carry a scope now: the workspace the
+        // Author's rail is standing in. The route has no Story in its PATH, so the scope rides in the BODY as
+        // `story_id` (the wire shape), and the workspace is the one thing the server must not guess — since S4
+        // (2026-11-29) it does not: the field is required, and a request naming no workspace is a 400 that writes no
+        // row (`server/api/contract.ts:KnowledgeRequestBody`). An empty subject is a client-side dead press rather
+        // than a server refusal, so it is named here (L-13) instead of POSTing a request the Researcher cannot act
+        // on.
         requestKnowledge: (input) => {
             const subject = (input?.subject ?? '').trim();
 
@@ -763,6 +819,7 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
             const brief = (input?.brief ?? '').trim();
 
             return store.requestKnowledge({
+                story_id: scopeOf(),
                 kind: input?.kind ?? 'characters',
                 subject,
                 ...(brief.length > 0 ? { brief } : {})
@@ -861,28 +918,30 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
         },
         // T-W4 — the handoff. Pinned `(storyId, key, {source, text})`; the local shape drops the Story, and the
         // phrase is Phrase ② either way — the only on-demand phrase this desk offers, since a phrase the loop writes
-        // refuses the verb outright (R1: `starts_on_demand` is catalog data). The body is whatever argument actually
-        // carries an object, so `{source:'custom', text}` survives both shapes and a bare call means `'compiled'`.
+        // refuses the verb outright (R1: `starts_on_demand` is catalog data). The arguments resolve through
+        // `phraseStartCall`, shared with the Seed pane's submit below so one press cannot resolve two different keys.
         startPhrase: (first, second, input) => {
-            const bodyOf = (value: unknown): PhraseStartInput | undefined =>
-                value !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value)
-                    ? (value as PhraseStartInput)
-                    : undefined;
-
-            const key =
-                typeof second === 'string'
-                    ? second
-                    : typeof first === 'string' && first !== storyId && first !== store.getSnapshot().activeStoryId
-                      ? first
-                      : PHRASE_PLOTLINES_KEY;
+            const call = phraseStartCall(first, second, input);
 
             // R4 — a SUCCESSFUL start lands the desk on the phrase it opened. The key the binding resolved is
             // the phrase that opened, and `state.ts:startPhrase` answers `null` for each of the three refusals
             // (already started, no compiled Summary, empty custom Seed), so a refusal leaves the Author exactly
             // where they pressed the button.
             return store
-                .startPhrase(scopeOf(first), key, bodyOf(input) ?? bodyOf(second))
-                .then((result) => phraseOpened(result, key as StoryPhraseKey));
+                .startPhrase(call.storyId, call.key, call.body)
+                .then((result) => phraseOpened(result, call.key as StoryPhraseKey));
+        },
+        // SEED-ONE-PRESS (2026-11-30) — the Seed pane's submit, in `startPhrase`'s two shapes and with its landing
+        // hook, because a press that STARTED a phrase opened it whichever route wrote the premise on the way there.
+        // The one thing this binding must not do is collapse into `startPhrase`: the composed store verb
+        // (`state.ts:submitPhraseSeed`) is where the PATCH→Start ordering lives, and a binding that rewrote the press
+        // would silently drop the premise write for a fresh workspace.
+        submitPhraseSeed: (first, second, input) => {
+            const call = phraseStartCall(first, second, input);
+
+            return store
+                .submitPhraseSeed(call.storyId, call.key, call.body)
+                .then((result) => phraseOpened(result, call.key as StoryPhraseKey));
         },
         // R7 — the Seed proofread, passed straight through. Pinned `(storyId, key, seed)` when three strings are
         // named; the LOCAL shape is the draft alone, with the shell's Story and Phrase ② implied (the desk's card is

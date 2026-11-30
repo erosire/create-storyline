@@ -4,7 +4,10 @@
 // The rules pinned here: the prose is READ-ONLY while the Story runs and the pane says why (D-37);
 // Pause & edit states the price on its face (P8); a section write is a direct Author write (D-20a);
 // proposals render as DIFFS with accept/reject/undo (U-5); and Resume names what the hand-back
-// triggers, because D-37a re-derives the Digest and rechecks the declared dependents (L-9).
+// triggers, because D-37a re-derives the workspace memory the commit feeds (the derived record the
+// engine still writes) and rechecks the declared dependents (L-9). WORKSPACE (2026-11-29): the words
+// said "the Digest", which was also a rail destination until the upgrade removed that panel; the
+// write is the same, the screen it pointed at is not.
 import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { ProseEditor } from './ProseEditor';
@@ -82,13 +85,13 @@ describe('ProseEditor — the lock, the pause, and the diff (U-17, U-5, D-37, P1
         // D-37a / L-9: Resume names the re-derivation and the dependents it rechecks.
         await click(
             screen.getByRole('button', {
-                name: 'Resume — the Digest is re-derived and 2 dependent chapters marked for recheck (D-37a)'
+                name: 'Resume — the workspace memory is re-derived and 2 dependent chapters marked for recheck (D-37a)'
             })
         );
         expect(calls.resume).toEqual([['s1']]);
         expect(
             screen.getByTitle(
-                'Resume re-arms the Story and processes your edit as a commit: the Digest is re-derived from it (D-12a) and 2 dependent chapters (c4, c5) are marked needs_recheck (D-37a, L-11a).'
+                'Resume re-arms the Story and processes your edit as a commit: the workspace memory is re-derived from it (D-12a) and 2 dependent chapters (c4, c5) are marked needs_recheck (D-37a, L-11a).'
             )
         ).toBeTruthy();
     });

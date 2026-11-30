@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import { StoryView } from './StoryView';
-import { fixtureActions, fixturePhrase, fixtureView, NOW, SEED_IDEA } from '../testing/story-fixtures';
+import { fixtureActions, fixturePhrase, fixturePhraseInstances, fixtureView, NOW, SEED_IDEA } from '../testing/story-fixtures';
 import { phraseDetailView } from '../testing/shell-fakes';
 import type { PhraseDetailView } from '../api';
 import type { StoryViewData } from './story-contract';
@@ -165,11 +165,37 @@ describe('StoryView — the handoff has one home: the main Summary item (R5)', (
 });
 
 describe('StoryView — the headings the rail’s numbering has to agree with (T-W4)', () => {
-    it('calls Chapters Phrase 3, because Phrase 2 is now Plotlines', () => {
+    // T-W4 / T10 — Phrase ③ is the chapters phase, and the records pane under the ③ row is titled by the ONE naming
+    // rule: the focused Narrative instance's label, else the PHRASE ID (`narrative`). `Chapters` named the artifact
+    // class, `Phrase 3` numbered the pipeline, and the rule retires both — the row the Author clicked is the name.
+    it('titles the records pane after Phrase 3’s row, with no number and no artifact word', () => {
         renderView({ panel: 'chapters' });
 
-        expect(screen.getByText('Chapters')).toBeTruthy();
-        expect(screen.queryByText('Chapters · ')).toBeNull();
+        expect(screen.getByText('narrative')).toBeTruthy();
+        expect(screen.queryByText('Chapters')).toBeNull();
+        expect(screen.queryByText(/Phrase 3/)).toBeNull();
+    });
+
+    // T11 (2026-11-30) — THE OTHER PLOTLINES SURFACE, SAME RULE. A classic book keeps the §4.3 records pane
+    // (`StoryView.tsx:581`), and that pane's heading was a hardcoded `Plotlines` while the rail row above it read the
+    // focused instance or the phrase key. Pinned from the shell's side because the pane-level file
+    // (`PlotlinesPane.test.tsx`) cannot see this mount, and the mount is where the two names disagreed.
+    it('titles the §4.3 records pane after the focused instance, and after the phrase ID with no focus (T11)', () => {
+        /** The classic book, framed with the rail's instance rows and one focused row. */
+        const framed = (activePhraseId: string | null) => ({
+            ...phraseTwoView({ mode: 'classic' }),
+            phraseInstances: fixturePhraseInstances(),
+            activePhraseId
+        });
+
+        // The pane's own heading, scoped to its section so a card's `plot-card-title` is never the match.
+        const paneTitle = (container: HTMLElement) =>
+            container.querySelector('section.sv-plotlines .sv-pane-title')?.textContent;
+
+        expect(paneTitle(renderView({ panel: 'plotlines' }, framed('ph_plotlines_3')).container)).toBe('Plotlines 3');
+        expect(paneTitle(renderView({ panel: 'plotlines' }, framed(null)).container)).toBe('plotlines');
+        // A Summary's focus is not this pane's row, so the pane keeps the phrase ID rather than borrowing it.
+        expect(paneTitle(renderView({ panel: 'plotlines' }, framed('ph_summary_2')).container)).toBe('plotlines');
     });
 
     // T2 (2026-11-28) — retitled, not weakened: Characters is a workspace KNOWLEDGE subdirectory now, and the
@@ -186,8 +212,10 @@ describe('StoryView — the headings the rail’s numbering has to agree with (T
         expect(title.textContent).toBe('Characters');
         expect(document.body.textContent).not.toContain('Phrase 2 — Characters');
         expect(document.body.textContent).not.toContain('Phrase 1 — Characters');
-        // The pane's badge says what it is instead: workspace knowledge, not a signed phrase.
-        expect(container.querySelector('.sv-pane-badge')?.textContent).toContain('workspace knowledge');
+        // The pane's badge says what it is instead: THIS WORKSPACE's knowledge, read per workspace and gone with it,
+        // and still not a signed phrase (WORKSPACE, 2026-11-29 — the badge used to say "workspace knowledge", which
+        // after the upgrade is ambiguous in the wrong direction: it could be read as the desk's shared shelf).
+        expect(container.querySelector('.sv-pane-badge')?.textContent).toContain("this workspace's knowledge");
         // And the kind selector offers all three subdirectories, defaulted to this one — R9's affordance
         // parity starts here, in the pane the Author is standing in.
         expect((container.querySelector('[data-testid="knowledge-request-kind"]') as HTMLSelectElement).value).toBe(
@@ -283,9 +311,11 @@ describe('StoryView — a phrase’s Seed row opens that phrase’s Seed pane (U
         );
 
         expect(screen.getByTestId('phrase-seed-compiled')).toBeTruthy();
-        expect(screen.getByTestId('phrase-seed-custom-open')).toBeTruthy();
-        // The paste arm is one click away, not on screen by default — the compiled path stays the one-press route.
-        expect(container.querySelector('textarea')).toBeNull();
+        // SEED-ONE-PRESS (2026-11-30 / R1) — the field and its one Start are ON SCREEN, not one click away: this row
+        // exists for the Seed the Author writes. The compiled copy is still one press, one line below, collapsed.
+        expect(screen.getByTestId('phrase-seed-custom-text')).toBeTruthy();
+        expect(container.querySelector('textarea')).not.toBeNull();
+        expect(screen.getByTestId('phrase-seed-alternatives').getAttribute('data-open')).toBe('false');
         expect(screen.getByTestId('phrase-seed-note').textContent).toContain('has no Seed yet');
     });
 

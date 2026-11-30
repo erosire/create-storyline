@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { StoriesPanel } from './StoriesPanel';
-import { click, renderShell, storyRow } from '../testing/shell-fakes';
+import { click, renderShell, storyRow, type } from '../testing/shell-fakes';
 
 /** The five rows W9 names, deliberately handed to the panel in an unsorted order. */
 function fixture() {
@@ -19,7 +19,7 @@ function fixture() {
         pending_kind: 'phase_signoff',
         trend: 'improving',
         levels: { summary: '2/2', plotlines: 'n/a', chapters: 'n/a', whole: '2/2' },
-        status_reason: 'phase ① passed its bar · the Ideas tray is empty'
+        status_reason: 'phase ① passed its bar · the Goal is clear'
     });
     const stalled = storyRow('story_2', {
         title: 'Salt Cartography',
@@ -108,6 +108,59 @@ describe('StoriesPanel — the STORIES region (U-1 / U-1b / U-1c)', () => {
         expect(rowFor('story_2').textContent).not.toContain('C-4 has failed');
     });
 
+    // IDEAS (2026-11-29) — THE ROW PAINTS NOTHING FOR AN IDEA HOLD. It used to read "needs your pick", then
+    // "crew picking an Idea"; both named a panel that left the workspace with the Ideas folder, and the second
+    // still said Ideas out loud while the server had stopped producing the value for any current book
+    // (`server/loop/status.ts`'s C4 note, `shared/types.ts:66-71` keeping it for stored rows only). No mark is the
+    // honest answer, and it is the answer the rest of the desk gives for the same hold: the rail draws no Idea mark
+    // (`story-nav.ts:storyAttention`), the header counts the book under Working (`TopBar.tsx:countWaits`), and the
+    // badge says crew activity (`story-contract.storyStatusLabel`).
+    it('paints no author mark for a legacy Idea hold, and not the awaiting colour (IDEAS, W-DESK C6)', async () => {
+        const held = storyRow('story_6', {
+            title: 'Gull Ledger',
+            phase: 'plotlines',
+            status: 'pending',
+            pending_kind: 'idea_selection',
+            status_reason: 'The Critic proposed three directions; the Author has not chosen one (D-28).'
+        });
+
+        await renderShell(<StoriesPanel />, [held]);
+
+        // NOTHING ON THE ROW ACCUSES THE READER: no attention mark at all, and the tone is the crew's, not the
+        // "the Author owes this one" colour L-34 reserves for a real wait.
+        expect(rowFor('story_6').querySelector('.story-row__attention')).toBeNull();
+        expect(rowFor('story_6').dataset.tone).toBe('running');
+        // THE RETIRED WORDS, pinned as absences on the whole row — including the word the mark used to carry.
+        const rowText = rowFor('story_6').textContent ?? '';
+
+        expect(rowText).not.toContain('your pick');
+        expect(rowText).not.toContain('crew picking');
+        expect(rowText).not.toMatch(/\bIdea/);
+        // The server's own reason line still prints; the desk adds nothing to it.
+        expect(rowText).toContain('Gull Ledger');
+    });
+
+    it('ranks a legacy Idea hold with the crew’s books, not at the top of the author waits (IDEAS, 2026-11-29)', async () => {
+        // U-1's rule is that the Stories ONLY the Author can move sit at the top. A book held on
+        // `idea_selection` is not one of them any more: the tray is gone, the loop settles the selection itself,
+        // and the queue publishes no idea rows, so no author press exists to lead with. It ranks beside `ready`.
+        const authorWait = storyRow('story_a', {
+            title: 'Hollow Sea',
+            status: 'pending',
+            pending_kind: 'finding_approval'
+        });
+        const legacyHold = storyRow('story_b', {
+            title: 'Gull Ledger',
+            status: 'pending',
+            pending_kind: 'idea_selection'
+        });
+        const crewWorking = storyRow('story_c', { title: 'Second Death', status: 'ready', active_runs: 2 });
+
+        await renderShell(<StoriesPanel />, [legacyHold, authorWait, crewWorking]);
+
+        expect(rowIds()).toEqual(['story_a', 'story_b', 'story_c']);
+    });
+
     it('keeps awaiting, stalled and drained visibly different (U-1b / U-1c / L-34)', async () => {
         await renderShell(<StoriesPanel />, fixture());
 
@@ -169,5 +222,57 @@ describe('StoriesPanel — the STORIES region (U-1 / U-1b / U-1c)', () => {
         await click(open);
         expect(store.getSnapshot().activeStoryId).toBeNull();
         expect(rowFor('story_2').dataset.active).toBe('false');
+    });
+});
+
+// WORKSPACE CREATE (2026-11-30) — the list of workspaces carries the press that grows it. The create used to be a tab
+// on the home desk, three clicks from the list it fills, and the list itself had no way in. The press now sits in the
+// heading row, immediately right of the word `Workspaces`, and it opens the name-only dialog (`NewWorkspaceDialog`)
+// beside this rail. These two tests pin the POSITION and the WIRING; the dialog's own behaviour — the `{ title }`
+// body, the refusal that keeps the draft, Escape and the backdrop — is `NewWorkspaceDialog.test.tsx`.
+describe('StoriesPanel — the list carries its own create (T4 R1)', () => {
+    it('puts the New workspace press in the heading row, beside the word it acts on', async () => {
+        await renderShell(<StoriesPanel />, fixture());
+
+        const panel = screen.getByTestId('stories-panel');
+        const heading = panel.querySelector('.panel__title') as HTMLElement;
+        const add = screen.getByTestId('stories-new-workspace');
+
+        expect(heading.textContent).toBe('Workspaces');
+        // One row, and the `+` is the thing right of the word: same parent, immediately after the heading.
+        expect(add.parentElement).toBe(heading.parentElement);
+        expect(heading.parentElement?.children[1] ?? null).toBe(add);
+        expect(add.textContent).toBe('+ New workspace');
+        // A symbol needs a name, and the name says what appears rather than leaving it to be discovered.
+        expect(add.getAttribute('aria-label')).toBe('New workspace');
+        expect(add.getAttribute('aria-haspopup')).toBe('dialog');
+        expect(add.getAttribute('aria-expanded')).toBe('false');
+        // The IDREF rides the mounted panel only — a pointer at an id that is not in the DOM is the dangling-IDREF
+        // rule the rail's folded phrases already follow.
+        expect(add.getAttribute('aria-controls')).toBeNull();
+        expect(screen.queryByTestId('new-workspace-dialog')).toBeNull();
+    });
+
+    it('opens the name-only dialog from the press, and creates a workspace on a name alone', async () => {
+        const { client } = await renderShell(<StoriesPanel />, fixture());
+
+        await click(screen.getByTestId('stories-new-workspace'));
+
+        const add = screen.getByTestId('stories-new-workspace');
+
+        expect(add.getAttribute('aria-expanded')).toBe('true');
+        expect(add.getAttribute('aria-controls')).toBe('new-workspace-dialog');
+        expect(screen.getByRole('dialog')).toBeTruthy();
+
+        await type(screen.getByTestId('new-workspace-name'), 'Hollow Sea II');
+        await click(screen.getByTestId('new-workspace-create'));
+
+        // ONE key in the body: the workspace exists first, and the Seed, the count and every phrase decision are
+        // made later on the surface that owns them.
+        expect((client.createStory as unknown as { mock: { calls: Array<[Record<string, unknown>]> } }).mock.calls.map(
+            ([input]) => input
+        )).toEqual([{ title: 'Hollow Sea II' }]);
+        // A create that landed closes the ask: the panel is already showing the workspace it just made.
+        expect(screen.queryByTestId('new-workspace-dialog')).toBeNull();
     });
 });

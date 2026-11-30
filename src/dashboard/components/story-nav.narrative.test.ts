@@ -352,24 +352,24 @@ describe('story-nav — the ③ selection resolves the chapter the rail row name
 
 describe('story-nav — one name per chapter, across the rail, the title and the directive bar', () => {
     it('titles a prose entry by its own title, and a classic-lane row by the §4.6 composition', () => {
-        expect(selectionTitle(startedFrame(), { panel: 'narrative' })).toBe('Narrative');
+        expect(selectionTitle(startedFrame(), { panel: 'narrative' })).toBe('narrative');
         expect(
             selectionTitle(startedFrame(), { panel: 'narrative', ref: narrativeGroupRef('entry-narrative_chapter_2') })
-        ).toBe('Narrative · Chapter 2 — The Salt Road');
+        ).toBe('narrative · Chapter 2 — The Salt Road');
         // The Seed leaf titles through the one helper every surface uses (U-25).
-        expect(selectionTitle(startedFrame(), { panel: 'narrative', ref: phraseSeedRef() })).toBe('Narrative · Seed');
+        expect(selectionTitle(startedFrame(), { panel: 'narrative', ref: phraseSeedRef() })).toBe('narrative · Seed');
         // THE CLASSIC LANE: the ③ row's child is a §4.6 chapter, and it takes the composition the `chapters` panel
         // gives the same record — one record, one name, two routes.
         const chapters = fixtureChapters();
         const classicTitle = selectionTitle(classicFrame(), { panel: 'narrative', ref: chapters[0].id });
 
-        expect(classicTitle).toBe(`Narrative · Chapter ${chapters[0].order} — ${chapters[0].title}`);
+        expect(classicTitle).toBe(`narrative · Chapter ${chapters[0].order} — ${chapters[0].title}`);
         expect(classicTitle).toBe(
-            selectionTitle(classicFrame(), { panel: 'chapters', ref: chapters[0].id }).replace('Chapters', 'Narrative')
+            selectionTitle(classicFrame(), { panel: 'chapters', ref: chapters[0].id }).replace('chapters', 'narrative')
         );
         // A prefixed ref that names no prose row titles nothing extra — the stale state the guard already routes away.
         expect(selectionTitle(startedFrame(), { panel: 'narrative', ref: narrativeGroupRef('entry-gone') })).toBe(
-            'Narrative'
+            'narrative'
         );
     });
 
@@ -416,7 +416,7 @@ describe('story-nav — one name per chapter, across the rail, the title and the
 
     it('leaves the phrase default selection on the Summary, and never invents a ③ selection', () => {
         expect(DEFAULT_STORY_SELECTION).toEqual({ panel: 'summary' });
-        expect(selectionTitle(startedFrame(), DEFAULT_STORY_SELECTION)).toBe('Summary');
+        expect(selectionTitle(startedFrame(), DEFAULT_STORY_SELECTION)).toBe('summary');
         // A Phrase ② read is not a Phrase ③ read: the two details are separate slots, and the rail for ③ has no rows
         // to show when only ② has landed.
         const onlyPhraseTwo = {
@@ -474,7 +474,19 @@ describe('storyAttention — phase ③ needs you on the row that exists (T9)', (
     function lane(name: 'classic' | 'ready' | 'prose', over: Partial<StoryViewData> = {}): StoryViewData {
         const base = name === 'classic' ? classicFrame() : name === 'ready' ? readyFrame() : startedFrame();
 
-        return { ...base, ideas: [], findings: [], completion_preview: null, ...over };
+        // THE STORY IS NOT WAITING ON ANYTHING in these frames unless the case says so. The fixture Story is held
+        // on `idea_selection`, and C6 (2026-11-29) draws NO rail mark for that hold — it used to light the CURRENT
+        // PHRASE's row (and before the upgrade, the `ideas` folder), which on a phase-③ frame is the very row every
+        // assertion below reads. The field is still cleared so a frame is silent by construction whatever the rail's
+        // Idea rule becomes. A case that wants a hold sets `pending_kind` itself (the stalled/sign-off pins do).
+        return {
+            ...base,
+            story: { ...base.story, pending_kind: 'none' },
+            ideas: [],
+            findings: [],
+            completion_preview: null,
+            ...over
+        };
     }
 
     // T4 (AC1) — WHAT THESE CASES GREW. A finding now carries a `phrase_key` (`fixtureFindings()[1]` says
@@ -542,14 +554,39 @@ describe('storyAttention — phase ③ needs you on the row that exists (T9)', (
         ]);
     });
 
-    it('routes an Idea pinned to a chapter the same way, on both lanes', () => {
+    it('leaves an Idea pinned to a chapter OFF the rail — nothing on the desk decides it (W-DESK)', () => {
         const ideas = [ideaOn({ id: 'i-c1', unit_ref: 'c1' })];
 
-        expect(narrativeMarks(lane('classic', { ideas }))).toEqual([
-            { panel: 'narrative', ref: 'c1', label: 'Idea for this chapter', tone: 'awaiting' }
-        ]);
-        expect(narrativeMarks(lane('prose', { ideas }))).toEqual([
-            { panel: 'narrative', label: 'Idea for this chapter', tone: 'awaiting' }
+        // The `ideas` folder and `IdeasTray` were the surfaces these marks pointed at, and the upgrade removed
+        // both; and since the IDEAS correction (2026-11-29) the queue publishes no idea row either
+        // (`server/api/projections.ts:queueItems`), so NO surface on the desk asks anybody to decide one. A chapter
+        // row marked "Idea for this chapter" promised a list the pane under it does not
+        // print, so the marks are gone rather than retargeted.
+        expect(narrativeMarks(lane('classic', { ideas }))).toEqual([]);
+        expect(narrativeMarks(lane('prose', { ideas }))).toEqual([]);
+        // Nothing anywhere else on the rail either — C6 (2026-11-29) took the last Idea mark with it, so neither a
+        // backlog nor the `pending_kind:'idea_selection'` hold lights a row (the next test pins the hold).
+        expect(storyAttention(lane('classic', { ideas })).filter((item) => item.label.includes('Idea'))).toEqual([]);
+    });
+
+    // C6 (2026-11-29) — AND THE HOLD DRAWS NOTHING EITHER. The upgrade kept one Idea mark for
+    // `pending_kind:'idea_selection'`, on the phrase the crew is standing in; its press opened a pane with no Ideas
+    // in it, and the loop makes this selection without the Author now, so the rail's honest answer is no mark. The
+    // approval frame is pinned alongside it because the marks that STAY are the ones with a button under them, and
+    // that rule is untouched.
+    it('draws no mark for an Idea hold, and keeps the marks the Author can act on', () => {
+        const held = { story: { ...lane('classic').story, pending_kind: 'idea_selection' as const } };
+
+        // Nothing else on the row: the hold used to be the row's whole sentence, and now the row says nothing.
+        expect(narrativeMarks(lane('classic', held))).toEqual([]);
+        expect(storyAttention(lane('classic', held)).filter((item) => item.label.includes('Idea'))).toEqual([]);
+
+        // Approval work on the same row: the work is the sentence with a button under it, Idea hold or not.
+        const busy = lane('classic', { ...held, findings: [findingOn({ id: 'f-c1', target_ref: 'c1' })] });
+
+        expect(narrativeMarks(busy)).toEqual([
+            { panel: 'narrative', label: '1 finding to approve', tone: 'awaiting' },
+            { panel: 'narrative', ref: 'c1', label: 'open finding', tone: 'awaiting' }
         ]);
     });
 
@@ -615,9 +652,9 @@ describe('storyAttention — phase ③ needs you on the row that exists (T9)', (
         });
 
         expect(storyAttention(busy).filter((item) => item.panel === 'chapters')).toEqual([]);
-        // ONE mark per chapter row: `storyAttention`'s dedupe keys on panel + ref, so a finding and an Idea naming
-        // the same chapter share one mark — the first one built wins, and findings come first because they are
-        // approval work. This is the rule the mark had under `chapters` too; T9 moved the panel, not the dedupe.
+        // ONE mark per chapter row: `storyAttention`'s dedupe keys on panel + ref, so two claims naming the same
+        // chapter share one mark — the first one built wins, and findings come first because they are approval
+        // work. This is the rule the mark had under `chapters` too; T9 moved the panel, not the dedupe.
         // T4 adds the phrase's own approval mark on the SAME row and with the SAME (absent) ref as the completion
         // proposal, so the proposal folds into it rather than doubling the row's dot — and the `findings: []`
         // assertion below is the pin that the proposal still rides the rail the moment the phrase owes nothing.
@@ -625,16 +662,13 @@ describe('storyAttention — phase ③ needs you on the row that exists (T9)', (
             { panel: 'narrative', label: '1 finding to approve', tone: 'awaiting' },
             { panel: 'narrative', ref: 'c1', label: 'open finding', tone: 'awaiting' }
         ]);
-        // The Idea is not lost: on a chapter with no finding of its own it is the mark the row carries (the case
-        // above), and the Ideas folder still counts it in its own header mark.
+        // The Idea is off the rail now (W-DESK): with the Ideas folder and the tray gone, the queue is where an
+        // undecided Idea gets decided, so the only mark left on this row is the proposal the pane prints above it.
         expect(
             storyAttention({ ...busy, findings: [] })
                 .filter((item) => item.panel === 'narrative')
                 .map((item) => [item.ref, item.label])
-        ).toEqual([
-            ['c1', 'Idea for this chapter'],
-            [undefined, 'completion proposed']
-        ]);
+        ).toEqual([[undefined, 'completion proposed']]);
         expect(
             storyAttention({ ...busy, story: { ...busy.story, pending_kind: 'phase_signoff' } }).filter(
                 (item) => item.panel === 'chapters'

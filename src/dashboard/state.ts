@@ -76,7 +76,7 @@ import {
     // why nothing here is named just `Knowledge*`. The grouped surface type is not imported: the store only ever
     // handles the whole frame, and `getWorkspaceKnowledge` answers the surface into it.
     type WorkspaceKnowledgeFrame,
-    type KnowledgeRequestInput,
+    type KnowledgeRequestPress,
     PAGE_SIZE
 } from './api';
 // R4 — `ProjectedRun` is the crew listing's row shape (the §4.13 record plus its phrase attribution); `Run`
@@ -87,6 +87,11 @@ import type { ProjectedRun } from './api';
 // from it. The kind list (`WORKSPACE_KNOWLEDGE_CATEGORIES`) is likewise not imported here: the store does not
 // re-validate a kind the panes and the contract already enumerate.
 import { type Cost, type Template, type WorkspaceKnowledgeRequest } from '../types';
+// SEED-ONE-PRESS (2026-11-30) — the ONE predicate that decides whether a Seed press has to write the workspace's
+// premise before it may start a phrase. It lives in the contract module (`components/story-contract.ts`) because the
+// desk's other phrase rules live there, and that module imports only `./api` and `../../types` — so this edge cannot
+// cycle back into the store. The store is its only caller: the pane never re-decides the plan.
+import { isFirstSummarySeedPress } from './components/story-contract';
 
 /** Everything a render may read. One immutable object, replaced wholesale on every change. */
 export interface DashboardSnapshot {
@@ -223,22 +228,27 @@ export interface DashboardSnapshot {
     /** `story_id -> the durable knowledge directory`, one article per section. */
     knowledge: Record<string, StoryKnowledgeTree>;
     /**
-     * T2 (2026-11-28) — the WORKSPACE's knowledge: the Characters/Locations/Items entries and every
-     * research request, read from `GET /knowledge` and `GET /knowledge/requests`.
+     * T2 (2026-11-28) / WORKSPACE (2026-11-29) — ONE WORKSPACE'S knowledge: the Characters/Locations/Items
+     * entries and every research request, read from `GET /knowledge?story_id=` and
+     * `GET /knowledge/requests?story_id=`.
      *
-     * WHY IT IS ONE WORKSPACE SLOT AND NOT `Record<storyId, …>` like `knowledge` above. These rows are not
-     * owned by a Story: every Story reads the same surface, and a Story deletion leaves them standing
-     * (that is the product decision the rail's "Knowledge" section exists to make visible). A per-Story
-     * map would imply ownership and invite a filter by the open Story, which is the one thing the panes
-     * must never do.
+     * IT IS A RECORD NOW, NOT ONE HOST-WIDE SLOT, and that is the whole change: knowledge belongs to the workspace
+     * the Author created, it is read through that workspace's id, and deleting the workspace deletes the knowledge
+     * with it. The old single slot was the desk's answer to a different question ("every Story reads the same
+     * surface"), and once that surface had a scope the slot became a leak — open Workspace B and Workspace A's
+     * Characters were still on screen until B's read landed, and a slow flight from A could land on top of B's.
      *
-     * WHY THE SLOT IS NEVER `null` BUT `entries` CAN BE. `entries: null` is "the read has not landed, or
-     * refused — see `error`", and the pane renders its loading/unavailable line from it; an empty array
-     * inside a landed surface is "the workspace has no rows of that kind". Collapsing the two (committing
-     * `{characters:[],locations:[],items:[]}` after a 503) would tell the Author the workspace is empty
-     * when the desk merely does not know — the same `phraseCatalog: null` rule R1 pins.
+     * WHY THE FRAME IS NEVER `null` BUT `entries` CAN BE. `entries: null` is "this workspace's read has not landed,
+     * or refused — see `error`", and the pane renders its loading/unavailable line from it; an empty array inside a
+     * landed surface is "this workspace has no rows of that kind". Collapsing the two (committing
+     * `{characters:[],locations:[],items:[]}` after a 503) would tell the Author the workspace is empty when the
+     * desk merely does not know — the same `phraseCatalog: null` rule R1 pins.
+     *
+     * WHY AN ABSENT KEY IS THE SAME STATE AS `entries: null`. A workspace with no key has had no read asked for it
+     * (not open yet, or its frame dropped by `deleteStory`), which the shell hands to the pane as an unread frame
+     * rather than as a landed empty one (`StorylineApp.tsx` passes `workspaceKnowledge[activeStoryId] ?? UNREAD`).
      */
-    workspaceKnowledge: WorkspaceKnowledgeFrame;
+    workspaceKnowledge: Record<string, WorkspaceKnowledgeFrame>;
     /** U-10 — the cross-Story queue, in the server's order (already triaged by W3/W4f). */
     queue: QueueItem[];
     /** True while the server holds another queue chunk. */
@@ -342,10 +352,10 @@ const EMPTY_SNAPSHOT: DashboardSnapshot = {
     phraseInstanceErrors: {},
     activePhraseIds: {},
     knowledge: {},
-    // T2 — the workspace surface starts UNREAD: `entries: null` is "the desk does not know yet", and the
-    // panes say that rather than "no characters yet" (which is a landed, empty answer). The request list
-    // starts empty because a request is only ever shown from a read that answered.
-    workspaceKnowledge: { entries: null, requests: [], error: null },
+    // T2 / WORKSPACE — the per-workspace frames start EMPTY, which is "no workspace has been read yet". A workspace
+    // with no key is UNREAD, not "a workspace with no knowledge": the pane's loading line and its empty state are
+    // different answers, and `entries: null` inside a frame is the first one (R1's rule).
+    workspaceKnowledge: {},
     queue: [],
     queueHasMore: false,
     runs: [],
@@ -520,43 +530,71 @@ export function createDashboardStore(client: ApiClient = api) {
         });
 
     /**
-     * T2 (2026-11-28) — the WORKSPACE entries (`GET /knowledge`), merged into the frame WITHOUT touching
-     * the request list, because the two arrive from two routes and the slower one must not erase what the
-     * faster one answered.
+     * WORKSPACE (2026-11-29) — the frame one workspace has in the cache, or the UNREAD frame when it has none.
      *
-     * THE FAILURE KEEPS `entries: null` AND CACHES ITS OWN SENTENCE (the `refreshPhraseCatalog` rule): the
-     * panes have to tell "no knowledge yet" from "the knowledge could not be read", and an empty surface
-     * committed from a 503 would print the first sentence over the second. The server's words go in
-     * `workspaceKnowledge.error` AND the shell's `error`, like every other cached refusal.
+     * An absent key and `entries: null` are the SAME answer ("the desk does not know this workspace's knowledge
+     * yet"), and both have to stay different from a landed surface whose arrays are empty ("this workspace knows
+     * nothing"). Returning a fresh unread frame for an absent key is what keeps the two refreshes below from
+     * spreading `undefined`, which would have produced `{entries: undefined}` — the state the pane cannot tell
+     * apart from a refusal.
      */
-    const refreshWorkspaceKnowledge = (): Promise<void> =>
-        refresh('workspaceKnowledge', async () => {
-            try {
-                const entries = await client.getWorkspaceKnowledge();
+    const workspaceFrame = (current: DashboardSnapshot, storyId: string): WorkspaceKnowledgeFrame =>
+        current.workspaceKnowledge[storyId] ?? { entries: null, requests: [], error: null };
 
-                // A FUNCTION patch on purpose (see `commit`): the request list arrives from another route into
-                // the same slot, and this flight's spread has to be taken at commit time rather than at the
-                // moment its own read answered.
-                return (current) => ({
-                    workspaceKnowledge: { ...current.workspaceKnowledge, entries, error: null }
-                });
+    /** Writes one workspace's frame without touching any other workspace's (`current` is read at commit time). */
+    const patchWorkspaceFrame = (
+        current: DashboardSnapshot,
+        storyId: string,
+        patch: Partial<WorkspaceKnowledgeFrame>
+    ): Partial<DashboardSnapshot> => ({
+        workspaceKnowledge: {
+            ...current.workspaceKnowledge,
+            [storyId]: { ...workspaceFrame(current, storyId), ...patch }
+        }
+    });
+
+    /**
+     * T2 (2026-11-28) / WORKSPACE (2026-11-29) — ONE WORKSPACE's entries (`GET /knowledge?story_id=`), merged into
+     * THAT workspace's frame without touching its request list, because the two arrive from two routes and the
+     * slower one must not erase what the faster one answered.
+     *
+     * THE FAILURE KEEPS `entries: null` AND CACHES ITS OWN SENTENCE (the `refreshPhraseCatalog` rule): the panes
+     * have to tell "no knowledge yet" from "the knowledge could not be read", and an empty surface committed from a
+     * 503 would print the first sentence over the second. The server's words go in the FRAME's `error` — the slot
+     * the panes print over their entry list — and in the shell's `error` like every other cached refusal.
+     *
+     * THE SHELL-LEVEL LINE IS THE ONLY PART THAT CARES WHO IS LOOKING. The frame is keyed by the workspace, so a
+     * late answer for a workspace the Author switched away from is still that workspace's truth and belongs in the
+     * cache; `snapshot.error` is one host-wide line, and a refusal about a workspace nobody is looking at must not
+     * overwrite the line about the one they are. That is the stale-response rule, applied to the half of the patch
+     * that is actually global.
+     */
+    const refreshWorkspaceKnowledge = (storyId: string): Promise<void> =>
+        refresh(`workspaceKnowledge:${storyId}`, async () => {
+            try {
+                const entries = await client.getWorkspaceKnowledge(storyId);
+
+                // A FUNCTION patch on purpose (see `commit`): the request list arrives from another route into the
+                // same frame, and this flight's spread has to be taken at commit time rather than at the moment its
+                // own read answered.
+                return (current) => patchWorkspaceFrame(current, storyId, { entries, error: null });
             } catch (error) {
                 const sentence = failureText(error);
 
                 return (current) => ({
-                    workspaceKnowledge: { ...current.workspaceKnowledge, entries: null, error: sentence },
-                    error: sentence
+                    ...patchWorkspaceFrame(current, storyId, { entries: null, error: sentence }),
+                    ...(snapshot.activeStoryId === storyId ? { error: sentence } : {})
                 });
             }
         });
 
     /**
-     * T2 — the research REQUESTS (`GET /knowledge/requests`), merged into the same frame.
+     * T2 — ONE WORKSPACE's research REQUESTS (`GET /knowledge/requests?story_id=`), merged into the same frame.
      *
      * A refusal here clears NOTHING about the entries: the request row is what the Author pressed, and the
-     * entries are what the workspace knows — two reads, two honest answers. The request failure rides the
-     * shell's `error` line (L-13) rather than the frame's, because the frame's `error` is the sentence the
-     * panes print over their entry list.
+     * entries are what the workspace knows — two reads, two honest answers. The request failure rides the shell's
+     * `error` line (L-13) rather than the frame's, because the frame's `error` is the sentence the panes print over
+     * their entry list — and since the workspace upgrade, only for the workspace the Author is standing in.
      *
      * D1 (2026-11-29) — THIS READ GETS ROWS, NOT THE ROUTE'S ENVELOPE. `GET /knowledge/requests` answers
      * `{ requests: [...] }` and `api.ts:listKnowledgeRequests` unwraps it, so the frame's `requests` slot and
@@ -564,16 +602,34 @@ export function createDashboardStore(client: ApiClient = api) {
      * client method therefore answers rows too; the envelope is pinned at the wire (`api.knowledge.test.ts`)
      * and driven through the real client leg in `StorylineApp.knowledge.test.tsx`.
      */
-    const refreshKnowledgeRequests = (): Promise<void> =>
-        refresh('knowledgeRequests', async () => {
-            const requests: WorkspaceKnowledgeRequest[] = await client.listKnowledgeRequests();
+    const refreshKnowledgeRequests = (storyId: string): Promise<void> =>
+        refresh(`knowledgeRequests:${storyId}`, async () => {
+            const requests: WorkspaceKnowledgeRequest[] = await client.listKnowledgeRequests(storyId);
 
-            // The same functional merge as the entries flight, from the OTHER direction: had this patch spread
-            // the slot at the moment its own read answered, a slower `GET /knowledge` would still have been
-            // erased by the later commit (the desk then showed a request list over an unread entry surface —
-            // a state no pane can render honestly).
-            return (current) => ({ workspaceKnowledge: { ...current.workspaceKnowledge, requests } });
+            // The same functional merge as the entries flight, from the OTHER direction: had this patch spread the
+            // frame at the moment its own read answered, a slower `GET /knowledge` would still have been erased by
+            // the later commit (the desk then showed a request list over an unread entry surface — a state no pane
+            // can render honestly).
+            return (current) => patchWorkspaceFrame(current, storyId, { requests });
         });
+
+    /**
+     * WORKSPACE (2026-11-29) — the two knowledge reads OF THE WORKSPACE THE AUTHOR IS STANDING IN.
+     *
+     * Both reads now name a workspace, so "no workspace open" is not a question they can answer: `?story_id=`
+     * absent means unscoped rows, which is exactly the leak the upgrade closes, and the desk sends nothing rather
+     * than a scope-less read. Every place that used to pull the host-wide surface — first paint, the `runs` thread
+     * event, an unscoped stream event, the manual reload — goes through here and simply does nothing on the desk's
+     * create-a-workspace screen, where there is no Knowledge pane on screen to answer.
+     */
+    const refreshActiveWorkspaceKnowledge = (): void => {
+        const storyId = snapshot.activeStoryId ?? '';
+
+        if (storyId === '') return;
+
+        void refreshWorkspaceKnowledge(storyId);
+        void refreshKnowledgeRequests(storyId);
+    };
 
     const refreshRuns = (): Promise<void> =>
         refresh('runs', async () => {
@@ -1130,6 +1186,54 @@ export function createDashboardStore(client: ApiClient = api) {
             }
         }, storyId);
 
+    /**
+     * T-W4 — `POST /stories/:id/phrases/:key/start`, the write itself, declared OUTSIDE the object literal because
+     * SEED-ONE-PRESS's `submitPhraseSeed` below composes it with a PATCH and a method that referenced `store.startPhrase`
+     * would be a self-reference inside the initializer (TS error 7022, the same reason `stopStory` sits above).
+     *
+     * THE ROUTE ANSWERS THE PHRASE'S OWN READ, so the store commits it straight away: the rail's tick, the copied
+     * Seed's head and the entry rows come from the server's receipt rather than from a later poll, and `mutate`
+     * then re-reads the Story (whose `phrase_started` flag is what disables the handoff) and the desk (P1 — the
+     * durable store is the only memory).
+     *
+     * THE REFUSAL IS THE SHELL'S LINE, NOT A PHRASE CACHE ENTRY. The three start refusals (already started, no
+     * compiled Summary, empty custom text) are about the handoff control, and the Plotlines pane's own error slot
+     * (`phraseDetailErrors`) means "the READ failed" — writing a 409 there would render a failed read over rows
+     * that arrived fine. So the server's sentence goes up verbatim through `mutate`'s `error` (L-13) and a
+     * success clears the slot.
+     */
+    const startPhraseRow = (storyId: string, phraseKey: string, input?: PhraseStartInput) =>
+        mutate(async () => {
+            const result = await client.startPhrase(storyId, phraseKey, input);
+
+            // T6 (2026-11-28) — the read the start answers with is filed under the KIND THAT STARTED, read off
+            // the read's own `key` rather than off the `phraseKey` argument: the route returns the phrase row it
+            // wrote, and the two agreeing is the contract. Filing a Narrative start's prose rows into Phrase ②'s
+            // cache would overwrite the chapter contracts and leave the pane that just opened with nothing to
+            // render — the mis-slot R5 removed, arriving again the moment the desk grew a third phrase.
+            const surface = surfaceOfLockView(result.view);
+
+            commit({
+                ...phraseViewPatch(storyId, result.view, surface),
+                // The failure slot that kind owns is cleared by the success, on the standing rule: a read that
+                // has just answered is not a read that failed, and a stale sentence would keep the pane saying
+                // "the read failed" over rows that are on screen.
+                ...(surface === 'narrative'
+                    ? { narrativeErrors: withoutKey(snapshot.narrativeErrors, storyId) }
+                    : { phraseDetailErrors: withoutKey(snapshot.phraseDetailErrors, storyId) })
+            });
+
+            return result;
+        }, storyId);
+
+    /**
+     * SEED-ONE-PRESS (2026-11-30) — `PATCH /stories/:id`, the write itself, extracted for the same 7022 reason as
+     * `startPhraseRow`: the composed verb below needs to await it, and every `patchStory` member keeps calling it
+     * with the same `mutate` choreography and the same re-read it has always run.
+     */
+    const patchStoryRow = (storyId: string, body: StoryPatch) =>
+        mutate(() => client.patchStory(storyId, body), storyId);
+
     const store = {
         // ---- external-store contract -------------------------------------------------
         subscribe(listener: () => void): () => void {
@@ -1194,13 +1298,13 @@ export function createDashboardStore(client: ApiClient = api) {
             void refreshAgentModels();
             void refreshLoop();
             void refreshRuns();
-            // T2 — the workspace knowledge arrives with the first paint, not when the Author opens a
-            // Knowledge pane: the rail section is on screen beside every Story, and a rail that lit an empty
-            // Characters row while the read was still out would read as "no characters yet" (a landed answer
-            // the pane reserves for `entries: []`). Requests ride along: the request form's list is the same
-            // surface, and a form with no list is a form whose last press cannot be confirmed.
-            void refreshWorkspaceKnowledge();
-            void refreshKnowledgeRequests();
+            // T2 / WORKSPACE (2026-11-29) — the knowledge surface is NOT read at first paint any more, because at
+            // first paint there is no workspace: the desk opens on the create-a-workspace screen, and both knowledge
+            // routes now answer for a workspace id. When a workspace IS already open (a re-`start()` after the shell
+            // restored one), the two reads ride the first paint exactly as they did — the rail's Knowledge section is
+            // on screen beside every workspace, and a rail that lit an empty Characters row while the read was still
+            // out would read as "no knowledge yet" (a landed answer the pane reserves for `entries: []`).
+            refreshActiveWorkspaceKnowledge();
             // The callback captures `snapshot` lazily, so a `runs` event after a story
             // switch lists the NEW active Story's runs rather than the previous one's.
             const unsubscribe = client.subscribeEvents((kind: StreamKind, storyId?: string) => {
@@ -1212,10 +1316,11 @@ export function createDashboardStore(client: ApiClient = api) {
                     void refreshRuns();
                     void refreshAgents();
                     // T2 — the Researcher's thread CLOSING is what writes a knowledge row, so a run event is
-                    // the honest moment to re-read the workspace surface. `refresh` coalesces, so a burst of
-                    // thread events costs one request, not one per thread.
-                    void refreshWorkspaceKnowledge();
-                    void refreshKnowledgeRequests();
+                    // the honest moment to re-read the workspace surface — and since the workspace upgrade, the
+                    // surface of the workspace the Author is in. A run belongs to a book, and its research answer
+                    // lands in that book's workspace, so a thread event from another workspace re-reads THIS one's
+                    // rows (cheap, coalesced) rather than the other's.
+                    refreshActiveWorkspaceKnowledge();
                     if (snapshot.selectedAgent) void refreshAgentThreads(snapshot.selectedAgent);
                     return;
                 }
@@ -1244,11 +1349,11 @@ export function createDashboardStore(client: ApiClient = api) {
                 }
                 void refreshStories();
                 void refreshQueue();
-                // T2 — an event with NO story id is the workspace speaking, and the knowledge surface is the
-                // one product data the desk holds at workspace scope, so this is where a research write
-                // outside any one book lands.
-                void refreshWorkspaceKnowledge();
-                void refreshKnowledgeRequests();
+                // T2 / WORKSPACE — an event with NO story id used to be "the workspace speaking", and the one
+                // host-wide surface answered it. Knowledge is a WORKSPACE's surface now, so an unscoped event has no
+                // scope of its own: it re-reads the workspace the Author is standing in, and does nothing on the
+                // create-a-workspace screen, where no frame is on screen to go stale.
+                refreshActiveWorkspaceKnowledge();
             });
             return unsubscribe;
         },
@@ -1271,6 +1376,11 @@ export function createDashboardStore(client: ApiClient = api) {
                     // show one Summary on a book that has three, then re-number it under the Author's click.
                     refreshPhraseInstances(storyId),
                     refreshRuns(),
+                    // WORKSPACE (2026-11-29) — the workspace's Knowledge arrives WITH the workspace. It used to be a
+                    // host-wide surface read once at first paint, and now it is this workspace's rows: read here or
+                    // the Knowledge section renders another workspace's frame (an absent key) or nothing at all.
+                    refreshWorkspaceKnowledge(storyId),
+                    refreshKnowledgeRequests(storyId),
                     refreshStories()
                 ]);
                 // T-W4 — the Phrase ② rows arrive with the Story only when the dial says they are the surface
@@ -1419,13 +1529,14 @@ export function createDashboardStore(client: ApiClient = api) {
                 // R1 — "reload the desk" re-reads the catalog too: a phrase kind the server turned on mid-session
                 // should reach the create form on the same press that reloads everything else.
                 refreshPhraseCatalog(),
-                // T2 (2026-11-28) — and it re-reads the WORKSPACE knowledge surface for the same reason: the
-                // Entries and the requests are workspace-scoped data, exactly like the story rows, the roster and
-                // the catalog this verb already refreshes, so a manual "reload the desk" that left them stale
-                // would be the one refresh an Author has when they believe research just answered. They are
-                // workspace rows, so this is also where a re-read happens with NO Story open.
-                refreshWorkspaceKnowledge(),
-                refreshKnowledgeRequests(),
+                // T2 (2026-11-28) / WORKSPACE (2026-11-29) — and it re-reads the workspace's Knowledge for the same
+                // reason: the Entries and the requests are data an Author believes research just answered, and a
+                // manual "reload the desk" that left them stale would be the one refresh they have. They are scoped to
+                // the workspace now, so they re-read only when one is open — with no workspace on screen there is no
+                // scope to name, and the create form has no Knowledge section beside it.
+                ...(snapshot.activeStoryId
+                    ? [refreshWorkspaceKnowledge(snapshot.activeStoryId), refreshKnowledgeRequests(snapshot.activeStoryId)]
+                    : []),
                 // R6: the group rail reloads with everything else, so "reload the desk" is one verb
                 // rather than a rail that quietly keeps last poll's group rows.
                 ...(snapshot.activeStoryId ? [refreshPhrase(snapshot.activeStoryId)] : []),
@@ -1469,6 +1580,14 @@ export function createDashboardStore(client: ApiClient = api) {
                     // to show the moment the Author lands on the Summary.
                     refreshPhrase(row.id),
                     refreshStories(),
+                    // C2 / WORKSPACE (2026-11-29) — the new workspace's KNOWLEDGE arrives with the workspace, exactly
+                    // as `openStory` reads it. It used to be a host-wide surface fetched once at first paint, so the
+                    // frame a create installs had `workspaceKnowledge[row.id] === undefined`, and the Knowledge
+                    // section rendered its unread state (Characters / Locations / Items all "not loaded") until the
+                    // Author reloaded or clicked away and back. Scoped to the id the create just made active — a
+                    // fresh key, so no other workspace's rows can flash through it on the way in.
+                    refreshWorkspaceKnowledge(row.id),
+                    refreshKnowledgeRequests(row.id),
                     // R1 — the phrase the create itself started. Addressed by the key the Author picked, never by a
                     // default, and only when they picked one. T6 — `refreshDetailForKey` is what files that read in
                     // the cache the picked KIND owns, so a create that started Narrative lands its prose rows in the
@@ -1541,11 +1660,15 @@ export function createDashboardStore(client: ApiClient = api) {
                     ),
                     // T4: and per RECEIPT — an accept's account of a Story that no longer exists has nothing left
                     // to account for, and a re-created book that takes the same id must not inherit the old one.
-                    phaseLockReceipts: withoutKey(snapshot.phaseLockReceipts, storyId)
-                    // T2 — and NOTHING is dropped from `workspaceKnowledge`. The knowledge surface is not the
-                    // deleted book's: its Characters/Locations/Items rows and its research requests are shared
-                    // by every Story and outlive this one by design, so the desk keeps them on screen (and
-                    // does not re-read them either — the delete cannot change a row the Story never owned).
+                    phaseLockReceipts: withoutKey(snapshot.phaseLockReceipts, storyId),
+                    // T2 (2026-11-28) / WORKSPACE (2026-11-29) — and the WORKSPACE's knowledge goes with it. The
+                    // rule inverted when Knowledge became workspace-scoped: it used to be shared by every Story and
+                    // outlive this one by design, and now it IS this workspace's — its Characters/Locations/Items rows
+                    // and its research requests are deleted with the workspace (D3). Dropping the cache key is the
+                    // desk's half of that promise: the rows are gone on the server, and a frame that kept painting
+                    // them beside the create form would be the desk claiming knowledge that no longer exists — and
+                    // would re-send `?story_id=` for a workspace the route has already forgotten.
+                    workspaceKnowledge: withoutKey(snapshot.workspaceKnowledge, storyId)
                 });
 
                 return result;
@@ -1633,41 +1756,96 @@ export function createDashboardStore(client: ApiClient = api) {
             return result;
         },
         /**
-         * T-W4 — the Author STARTS an on-demand phrase (`POST /stories/:id/phrases/:key/start`, R5 / D-76).
-         *
-         * THE ROUTE ANSWERS THE PHRASE'S OWN READ, so the store commits it straight away: the rail's tick, the copied
-         * Seed's head and the entry rows come from the server's receipt rather than from a later poll, and `mutate`
-         * then re-reads the Story (whose `phrase_started` flag is what disables the handoff) and the desk (P1 — the
-         * durable store is the only memory).
-         *
-         * THE REFUSAL IS THE SHELL'S LINE, NOT A PHRASE CACHE ENTRY. The three start refusals (already started, no
-         * compiled Summary, empty custom text) are about the handoff control, and the Plotlines pane's own error slot
-         * (`phraseDetailErrors`) means "the READ failed" — writing a 409 there would render a failed read over rows
-         * that arrived fine. So the server's sentence goes up verbatim through `mutate`'s `error` (L-13) and a
-         * success clears the slot.
+         * T-W4 — the Author STARTS an on-demand phrase (`POST /stories/:id/phrases/:key/start`, R5 / D-76). The verb is
+         * `startPhraseRow` above, unchanged in shape, semantics and refusal channel; the extraction exists so
+         * `submitPhraseSeed` below can await it without referencing `store` from inside its own initializer.
          */
-        startPhrase: (storyId: string, phraseKey: string, input?: PhraseStartInput) =>
+        startPhrase: startPhraseRow,
+        /**
+         * SEED-ONE-PRESS (2026-11-30) — the Seed pane's one submit, for EVERY phrase kind: "this is the Seed, begin
+         * the phrase". One name, one press, one awaited sequence, so the Author never has to know that two routes are
+         * behind it.
+         *
+         * TWO CASES, decided by `story-contract.isFirstSummarySeedPress` against ONE snapshot read at press time:
+         *
+         *   1. the FIRST Summary Seed of a name-only workspace — `PATCH /stories/:id {idea}` with the pressed text,
+         *      AWAITED, and only then `POST …/phrases/summary/start {source:'custom',text}`. Summary Phase 1 reads
+         *      `story.idea`, so the Start alone on a blank premise mints a Summary over nothing and leaves the Editor
+         *      idle: the defect the request named. A failed PATCH answers `null` and sends NO Start (`mutate`'s
+         *      contract), so the Author's text is still in the box and nothing half-happened;
+         *   2. every other press — a Plotlines or Narrative custom Seed, a Seed taken from another phrase, a second
+         *      Summary instance, a book whose premise is already written — delegates to `startPhrase` untouched, which
+         *      is what keeps the rail's additional-instance semantics and every existing refusal byte-for-byte (R3).
+         *
+         * WHY THE START FAILURE IS SAFE TO RETRY. If the PATCH landed and the Start refused, the premise is no
+         * longer blank, so the guard below is false on the next press and the retry is Start-only: no double PATCH,
+         * no reset of text the desk just wrote. The guard's own `!summaryStarted` clause is what stops an extra press
+         * after a SUCCESS from minting a second Summary behind the Author's back.
+         *
+         * NO `mutate` HERE, AND THAT IS DELIBERATE. Each leg is already wrapped, and each one commits its own rows
+         * and clears its own error line; wrapping the pair would run the whole refetch fan-out a third time and put a
+         * second `error` commit over the sentence the refused leg just raised (L-13 — the server's line, once).
+         */
+        submitPhraseSeed: async (storyId: string, phraseKey: string, input?: PhraseStartInput) => {
+            // The frame as the store holds it NOW (`snapshot` is reassigned by every commit), which is the only
+            // snapshot the press can be judged against: a prop captured at render time predates the click. The rail's
+            // instance rows live in their own slot, so they travel as the predicate's second argument.
+            const frame = snapshot.storyViews[storyId];
+            const rows = snapshot.phraseInstances[storyId];
+
+            if (frame === undefined || !isFirstSummarySeedPress(frame, rows, phraseKey, input)) {
+                return startPhraseRow(storyId, phraseKey, input);
+            }
+
+            // THE PREMISE FIRST, and the await is the requirement: the Start copies whatever the phrase sees when it
+            // runs, so a PATCH fired in parallel would race the copy the engine keys everything against.
+            const written = await patchStoryRow(storyId, { idea: (input?.text ?? '').trim() });
+
+            if (written === null) return null;
+
+            return startPhraseRow(storyId, phraseKey, input);
+        },
+        /**
+         * WORKSPACE LABEL (2026-11-30) — THE AUTHOR NAMES ONE PHRASE INSTANCE (`PATCH
+         * /stories/:id/phrases/:phraseId/label`, body `{ label }`).
+         *
+         * THE ROW ID IS THE ADDRESS. A label belongs to one row, not to a kind: two `summary` rows in one workspace
+         * carry two names, so a verb that took the key would label whichever row the server resolved the kind to —
+         * the D-71 class of bug (the rail lit on one row while the write landed on another).
+         *
+         * BLANK CLEARS. `''` is the Author removing a name, and the row falls back to displaying its phrase `key`.
+         * The trim is done here as well as server-side so the frame the rail renders and the row the route stored are
+         * the same string, and the rail's own `label` is never a padded one.
+         *
+         * THE UPDATED ROW IS COMMITTED BEFORE THE RE-READ. `mutate` re-reads the instance list (it is in the
+         * touched-Story fan-out, `state.ts:mutate`), but the route answers the row it just wrote, so filing THAT row
+         * into `snapshot.phraseInstances` is what makes the rail read the new name in the frame the Author pressed
+         * Save in. The re-read then agrees with it. A row the cache never carried (an instance deleted under the
+         * press) is left alone rather than inserted out of order — the rail lists rows the read answered.
+         */
+        renamePhrase: (storyId: string, phraseId: string, label: string) =>
             mutate(async () => {
-                const result = await client.startPhrase(storyId, phraseKey, input);
+                const trimmed = label.trim();
+                const row = await client.patchPhraseLabel(storyId, phraseId, { label: trimmed });
 
-                // T6 (2026-11-28) — the read the start answers with is filed under the KIND THAT STARTED, read off
-                // the read's own `key` rather than off the `phraseKey` argument: the route returns the phrase row it
-                // wrote, and the two agreeing is the contract. Filing a Narrative start's prose rows into Phrase ②'s
-                // cache would overwrite the chapter contracts and leave the pane that just opened with nothing to
-                // render — the mis-slot R5 removed, arriving again the moment the desk grew a third phrase.
-                const surface = surfaceOfLockView(result.view);
+                commit((current) => {
+                    const rows = current.phraseInstances[storyId];
 
-                commit({
-                    ...phraseViewPatch(storyId, result.view, surface),
-                    // The failure slot that kind owns is cleared by the success, on the standing rule: a read that
-                    // has just answered is not a read that failed, and a stale sentence would keep the pane saying
-                    // "the read failed" over rows that are on screen.
-                    ...(surface === 'narrative'
-                        ? { narrativeErrors: withoutKey(snapshot.narrativeErrors, storyId) }
-                        : { phraseDetailErrors: withoutKey(snapshot.phraseDetailErrors, storyId) })
+                    // No cache key means no rail to update (the Story's instance read has not landed, or the workspace
+                    // was closed) — `mutate`'s re-read files the list, and inventing a one-row cache here would claim a
+                    // rail the read never answered.
+                    if (rows === undefined) return {};
+                    if (!rows.some((existing) => existing.id === row.id)) return {};
+
+                    return {
+                        phraseInstances: {
+                            ...current.phraseInstances,
+                            [storyId]: rows.map((existing) => (existing.id === row.id ? row : existing))
+                        }
+                    };
                 });
 
-                return result;
+                return row;
             }, storyId),
         /**
          * R7 / R6 (W2) — the Author asks for a PROOFREAD of the Seed they are about to start on
@@ -1917,7 +2095,7 @@ export function createDashboardStore(client: ApiClient = api) {
         sendDirective: (storyId: string, text: string, refs: string[] = []) =>
             mutate(() => client.sendDirective(storyId, text, refs), storyId),
         acceptCompletion: (storyId: string) => mutate(() => client.acceptCompletion(storyId), storyId),
-        patchStory: (storyId: string, body: StoryPatch) => mutate(() => client.patchStory(storyId, body), storyId),
+        patchStory: patchStoryRow,
         /** D-35 / D-35b — one dial write: the gate AND the drain threshold move together. */
         setAutoApprove: (storyId: string, costs: Cost[]) =>
             mutate(() => client.patchStory(storyId, { auto_approve: costs }), storyId),
@@ -2016,35 +2194,64 @@ export function createDashboardStore(client: ApiClient = api) {
 
             return removed;
         },
-        // ---- workspace knowledge (T2, 2026-11-28) -------------------------------------
+        // ---- workspace knowledge (T2, 2026-11-28 / WORKSPACE, 2026-11-29) -------------
         /**
-         * The Author asks for knowledge: `POST /knowledge/requests` with `{kind, subject, brief?}`.
+         * The Author asks for knowledge: `POST /knowledge/requests` with `{story_id, kind, subject, brief?}`.
          *
-         * NO STORY IS PRESSED HERE, and that is the point of the verb. A request belongs to the workspace —
-         * the row outlives the book that asked for it — so this goes through `mutate` WITHOUT a touched
-         * Story id, and the two workspace reads are re-run by hand instead (`setLoopLimit` is the precedent
-         * for a verb that refreshes the slot its own write moves). The entries are re-read too, because a
+         * THE WORKSPACE IS IN THE BODY, and this store is the one place that puts it there: the entry this request
+         * eventually lands is THAT workspace's knowledge and is deleted with it, so a request answered into a scope
+         * nobody named is research nobody asked for. A press may name a workspace — the row under the cursor, a
+         * restored frame — and then it wins; otherwise the scope is the workspace on screen, read from the store
+         * rather than guessed a second time (`activeStoryId`). The shell binds this verb to the workspace its rail
+         * is standing in (`shell-binding.ts:requestKnowledge`), so in the desk the two answers are the same one.
+         *
+         * C7 (2026-11-29) — AND WITH NO WORKSPACE IT FILES NOTHING. The version here used to POST the press as it
+         * came and let the route decide, on the strength of the server's old fallback ("no id means the lowest OPEN
+         * Story takes it"). S4 deleted that fallback: the body's `story_id` is required, and a request that names no
+         * workspace is a 400 that writes no row
+         * (`packages/underload/storyline/src/server/api/contract.ts:402`). A round trip the desk can see failing
+         * before it leaves is not the server's decision, it is the desk's bug, so the press stops here — no flight,
+         * no row, and no frame re-read. The Knowledge panes are unreachable with no workspace open (the Workspace
+         * upgrade's own gate), so this is the defensive arm for a host that wires the verb anyway.
+         *
+         * THE RE-READS ARE SCOPED TO THE WORKSPACE THE WRITE MOVED, not to whatever is active at the tick the answer
+         * lands — and they are re-run by hand because this is not a per-Story mutation (`setLoopLimit` is the
+         * precedent for a verb that refreshes the slot its own write moves). The entries are re-read too, because a
          * Researcher that already holds the answer commits the row inside the same request.
          *
          * THE ANSWER IS THE REQUEST, NOT AN ENTRY. It comes back with a status, and the pane shows that
          * status in the requests list until a research pass lands a row — the desk never invents the entry.
          */
-        requestKnowledge: async (input: KnowledgeRequestInput): Promise<WorkspaceKnowledgeRequest | null> => {
-            const created = await mutate(() => client.createKnowledgeRequest(input));
+        requestKnowledge: async (input: KnowledgeRequestPress): Promise<WorkspaceKnowledgeRequest | null> => {
+            const scope = (input.story_id ?? snapshot.activeStoryId ?? '').trim();
+
+            if (scope === '') return null;
+
+            const created = await mutate(() => client.createKnowledgeRequest({ ...input, story_id: scope }));
 
             if (created) {
-                await Promise.all([refreshKnowledgeRequests(), refreshWorkspaceKnowledge()]);
+                await Promise.all([refreshKnowledgeRequests(scope), refreshWorkspaceKnowledge(scope)]);
             }
 
             return created;
         },
         /**
-         * The workspace surface on demand — the rail's re-read for a pane that opens after first paint
-         * (and the desk's only way to answer "did research land since I last looked"). Coalesced by
-         * `refresh`, so a pane that mounts twice costs one request.
+         * One WORKSPACE's surface on demand — the rail's re-read for a pane that opens after first paint (and the
+         * desk's only way to answer "did research land since I last looked"). Coalesced by `refresh`, so a pane that
+         * mounts twice costs one request.
+         *
+         * WORKSPACE (2026-11-29) — it takes the workspace, and defaults to the one on screen. Both routes ask for a
+         * `story_id` now, so a call with no workspace open resolves without a request rather than sending a scope-less
+         * read: the desk has no honest answer for "what does this workspace know" when no workspace is open.
          */
-        readWorkspaceKnowledge(): Promise<void> {
-            return Promise.all([refreshWorkspaceKnowledge(), refreshKnowledgeRequests()]).then(() => undefined);
+        readWorkspaceKnowledge(storyId?: string): Promise<void> {
+            const scope = storyId ?? snapshot.activeStoryId ?? '';
+
+            if (scope === '') return Promise.resolve();
+
+            return Promise.all([refreshWorkspaceKnowledge(scope), refreshKnowledgeRequests(scope)]).then(
+                () => undefined
+            );
         },
         dismissError(): void {
             commit({ error: null });

@@ -1194,9 +1194,11 @@ export type WorkspaceKnowledgeRequestState = 'pending' | 'researching' | 'fulfil
  *
  * It is the desk's only write into the knowledge surface — the desk never edits an entry itself, which
  * is the same rule the cast sheet lived by (a pane may ask, the crew writes). The ROW is workspace-scoped
- * (it is not keyed by a Story and it survives one), while the WORK is bound: since the R2 reconciliation
- * the server answers a `POST /knowledge/requests` with the request plus a `dispatch` naming the book it
- * bound the research to, and `story_id`/`work_item_ref` here are that binding read back.
+ * (it is not keyed by a Story and it survives one), while the WORK is bound: a `POST /knowledge/requests`
+ * answers the request plus a `dispatch` naming the workspace it landed in, and `story_id`/`work_item_ref`
+ * here are that binding read back. C7 (2026-11-29) marks the half that moved: since S4 the workspace is the
+ * AUTHOR'S binding — the body's `story_id` is required and the dispatch's equals it — so the row's
+ * `story_id` names the book the question was asked FOR, not one the server picked.
  */
 export interface WorkspaceKnowledgeRequest extends StoredRecord {
     kind: WorkspaceKnowledgeCategory;
@@ -1217,28 +1219,34 @@ export interface WorkspaceKnowledgeRequest extends StoredRecord {
     /** The server's own sentence for a refusal or an open wait (L-13: quoted, never rewritten). */
     note?: string;
     /**
-     * R2 — the book the request is bound to. The Author's form sends NO story scope
-     * (`api.ts:KnowledgeRequestInput` is `{kind, subject, brief?}`); the SERVER binds one — an explicit
-     * story, else the lowest-id open story, else the request stays open — and this field is the read-back of
-     * that binding.
+     * R2 — the workspace the request was filed against. C7 (2026-11-29) REWRITES HOW IT GETS ITS VALUE: the
+     * Author's form still sends no scope (`api.ts:KnowledgeRequestPress` is the question — kind, subject, brief),
+     * but the DESK resolves it before the request leaves — the shell binding stamps the workspace its rail is
+     * standing in, and the store refuses a press with no workspace to name. The SERVER no longer binds one: the
+     * body's `story_id` is required (S4, `server/api/contract.ts:KnowledgeRequestBody`) and a request that names
+     * none is a 400, the old "explicit story, else the lowest-id open story" fallback being exactly the guess the
+     * scoping removed.
      *
-     * D5 (2026-11-29) — it is `string | null`, NOT optional. The create route always writes the binding
-     * (`packages/underload/storyline/src/server/api/routes.ts:2129` sends `story_id: bound`, and `bound` is
-     * `null` when no Story is open), and the row view spreads that column verbatim
-     * (`api/projections.ts:knowledgeRequestRowView:2715`), so an unbound request answers a LITERAL `null`
-     * rather than omitting the key. An optional prop models "the server said nothing" as a legal read, which
-     * is how a consumer ends up printing `undefined` where the wire said `null` — the same drift D4 closed on
-     * the dispatch half of the receipt. Consumers that only ask "is it bound?" keep working: `null` is falsy.
+     * D5 (2026-11-29) — it is `string | null`, NOT optional, and the null is now HISTORICAL. Every row the route
+     * writes names a workspace (`routes.ts` builds the row from the scope it validated), while `GET
+     * /knowledge/requests` also answers rows filed before the scope existed, and the row view spreads that column
+     * verbatim (`api/projections.ts:knowledgeRequestRowView`), so an old row answers a LITERAL `null` rather than
+     * omitting the key. An optional prop models "the server said nothing" as a legal read, which is how a consumer
+     * ends up printing `undefined` where the wire said `null` — the same drift D4 closed on the dispatch half of
+     * the receipt, where the field is NOT nullable (S4: every dispatch names the workspace it landed in; the two
+     * fields are different rules, and `api.ts:KnowledgeRequestDispatch` says so). Consumers that only ask "is it
+     * bound?" keep working: `null` is falsy.
      */
     story_id: string | null;
     /**
      * D5 (2026-11-29) — the queue row research hangs off, and "none yet" is a VALUE here, not a missing prop.
      * The canonical server shape is `story_id?`/`work_item_ref?: string | null`
      * (`packages/underload/storyline/src/shared/types.ts:1459`/`:1461`); the create route writes `story_id`
-     * ALWAYS — a literal `null` when no Story is open — and the row view spreads that column verbatim
-     * (`api/projections.ts:knowledgeRequestRowView:2715`), so an unbound request answers `null` rather than
-     * omitting the key. `work_item_ref` is the one key the wire may still leave off, before the loop's sweep
-     * arms it; both readings mean "unbound", so the desk mirror pins the pair as required `string | null`: a
+     * ALWAYS — and since S4 (2026-11-29) always with a real workspace, because the scope is validated before the
+     * row is written — while the row view spreads that column verbatim
+     * (`api/projections.ts:knowledgeRequestRowView`), so a row filed before the scope existed answers `null`
+     * rather than omitting the key. `work_item_ref` is the one key the wire may still leave off, before the loop's
+     * sweep arms it; both readings mean "unbound", so the desk mirror pins the pair as required `string | null`: a
      * consumer of an unbound row gets `null` (falsy, printable as "none") instead of a THIRD state spelled
      * `undefined`, and a fixture has to say which one it means.
      */

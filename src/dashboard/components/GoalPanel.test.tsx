@@ -1,9 +1,14 @@
-// U-6 / G-1 / G-2 — the Goal panel: the server's own progress strings, the failing evidence and
+// U-6 / G-1 / G-2 — the Requirements panel: the server's own progress strings, the failing evidence and
 // `fix_hint`, the unreached levels WITHOUT pass/fail (L-14), and the Author's edits sent as ops.
+//
+// W-DESK (2026-11-29) — the panel is a PHRASE'S Requirements now (the second describe below): the Goal left the
+// story-level Folders rail and the criteria a pane prints are the ones the phrase under the cursor owns — the
+// Summary's are C-14/C-15, the Plotlines set is its own level, Narrative carries the chapter levels and the
+// whole-Story close-out. The wire object, the route and the criterion ids are untouched.
 import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { GoalPanel } from './GoalPanel';
+import { GoalPanel, phraseRequirementLevels, requirementsEvaluatedFor, requirementsPhaseOf } from './GoalPanel';
 import { click, type } from '../testing/shell-fakes';
 import { fixtureActions, fixtureGoal, fixtureChapters } from '../testing/story-fixtures';
 import { fixtureVocabulary } from '../testing/product-values';
@@ -70,14 +75,17 @@ describe('GoalPanel — pass/fail, never a score (U-6, G-1, G-2)', () => {
         expect(within(row('C-8')).getByText('hard')).toBeTruthy();
     });
 
-    it('lists the levels the Story has not reached without any pass/fail badge (G-2, L-14)', () => {
+    it('prints no "not reached" group at all — each phrase owns its Requirements, so another phrase is not a level to reach (C1)', () => {
         render(renderGoal());
 
-        const ahead = Array.from(document.querySelectorAll('.sv-criterion-ahead'));
-        expect(ahead.map((element) => element.querySelector('.sv-criterion-id')?.textContent)).toEqual(['C-0', 'C-14']);
-        // `n/a` is the point: an unreached level carries no state glyph at all.
-        expect(ahead.every((element) => element.querySelector('.sv-criterion-state') === null)).toBe(true);
-        expect(screen.getByText('Levels this Story has not reached (2) — shown without pass/fail (G-2)')).toBeTruthy();
+        // C1 removed the collapsed list, and the removal is a rule: the criteria it held are printed in the
+        // panes that own them (`phraseRequirementLevels`), each with its own controls.
+        expect(document.querySelector('.sv-goal-ahead')).toBeNull();
+        expect(document.querySelectorAll('.sv-criterion-ahead').length).toBe(0);
+        // The only `.sv-criterion` rows on the panel are the ones inside the levels it lists.
+        expect(document.querySelectorAll('.sv-criterion').length).toBe(
+            document.querySelectorAll('.sv-goal-level .sv-criterion').length
+        );
     });
 
     it('shows a criterion the Author deleted as deleted, not as passing (G-1)', () => {
@@ -87,7 +95,7 @@ describe('GoalPanel — pass/fail, never a score (U-6, G-1, G-2)', () => {
         );
 
         expect(row('C-9').className).toContain('sv-criterion-missing');
-        expect(within(row('C-9')).getByText("removed from this Story's Goal (G-1)")).toBeTruthy();
+        expect(within(row('C-9')).getByText('removed from these Requirements (G-1)')).toBeTruthy();
         expect(row('C-9').querySelector('.sv-criterion-state')).toBeNull();
     });
 
@@ -193,8 +201,173 @@ describe('GoalPanel — pass/fail, never a score (U-6, G-1, G-2)', () => {
         expect(buttons.length).toBe(6 * 2 + 1 + 1 + 4);
         expect(buttons.every((button) => button.disabled)).toBe(true);
         expect(row('C-8').querySelector('.sv-criterion-toggle')!.getAttribute('title')).toBe(
-            'Goal edits land with the API'
+            'Requirement edits land with the API'
         );
         expect((screen.getByLabelText(/Soft threshold/) as HTMLInputElement).disabled).toBe(true);
+    });
+});
+
+describe('GoalPanel — the Requirements belong to the PHRASE they are mounted under (W-DESK, D6)', () => {
+    /** Every criterion row id the panel printed IN ITS LEVEL LISTS, in the order the Author reads them. The
+     *  "not reached" rows share the `.sv-criterion` class, so the scope is what separates the phrase's own bar
+     *  from the levels it has not got to yet. */
+    function printedCriteria(): string[] {
+        return Array.from(document.querySelectorAll<HTMLElement>('.sv-goal-level .sv-criterion')).map(
+            (element) => element.querySelector('.sv-criterion-id')?.textContent ?? ''
+        );
+    }
+
+    it('names the level set each phrase owns, and leaves the phase to decide only for a kind it has no preset for', () => {
+        // The requirement's own numbering: the Summary's are C-14/C-15, and the Plotlines set is its OWN level —
+        // it no longer reads as "phase ②'s progress" borrowed from the phase pointer.
+        expect(phraseRequirementLevels('summary', 'chapters')).toEqual(['summary']);
+        expect(phraseRequirementLevels('plotlines', 'summary')).toEqual(['plotlines']);
+        // Narrative and the chapter rows are the two surfaces of phase ③, and phase ③ carries the whole-Story
+        // close-out level beside them. Note the first call: the PHRASE says chapters+whole while the PHASE says
+        // summary — which is the whole point of passing `phraseKey` at all.
+        expect(phraseRequirementLevels('narrative', 'summary')).toEqual(['chapters', 'whole']);
+        expect(phraseRequirementLevels('chapters', 'summary')).toEqual(['chapters', 'whole']);
+        // A custom lane the desk has no preset for takes the phase mapping rather than a guessed level: the desk
+        // does not know which level its criteria belong to, and inventing one would hide the criteria that exist.
+        expect(phraseRequirementLevels('themes', 'summary')).toEqual(['summary']);
+        expect(phraseRequirementLevels('themes', 'plotlines')).toEqual(['plotlines']);
+        expect(phraseRequirementLevels('themes', 'chapters')).toEqual(['chapters', 'whole']);
+    });
+
+    it('under Summary prints the Summary criteria (C-14/C-15) and no chapter criterion at all', () => {
+        // Phase ③ is where the loop sits, and the panel is under Summary: the PHRASE decides. The old
+        // phase-driven read would have printed the chapter levels here, i.e. every Summary's Requirements would
+        // have been whatever the last Writer pass happened to reach.
+        render(renderGoal({ phraseKey: 'summary' }));
+
+        expect(printedCriteria()).toEqual(['C-14', 'C-15']);
+        // C-15 is in the server's Summary roster and not on this Story's Goal — the missing row is the honest
+        // answer, and it is the same row G-1 pins for a deleted criterion.
+        expect(row('C-15').className).toContain('sv-criterion-missing');
+        expect(document.querySelector('.sv-goal-level-title')?.textContent).toBe('Seed → Summary');
+        // C1 — phase ③'s evaluation is NOT the Summary's, so the panel prints no verdict and no borrowed number
+        // here; the chapter criteria the old "not reached" group held are simply absent, because Narrative owns them.
+        expect(document.querySelectorAll('.sv-criterion-ahead').length).toBe(0);
+        expect(screen.getByTestId('requirements-unjudged')).toBeTruthy();
+    });
+
+    it('under Plotlines prints the Plotlines set as its own level', () => {
+        render(renderGoal({ phraseKey: 'plotlines' }));
+
+        // The whole Plotlines roster, in the server's order — C-0 is the only one this Story still carries, so
+        // the rest print as the deleted/missing rows rather than being silently dropped.
+        expect(printedCriteria()).toEqual(['C-0', 'C-1', 'C-2', 'C-3', 'C-4', 'C-5', 'C-6']);
+        expect(document.querySelector('.sv-goal-level-title')?.textContent).toBe('Summary → Plotlines');
+        // The Summary's own criteria are NOT the Plotlines phrase's bar, even though C-14 is on the Goal.
+        expect(printedCriteria()).not.toContain('C-14');
+    });
+
+    it('under Narrative prints the chapter levels and the whole-Story close-out', () => {
+        render(renderGoal({ phraseKey: 'narrative', phase: 'summary' }));
+
+        expect(printedCriteria()).toEqual(['C-7', 'C-8', 'C-9', 'C-10', 'C-11', 'C-13']);
+        expect(
+            Array.from(document.querySelectorAll<HTMLElement>('.sv-goal-level')).map(
+                (element) => element.querySelector('.sv-goal-level-title')?.textContent
+            )
+        ).toEqual(['Plotlines → Chapters', 'Whole Story']);
+    });
+
+    it('with no phrase under it falls back to the phase, which is what a panel outside a phrase means', () => {
+        // The `phraseKey` prop is optional on purpose: `StoryView` always passes one, and a bare mount keeps the
+        // pre-upgrade behavior rather than printing an empty panel.
+        render(renderGoal({ phase: 'summary' }));
+
+        expect(printedCriteria()).toEqual(['C-14', 'C-15']);
+    });
+
+    it('is called Requirements, on the pane the phrase mounts', () => {
+        const goal = fixtureGoal().goal;
+        render(renderGoal({ phraseKey: 'summary' }));
+
+        const pane = screen.getByRole('region', { name: 'Requirements' });
+
+        expect(screen.getByTestId('requirements-pane')).toBe(pane);
+        // The wire object is still the Story's `Goal` and the route is still `PATCH /stories/:id/goal`, so the
+        // pane keeps quoting the Goal's own title — under the phrase's new word for it.
+        expect(pane.querySelector('.sv-pane-title')?.textContent).toBe(`Requirements — ${goal.title}`);
+        expect(screen.getByText('pass/fail criteria, not scores (P6)')).toBeTruthy();
+    });
+});
+
+describe('GoalPanel — only the phrase the server is judging gets a verdict (W-DESK C1)', () => {
+    /** Every state glyph the level lists printed — the thing C1 forbids on an inactive phrase. */
+    function printedStates(): string[] {
+        return Array.from(document.querySelectorAll('.sv-goal-level .sv-criterion-state')).map(
+            (element) => element.textContent ?? ''
+        );
+    }
+
+    it('maps each phrase to the phase whose evaluation is ITS OWN, and calls every other phrase unevaluated', () => {
+        // The mapping, spelled out: the wire answers one phase, so a phrase matches only its own.
+        expect(requirementsPhaseOf('summary')).toBe('summary');
+        expect(requirementsPhaseOf('plotlines')).toBe('plotlines');
+        expect(requirementsPhaseOf('narrative')).toBe('chapters');
+        expect(requirementsPhaseOf('chapters')).toBe('chapters');
+        // A kind the desk has no preset for has no phase of its own, and takes the phase's evaluation (the
+        // same fallback `phraseRequirementLevels` uses for its LEVELS).
+        expect(requirementsPhaseOf('world-bible')).toBeUndefined();
+
+        // Match → judged; mismatch → not judged. These four lines are the defect and its fix.
+        expect(requirementsEvaluatedFor('summary', 'summary')).toBe(true);
+        expect(requirementsEvaluatedFor('summary', 'chapters')).toBe(false);
+        expect(requirementsEvaluatedFor('narrative', 'plotlines')).toBe(false);
+        expect(requirementsEvaluatedFor('plotlines', 'plotlines')).toBe(true);
+        // No phrase at all (a bare mount) and a custom lane both keep the phase's verdict.
+        expect(requirementsEvaluatedFor(undefined, 'summary')).toBe(true);
+        expect(requirementsEvaluatedFor('world-bible', 'plotlines')).toBe(true);
+    });
+
+    it('under Summary on a phase ③ workspace prints no glyph, no borrowed number, and no chapter progress', () => {
+        render(renderGoal({ phraseKey: 'summary' }));
+
+        // THE FALSE GREEN THIS CLOSES: C-14 is on the Goal and is NOT in phase ③'s failing list, so the
+        // pre-C1 read marked it `✓` — a bar the server never judged, presented as met.
+        expect(printedStates()).toEqual([]);
+        expect(row('C-14').className).toBe('sv-criterion sv-criterion-unjudged');
+        expect(row('C-14').querySelector('.sv-criterion-state')).toBeNull();
+        // The row is still the criterion it is: label, checker and the Author’s dial are untouched, and the
+        // patch ops stay live (C1 changes the VERDICT, never the Author’s right to edit the bar).
+        expect(row('C-14').textContent).toContain('the Summary delivers the Seed');
+        expect(row('C-14').querySelector('.sv-criterion-toggle')).toBeTruthy();
+        // And the number line is not phase ③’s, quoted here as the Summary’s.
+        expect(screen.getByTestId('requirements-unjudged').textContent).toBe(
+            'Not evaluated for this phrase — the server judges the criteria below while the workspace is on the summary phase.'
+        );
+        expect(screen.queryByTestId('requirements-progress')).toBeNull();
+        // The per-chapter progress strings ride the same phrase-blind read, so they are `n/a` here too.
+        expect(
+            Array.from(document.querySelectorAll('.sv-goal-bar-progress')).map((element) => element.textContent)
+        ).toEqual(['n/a', 'n/a', 'n/a', 'n/a']);
+    });
+
+    it('prints the server’s verdict and number for the phrase the workspace is standing on', () => {
+        // The current-phase case must NOT regress into the neutral read: Narrative is phase ③, and phase ③ is
+        // where the fixture’s Goal is judged, so every server answer belongs to this pane.
+        render(renderGoal({ phraseKey: 'narrative', phase: 'chapters' }));
+
+        expect(screen.getByTestId('requirements-progress').textContent).toBe('4/7 · failing: C-8, C-11');
+        expect(screen.queryByTestId('requirements-unjudged')).toBeNull();
+        expect(printedStates()).toEqual(['✓', '✗', '✓', '✓', '✗', '✓']);
+        // G-2’s evidence and hint come back with the verdict, and only with it.
+        expect(within(row('C-8')).getByText('fix — Change who speaks by the end of chapter 2 (C-8).')).toBeTruthy();
+        expect(
+            Array.from(document.querySelectorAll('.sv-goal-bar-progress')).map((element) => element.textContent)
+        ).toEqual(['4/5 criteria passed', '2/5 criteria passed', 'n/a', '1/5 criteria passed']);
+    });
+
+    it('keeps every criterion edit live while the phrase is unevaluated (the Author owns the bar either way)', async () => {
+        const { actions, calls } = fixtureActions();
+        render(renderGoal({ phraseKey: 'summary', onPatchGoal: (patch) => void actions.patchGoal?.('s1', patch) }));
+
+        // C-14 is hard in the built-in roster, so the dial reads "toggle soft" and the op takes it off.
+        await click(within(row('C-14')).getByRole('button', { name: 'toggle soft' }));
+
+        expect(calls.patchGoal).toEqual([['s1', { criteria: [{ op: 'setHard', id: 'C-14', hard: false }] }]]);
     });
 });

@@ -77,7 +77,8 @@ function midReview() {
     return fixtureView({ phrase: fixturePhrase() });
 }
 
-/** The same book, moved into phase ① with a passing Goal and an empty Ideas tray. */
+/** The same book, moved into phase ① with a passing Goal and a settled round (the Ideas tray stopped
+ *  being one of the frame's conditions on 2026-11-29). */
 function summaryPhase(overrides: { locked?: boolean; failing?: boolean; phrase?: PhraseView } = {}) {
     const view = midReview();
 
@@ -146,7 +147,7 @@ describe('story-nav — the numbered phrases in the rail, the sheet off the numb
 
         expect(summaryGroupFocus(view, DEFAULT_STORY_SELECTION)).toBeUndefined();
         expect(selectionExists(view, DEFAULT_STORY_SELECTION)).toBe(true);
-        expect(selectionTitle(view, DEFAULT_STORY_SELECTION)).toBe('Summary');
+        expect(selectionTitle(view, DEFAULT_STORY_SELECTION)).toBe('summary');
     });
 });
 
@@ -290,11 +291,11 @@ describe('story-nav — a stale ref falls back, a loading ref does not (U6)', ()
     it('names an opened group by its title, and never by a revision number (U2, U7)', () => {
         const view = midReview();
 
-        expect(selectionTitle(view, { panel: 'summary', ref: summaryGroupRef('grp-theme') })).toBe('Summary · Theme');
+        expect(selectionTitle(view, { panel: 'summary', ref: summaryGroupRef('grp-theme') })).toBe('summary · Theme');
         // A ref that no longer resolves falls back to the phrase's own label rather than inventing a title.
-        expect(selectionTitle(view, { panel: 'summary', ref: summaryGroupRef('grp-gone') })).toBe('Summary');
+        expect(selectionTitle(view, { panel: 'summary', ref: summaryGroupRef('grp-gone') })).toBe('summary');
         // The legacy ref shape still reads, for a selection a sampling-mode book is holding.
-        expect(selectionTitle(fixtureView(), { panel: 'summary', ref: 'revision:does-not-exist' })).toBe('Summary');
+        expect(selectionTitle(fixtureView(), { panel: 'summary', ref: 'revision:does-not-exist' })).toBe('summary');
     });
 });
 
@@ -456,7 +457,9 @@ describe('story-nav — readiness for a group-managed Summary (U5)', () => {
             };
 
             expect(summaryReadyForReview(settled)).toBe(true);
-            expect(lockCheck(settled).statement).not.toContain('closes');
+            // The clause about THE QUEUE's work, not the word "closes" at large: the line still speaks about the
+            // phase's internal proposals the sign-off closes (D-36), and that promise is unconditional.
+            expect(lockCheck(settled).statement).not.toContain('open task');
         }
 
         // …and the open states are ALL accounted for, in the wire's set (`open`/`claimed`/`blocked`).
@@ -555,7 +558,7 @@ describe('story-nav — readiness for a group-managed Summary (U5)', () => {
             expect(lockCheck(withLeftovers).statement).toContain('closes 1 open task in the queue as wontfix');
         });
 
-        it('answers the same way for the two waits the server really refuses on', () => {
+        it('answers the same way for the wait the crew really owes, and not at all for an undecided Idea', () => {
             const clean = frame('ready');
             const goal = fixtureGoal();
             const failing = {
@@ -565,10 +568,18 @@ describe('story-nav — readiness for a group-managed Summary (U5)', () => {
             const [proposal] = fixtureIdeas().filter((idea) => idea.state === 'proposed');
             const tray = { ...clean, ideas: [{ ...proposal, id: 'i-here', phase: 'summary' as const }] };
 
-            for (const view of [failing, tray]) {
-                expect(summaryReadyForReview(view)).toBe(false);
-                expect(lockCheck(view).canLock).toBe(false);
-            }
+            // THE GOAL IS STILL THE CREW'S BAR — the tick and the gate agree on it, which is the whole point of AC5.
+            expect(summaryReadyForReview(failing)).toBe(false);
+            expect(lockCheck(failing).canLock).toBe(false);
+
+            // IDEAS (2026-11-29) — AND THE TRAY IS NOT. This pair used to be a loop over both frames, both `false`,
+            // on the strength of the route refusing a lock over an undecided Idea. The server removed that refusal
+            // (`server/loop/status.ts`'s C4 note, `engine.ts:lockPhase`, and `routes.ts:4180` does not read the tray
+            // for the advisory either), so the undecided row contributes nothing — and the rail cannot light a tick
+            // the gate disagrees about, which is what the pair below proves.
+            expect(summaryReadyForReview(tray)).toBe(true);
+            expect(lockCheck(tray).canLock).toBe(true);
+            expect(lockCheck(tray)).toEqual(lockCheck(clean));
         });
 
         it('keeps the signed Summary ticked, and raises no group blocker over it, in either direction (L-30)', () => {
@@ -589,7 +600,7 @@ describe('story-nav — readiness for a group-managed Summary (U5)', () => {
             // The signed book's statement is the lock's own line, not the accept's: the acts are done, and the
             // auto-start promise would describe a click that cannot happen twice.
             expect(lockCheck(signed).statement).toBe(
-                'Locking the Summary makes it read-only for every agent (P5, L-30) and deletes this phase\u2019s Ideas tray in the same commit (D-36).'
+                'Locking the Summary makes it read-only for every agent (P5, L-30) and closes this phase\u2019s internal proposals in the same commit (D-36).'
             );
             // The one line left is the phase Goal, which is not the accept's bar and is the only reason the two
             // surfaces may answer differently here: the tick reports the signed artifact, the gate reports the
@@ -1005,13 +1016,13 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
     it('names Phrase ② and its entry for the pane’s heading, and Characters with no phrase number', () => {
         const view = phraseTwo({ started: true, detail: phraseDetailView('s1') });
 
-        expect(selectionTitle(view, { panel: 'plotlines' })).toBe('Plotlines');
+        expect(selectionTitle(view, { panel: 'plotlines' })).toBe('plotlines');
         expect(selectionTitle(view, { panel: 'plotlines', ref: plotlineGroupRef('entry-chapter_1') })).toBe(
-            'Plotlines · Chapter 1 — The Salt Road'
+            'plotlines · Chapter 1 — The Salt Road'
         );
         // An entry the read does not have falls back to the phrase's own title: the pane then says what it is
         // looking at rather than inventing a row.
-        expect(selectionTitle(view, { panel: 'plotlines', ref: plotlineGroupRef('gone') })).toBe('Plotlines');
+        expect(selectionTitle(view, { panel: 'plotlines', ref: plotlineGroupRef('gone') })).toBe('plotlines');
         // T2 — the knowledge rows keep their titles with NO phrase number — the exact claim T-W4 retires — and
         // an entry ref resolves to `title · entry` through the WORKSPACE frame, not through the Story payload.
         expect(selectionTitle(view, { panel: 'characters' })).toBe('Characters');

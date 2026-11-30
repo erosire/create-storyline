@@ -426,9 +426,11 @@ describe('StorylineApp — the rail lists two phrases and keeps the two addresse
 
         // The rail is the pipeline, in catalog order. Chapters is not on the rail at all, and Characters is no
         // longer a phrase at all. S2 (2026-11-29) — the rows are INSTANCES: the fixture's book has one Summary and
-        // three Plotlines, and a KIND nobody started keeps one kind-level row, which is why `Narrative` still reads
-        // as a title. The numbers are the projection's, never a rail-made `Phrase N`.
-        expect(railRowLabels(outline)).toEqual(['Summary 1', 'Plotlines 1', 'Plotlines 2', 'Plotlines 3', 'Narrative']);
+        // three Plotlines, and a KIND nobody started keeps one kind-level row. WORKSPACE LABEL (2026-11-30) — that
+        // row reads as its PHRASE ID (`narrative`): an unlabeled row is named by the key the routes address, and the
+        // projection answers the same way for an instance nobody named. The numbers on the other four rows are the
+        // projection's, never a rail-made `Phrase N`.
+        expect(railRowLabels(outline)).toEqual(['Summary 1', 'Plotlines 1', 'Plotlines 2', 'Plotlines 3', 'narrative']);
 
         const characters = Array.from(outline.querySelectorAll<HTMLButtonElement>('button')).find((row) =>
             row.textContent?.includes('Characters')
@@ -448,9 +450,12 @@ describe('StorylineApp — the rail lists two phrases and keeps the two addresse
         expect(outline.textContent).not.toContain('Supplements');
     });
 
-    // T2 (2026-11-28) — R1/R6 at the shell. The pane tests can only prove what they are GIVEN; what they cannot
-    // see is that the desk's frame is the WORKSPACE's: one read, no Story argument, the same rows for every
-    // book, and the frame arriving beside the Story frame rather than inside it.
+    // T2 (2026-11-28) + WORKSPACE (2026-11-29) — R1/R6 at the shell. The pane tests can only prove what they are
+    // GIVEN; what they cannot see is that the desk threads ONE WORKSPACE's frame: the read names the workspace the
+    // rail is standing on, the frame arrives beside the Story frame rather than inside it, and the request verb is
+    // bound at all. The "same rows for every book" half of the old pin is exactly what the upgrade removed — the
+    // rows are now per workspace, and the scoping itself is pinned where the flights are decided
+    // (`state.knowledge.test.ts`), not by counting arguments here.
     it('threads the workspace knowledge frame beside the Story frame, and binds the request verb', async () => {
         const { client, store } = await mountPlotlines({ mode: 'groups' });
 
@@ -462,12 +467,13 @@ describe('StorylineApp — the rail lists two phrases and keeps the two addresse
         expect(desk()).toContain('viewHasKnowledge:no');
         // The pane's button is only as real as this binding.
         expect(desk()).toContain('requestKnowledge:bound');
-        // ONE workspace read per desk refresh — and it took no Story id. The exact count is `reload()` plus the
-        // shell's own `start()`, which is not the claim; the claim is that no call names a Story, and the per-Story
-        // scoping itself is pinned where the flights are decided (`state.knowledge.test.ts`).
-        expect(callsOf(client.getWorkspaceKnowledge).every((args) => args.length === 0)).toBe(true);
+        // EVERY read names the open workspace — the argument IS the scope, and an unscoped read would be the leak
+        // this upgrade closes. The exact COUNT is `reload()` plus the shell's own `start()`, which is not the claim.
+        expect(callsOf(client.getWorkspaceKnowledge).every((args) => args[0] === 'story_1')).toBe(true);
         expect(client.getWorkspaceKnowledge).toHaveBeenCalled();
-        expect(store.getSnapshot().workspaceKnowledge.entries).not.toBeNull();
+        // And the rows the desk rendered came from THAT workspace's frame, not from a host-wide slot.
+        expect(store.getSnapshot().workspaceKnowledge.story_1?.entries).not.toBeNull();
+        expect(Object.keys(store.getSnapshot().workspaceKnowledge)).toEqual(['story_1']);
     });
 
     it('addresses a Phrase ② entry as plotlines-group:<uuid> beside the Summary’s summary-group:<uuid>', async () => {

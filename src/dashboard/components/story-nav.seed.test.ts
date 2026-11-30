@@ -140,16 +140,21 @@ describe('story-nav — the content area says WHICH phrase’s Seed is open (U-2
     it('titles each phrase’s Seed with the phrase label, and nothing else', () => {
         const view = phraseTwoStarted();
 
-        expect(phraseLabel(ALL_STORY_PHRASES[0]!)).toBe('Summary');
-        expect(phraseLabel(ALL_STORY_PHRASES[1]!)).toBe('Plotlines');
-        expect(selectionTitle(view, { panel: 'summary', ref: phraseSeedRef() })).toBe('Summary · Seed');
-        expect(selectionTitle(view, { panel: 'plotlines', ref: phraseSeedRef() })).toBe('Plotlines · Seed');
+        // T5 / T7 C2 — ONE WORD, ON EVERY LINE. `phraseLabel` and `phraseTitle`/`phraseSeedTitle` are ONE rule now —
+        // the trimmed per-instance label, else the PHRASE ID — so the rail's row and the Seed title over it cannot
+        // part. Every line below is the string the rail prints plus the leaf's own word, and none of it can be
+        // satisfied by a kind title: `Summary · Seed` under a row reading `summary` is the contradiction the review
+        // named, and that is what these literals now forbid.
+        expect(phraseLabel(ALL_STORY_PHRASES[0]!)).toBe('summary');
+        expect(phraseLabel(ALL_STORY_PHRASES[1]!)).toBe('plotlines');
+        expect(selectionTitle(view, { panel: 'summary', ref: phraseSeedRef() })).toBe('summary · Seed');
+        expect(selectionTitle(view, { panel: 'plotlines', ref: phraseSeedRef() })).toBe('plotlines · Seed');
         // Phrase ③ inherits the row from the phrase list, and the title with it — nothing about the naming is
         // hard-coded to the two phrases the rail renders today.
-        expect(selectionTitle(view, { panel: 'chapters', ref: phraseSeedRef() })).toBe('Chapters · Seed');
-        // The phrase header itself still titles as the Overview, so the two rows are distinguishable.
-        expect(selectionTitle(view, { panel: 'summary' })).toBe('Summary');
-        expect(selectionTitle(view, { panel: 'plotlines' })).toBe('Plotlines');
+        expect(selectionTitle(view, { panel: 'chapters', ref: phraseSeedRef() })).toBe('chapters · Seed');
+        // The phrase header titles by the same key, so the two rows are told apart by the leaf's own word.
+        expect(selectionTitle(view, { panel: 'summary' })).toBe('summary');
+        expect(selectionTitle(view, { panel: 'plotlines' })).toBe('plotlines');
     });
 
     it('marks nothing, because a Seed is pinned truth rather than work (P5)', () => {

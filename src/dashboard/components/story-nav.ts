@@ -50,7 +50,6 @@ import {
     groupOpenFindings,
     groupPreviousScorePercent,
     groupScorePercent,
-    isDecidedIdea,
     isGroupLocked,
     isGroupSummary,
     isGroupWriterBusy,
@@ -91,6 +90,10 @@ import {
     // D-76 — the ONE instance-row sort (see `railPhraseTree`); the rail must order instances exactly as the
     // panes list them, including a payload with no catalog `order`.
     phraseInstancesInOrder,
+    // C3 (2026-11-29) — the three kinds the desk exposes, imported rather than re-listed here so the rail's tree,
+    // the rail's spawn target, the Seed picker and the start form cannot drift into four different answers.
+    isPresetPhraseKind,
+    PRESET_PHRASE_KEYS,
     phraseReadLanded,
     selectedSummaryRevision,
     summaryBlockingFindings,
@@ -98,7 +101,7 @@ import {
 } from './story-contract';
 // U2 - `phraseInstanceLabel` is the ONE place an instance row becomes a word, so a pane heading spells the
 // instance exactly as the rail row does. story-contract imports nothing from here, so this is a one-way edge.
-import { phraseInstanceLabel } from './story-contract';
+import { phraseInstanceLabel, phraseInstanceStarted } from './story-contract';
 import type { FindingRevisionScope, PhaseLockReceipt, RevisionUnit, StoryViewData } from './story-contract';
 // R10 — the CREW's phrase vocabulary. The projection ships a phrase KEY (`api.ts:RunPhraseKey`) and the row shape
 // that carries it (`api.ts:ProjectedRun`); the WORDS stay here, in the rail's own list, so a rail that renumbers
@@ -131,17 +134,24 @@ import type { ProjectedRun, RunPhraseKey } from '../api';
 export type StoryPhraseKey = 'summary' | 'plotlines' | 'narrative' | 'chapters' | (string & {});
 
 /**
- * The supporting folders under the phrases.
+ * THE WORKSPACE'S OWN DESTINATIONS — what the rail lists under the phrases (the word "folder" survives in the type
+ * name and in `STORY_FOLDERS` because it is the plumbing every selection helper already speaks).
  *
- * R10 (2026-11-29) REMOVES `'findings'`, and the removal is the reported defect. A finding is a claim about
- * ONE phrase's artifact — a group, a chapter entry, a chapter's prose — and the desk used to pull every
- * one of them out of the phrase and stack them in a story-level folder, so the Author read "3 findings"
- * with no phrase in sight and had to work out which loop was failing. Each phrase pane now lists the rows
- * whose `phrase_key` names it (`story-folders.tsx:PhraseFindings`, mounted at `StoryView.tsx:728`), the rail
- * lights the PHRASE row that has work waiting,
- * and there is no story-level list left to disagree with the panes.
+ * WORKSPACE (2026-11-29) — SETTINGS IS THE ONLY ONE, and the four that went are the upgrade, not a cleanup:
+ *   - `continuity` — the desk's own cross-chapter consistency board; the crew's findings and the phrase panes
+ *     already carry every one of its rows, and the Author never opened it;
+ *   - `goal` — the Goal is per-phrase now, so it is a Requirements panel INSIDE each phrase, not a story-level
+ *     folder beside them (see `GoalPanel`, mounted from the phrase overviews);
+ *   - `ideas` — Ideas are gone as a surface, as a rail mark (C6), and as a queue row: the panel, the mark and the
+ *     Select/Discard/Defer buttons all pointed at the same decision, and the loop stopped asking the Author for it
+ *     (`server/loop/status.ts`'s C4 note). A mark that opened a phrase pane with nothing to press was a dead end
+ *     dressed up as a to-do;
+ *   - `digest` — the rolling recap was a second telling of what the phrase panes already print.
+ *
+ * `settings` stays because the workspace needs a place to be configured, and the upgrade moved it UP: it is a
+ * destination of the workspace, listed beside the phrases, not a folder buried under them.
  */
-export type StoryFolderKey = 'continuity' | 'goal' | 'ideas' | 'digest' | 'settings';
+export type StoryFolderKey = 'settings';
 
 /**
  * T2 (2026-11-28) — THE KNOWLEDGE SUBDIRECTORIES: the three canonical kinds of the WORKSPACE knowledge
@@ -243,10 +253,12 @@ export const DEFAULT_STORY_SELECTION: StorySelection = { panel: 'summary' };
  * what every Start press has always done, and a receipt whose phase is not the Summary leg (the `or` lives inside
  * `phraseTwoIsOpen`) proves nothing about Phrase ②.
  *
- * T6 (2026-11-28) — PHRASE ③ IS OPENED BY A VERB TOO, by the same route and with the same two proofs. Accepting the
- * final Plotlines starts the NARRATIVE phrase (T3's pin #4), and the un-started edge — a book whose plotlines were
- * locked before the feature, or an accept whose start leg refused — has the Author press `Open Narrative` themselves,
- * so both verbs arrive HERE with `phrase:'narrative'`. The proof rule is the identical shape one phase over: the
+ * T6 (2026-11-28) — PHRASE ③ HAS A LANDING RULE TOO, by the same route and with the same two proofs. Pressing the
+ * Plotlines accept lands the desk on the NARRATIVE phrase — since S2/R1 (2026-11-29) the accept signs the phase off
+ * without starting anything, so that pane, with its `Open Narrative` card, is where the Author goes to hand over the
+ * Seed; the pane also carries the older frames, a book whose plotlines were
+ * locked before the feature, or an accept whose start leg refused — and both verbs arrive HERE with
+ * `phrase:'narrative'`. The proof rule is the identical shape one phase over: the
  * projection (`phrase_started.narrative`, or a landed Narrative read whose `mode` says entries) OR the plotlines-leg
  * receipt (`story-contract.phraseThreeIsOpen`), and the receipt's OWN `phase` is what makes it evidence about
  * Narrative rather than about Phrase ②. A classic-lane book proves neither, so its accept leaves the desk exactly
@@ -299,6 +311,14 @@ export interface StoryPhraseSpec {
     label?: string;
     /** The per-Story, per-kind ordinal ("Summary 2"). Display only — `(key, instance)` is not an address. */
     instance?: number;
+    /**
+     * WORKSPACE LABEL (2026-11-30) — whether this ROW is a started instance, carried onto the spec so the rail can
+     * tell a row it can name from a placeholder it cannot. Only a started row exists on the server as a writable
+     * `PhraseInstanceRow`, so only one has a label to PATCH: an unstarted kind row answering `false` (or absent)
+     * grows no rename affordance, which is the rail refusing to promise a write that has no row behind it
+     * (`story-contract.phraseInstanceStarted` is the one predicate that decides, same as the Seed panes').
+     */
+    started?: boolean;
     /** The instance this one was seeded FROM; absent means top-level (seeded from outside the tree). */
     parentId?: string;
     /** This instance's own sign-off — the per-instance half of what the Accept writes. */
@@ -418,18 +438,21 @@ export interface StoryFolderSpec {
     title: string;
 }
 
-export const STORY_FOLDERS: readonly StoryFolderSpec[] = [
-    { key: 'continuity', title: 'Continuity' },
-    { key: 'goal', title: 'Goal' },
-    { key: 'ideas', title: 'Ideas' },
-    { key: 'digest', title: 'Digest' },
-    { key: 'settings', title: 'Settings' }
-];
+/**
+ * THE RAIL'S DESTINATIONS UNDER THE PHRASES (the exported name stays `STORY_FOLDERS`, because every selection
+ * helper, the rail and a dozen tests already speak that word; the PRODUCT word is "the workspace's own
+ * destinations" — see the note on {@link StoryFolderKey} for the four that were removed and why).
+ *
+ * WORKSPACE (2026-11-29) — one entry: Settings. It is listed here rather than hard-wired into the rail because
+ * `selectionTitle` and the directive placeholders resolve their words through THIS list, and a destination the rail
+ * prints without a title here is a row that titles itself "The story".
+ */
+export const STORY_FOLDERS: readonly StoryFolderSpec[] = [{ key: 'settings', title: 'Settings' }];
 
 /**
- * The rail's label for a phrase: its OWN name — the projection's `label` for an instance ("Summary 1"), the
- * kind's title for a catalog row ("Summary"), or the catalog key for a custom the Author named. The old
- * `Phrase N — Title` spelling is gone (S2); see the body for the rule.
+ * The rail's label for a phrase: its OWN name — the row's `label` (an instance's Author-given name, or the phrase key
+ * when nobody named it), and the phrase KEY for a spec that carries no name at all. The old `Phrase N — Title`
+ * spelling is gone (S2), and so is the kind's title as the fallback (WORKSPACE LABEL, 2026-11-30); see the body.
  */
 export function phraseLabel(spec: StoryPhraseSpec): string {
     // S2 (2026-11-29) RETIRES THE `Phrase N — Title` FORM. The number was a rung in a three-step pipeline, and the
@@ -437,12 +460,45 @@ export function phraseLabel(spec: StoryPhraseSpec): string {
     // Summary 1, Summary 2, and then from Summary 1, Summary 2, users can sample out Plotline 1, Plotline 2." The
     // server projects the name (`api.ts:PhraseInstanceRow.label`) and the desk prints it VERBATIM, so this function
     // is still the ONE place that turns a spec into words — the rail's row, a pane's heading, the Seed child's title
-    // and the crew's attribution line all call it — and it never invents a number the wire did not send. A spec with
-    // no label (a kind-level row off `railPhraseSpecs`, or a custom phrase) prints its title, which is the honest
-    // word it printed before; `number` survives only as sort data for the fallback list, never as a printed label.
+    // and the crew's attribution line all call it — and it never invents a number the wire did not send.
+    //
+    // WORKSPACE LABEL (2026-11-30) — THE FALLBACK IS THE PHRASE ID, NOT A TITLE. An Author labels a phrase INSTANCE,
+    // and a row they never named is asked to answer for itself: the projection names it by its `key` (`summary`), and
+    // a kind-level rail row — a kind this book has not started, or the whole rail before the instance read lands —
+    // prints the same word. Printing the preset's `title` ("Summary") instead was the desk disagreeing with its own
+    // unlabeled instance ("summary") two rows away, and an Author cannot tell which of the two they are clicking. One
+    // authority, one string: the key, and never a `Phrase N` or `Summary 1` synthesis (S2 / AC4). `number` survives as
+    // sort data for the fallback list, never as a printed label; `title` survives for the sentences that talk about
+    // the KIND (`StoryOutline`'s started marks, the panes' prose).
     const label = (spec.label ?? '').trim();
 
-    return label.length > 0 ? label : spec.title;
+    return label.length > 0 ? label : String(spec.key);
+}
+
+/**
+ * THE PHRASE'S WORD, on the surfaces that TALK ABOUT a phrase instead of being the row itself: the selection title,
+ * the Seed pane's heading and sentences, the crew chip (`crewPhraseMarks`, `CrewPanel`).
+ *
+ * T5 / T7 C2 — ONE AUTHORITY, NO PRETTY-TITLE EXCEPTION. The naming rule the desk was asked for is one sentence:
+ * the trimmed per-instance `label` when the row carries one, otherwise the PHRASE ID. {@link phraseLabel} was already
+ * that rule; this helper used to keep a second one — when no label was set it fell back to the kind's `title`
+ * ("Summary"), so a rail row correctly printing `Summary 1` sat under a Seed pane printing `Summary · Seed`, and the
+ * Author had two words for one thing and no way to tell which they had named. A fallback is not a name, and a title
+ * is not an id: the pretty word is gone, and this function is now `phraseLabel` under the name the prose surfaces
+ * already call. Two callers, one string — which is what makes "the label is on the rail AND in the pane" testable.
+ *
+ * WHY THE WIRE'S OWN UNLABELED STATE STILL COUNTS AS NO NAME. An instance nobody named answers `label = key`
+ * (`api.ts:PhraseInstanceRow.label`), and a kind-level placeholder — a phrase this book has not started, or the rail
+ * before the instance read lands — carries no `label` at all. Both print the id (`summary`, `plotlines`, `narrative`,
+ * or a custom key), never `Summary` and never an ordinal (S2 / AC4).
+ *
+ * NOTE ON THE CALLERS THAT HAVE NO INSTANCE IN HAND (C2's other half): a surface whose frame carries only a
+ * `phrase_key` — the crew chips, the directive bar's wire view — cannot resolve a per-instance label, and inventing
+ * an association would be a guess about which row the Author means. Those surfaces take the id fallback above rather
+ * than a synthesized per-kind label map, and the row-id wiring that DOES exist lives in {@link phraseSurfaceSpec}.
+ */
+export function phraseTitle(spec: StoryPhraseSpec): string {
+    return phraseLabel(spec);
 }
 
 /**
@@ -466,25 +522,19 @@ export function customPhraseSpec(row: PhraseCatalogEntry): StoryPhraseSpec {
 }
 
 /**
- * EVERY PHRASE THE RAIL LISTS: the preset pipeline, then the workspace's custom phrases in catalog order.
+ * THE RAIL'S PHRASE LIST while the instance read is out — the three kinds the platform ships, in pipeline order.
  *
- * WHY THE PRESETS STAY A DESK LIST AND THE CUSTOMS COME FROM THE WIRE. The presets are the pipeline the
- * loop signs off, and their NUMBERS are product vocabulary (`Phrase ①` means Summary wherever the desk
- * prints it) — data `GET /phrases` does not carry. Customs have no number to lose, so they render straight
- * off the catalog rows in the order the server answers them, which is the order the Author added them in.
- *
- * `catalog === null`/`undefined` means the read has not landed, and the answer is then the presets ALONE —
- * not an empty list, because the presets are known regardless. That is the `phraseCatalog: null` rule the
- * create form already follows: unknown is not empty.
+ * WORKSPACE (2026-11-29) — THE CATALOG'S CUSTOMS ARE NO LONGER RAIL ROWS. The desk used to append every
+ * `custom:true` catalog row here, because an Author could add a phrase KIND and the rail had to show the loop they
+ * just created. The upgrade fixes the kinds at three — Summary, Plotlines, Narrative — so the rail lists the presets
+ * and nothing else, and the catalog still feeds everything that reads a KIND by key (`phraseSpecFor` for pane
+ * titles, the start form's kind list, the crew line's attribution). The `catalog` argument stays for those callers
+ * and for the shape the rail already passes; ignoring it is the change, not an oversight.
  */
-export function railPhraseSpecs(catalog: PhraseCatalogEntry[] | null | undefined): StoryPhraseSpec[] {
-    const customs = (catalog ?? []).filter((row) => row.custom === true).map(customPhraseSpec);
-
-    // A catalog row that repeats a preset key (an Author naming a phrase `summary`) cannot put the same
-    // panel in the rail twice: the preset wins, because its number is the fact the pipeline depends on.
-    const presetKeys = new Set<string>(STORY_PHRASES.map((row) => row.key));
-
-    return [...STORY_PHRASES, ...customs.filter((row) => !presetKeys.has(row.key))];
+export function railPhraseSpecs(_catalog?: PhraseCatalogEntry[] | null): StoryPhraseSpec[] {
+    // A catalog row that repeats a preset key (an Author naming a phrase `summary`) cannot put the same panel in the
+    // rail twice, and with the customs gone there is nothing left to de-duplicate: the list IS `STORY_PHRASES`.
+    return [...STORY_PHRASES];
 }
 
 // ---------------------------------------------------------------------------
@@ -527,6 +577,10 @@ export function phraseInstanceSpec(row: PhraseInstanceRow): StoryPhraseSpec {
         label: row.label,
         instance: row.instance,
         id: row.id,
+        // WORKSPACE LABEL (2026-11-30) — the rail's rename affordance reads THIS flag: a row the server holds as a
+        // started instance has a label to PATCH, and a kind-level placeholder does not. One predicate
+        // (`story-contract.phraseInstanceStarted`) decides it for the rail, the Seed pane and the picker.
+        started: phraseInstanceStarted(row),
         parentId: row.parent_phrase_id ?? undefined,
         signedOff: row.signed_off === true,
         ...(row.seed_source === 'custom' || row.seed_source === 'compiled' ? { seedSource: row.seed_source } : {}),
@@ -576,7 +630,13 @@ export function railPhraseTree(
     // instance read carries no catalog `order` (it falls back to first-appearance rank), and the rail's rows are
     // the same rows the panes list. Two sorts that disagree on an order-less payload put the rail's lit row and
     // the pane's body on different instances, which is exactly the D-71 bug this feature is fixing.
-    const ordered = phraseInstancesInOrder(rows);
+    //
+    // C3 (2026-11-29) — AND ONLY THE THREE KINDS THE DESK SHIPS. A pre-upgrade workspace still answers instance rows
+    // for the custom lane it once added, and each such row used to become a rail row whose panel resolved to nothing
+    // (`StoryView` lists the presets, so a custom key has no pane) — the blank selection the review names. The row
+    // stays in the payload, where a reader and a future export can still see it; it paints no row, and a child of a
+    // filtered row files itself as a root by the rule below, so no row is ever lost to a parent the rail does not show.
+    const ordered = phraseInstancesInOrder(rows).filter((row) => isPresetPhraseKind(row.key));
     const nodes = new Map<string, StoryPhraseNode>(
         ordered.map((row) => [row.id, { spec: phraseInstanceSpec(row), children: [] }])
     );
@@ -639,21 +699,28 @@ export function flattenPhraseTree(tree: StoryPhraseNode[]): StoryPhraseFlatRow[]
  *
  * WHY CATALOG ORDER AND NOT A HARDCODED summary→plotlines→narrative chain: the same reason the picker's candidates
  * use it — the order is the server's data, and a kind the server adds gets the rule with no desk branch (P15).
+ *
+ * C3 (2026-11-29) — THE CHAIN RUNS OVER THE THREE KINDS ONLY. A pre-upgrade catalog still lists a fourth, enabled
+ * custom row between two presets, and "the next enabled row" would then open a phrase the desk shows no pane for:
+ * a spawn press that lands on a blank surface is worse than one that stays put. So the walk takes the catalog's
+ * ORDER but only ever steps onto a preset key, and with no preset in the read at all it falls back to the desk's
+ * own trio rather than to nothing.
  */
 export function railSpawnTarget(
     spec: StoryPhraseSpec,
     catalog: PhraseCatalogEntry[] | null | undefined
 ): StoryPhraseKey {
-    const order = (catalog ?? [])
-        .filter((row) => row.enabled !== false)
-        .sort((left, right) => left.order - right.order);
-    const own = order.find((row) => row.key === spec.key);
+    const listed = (catalog ?? [])
+        .filter((row) => row.enabled !== false && isPresetPhraseKind(row.key))
+        .sort((left, right) => left.order - right.order)
+        .map((row) => row.key);
+    const order = listed.length > 0 ? listed : [...PRESET_PHRASE_KEYS];
+    const own = order.indexOf(spec.key);
 
-    if (own === undefined) return spec.key;
+    // A kind the chain does not contain (a custom row a persisted selection still names) spawns another of itself.
+    if (own === -1) return spec.key;
 
-    const next = order.find((row) => row.order > own.order);
-
-    return next === undefined ? spec.key : next.key;
+    return order[own + 1] ?? spec.key;
 }
 
 /**
@@ -697,6 +764,46 @@ export function phraseTitleFor(key: string, catalog?: PhraseCatalogEntry[] | nul
     return key.trim().length > 0 ? key : 'phrase not named';
 }
 
+/**
+ * THE SPEC A PHRASE-FACING SURFACE PRINTS: the INSTANCE the Author is standing on when the frame has one, the KIND
+ * when it does not (T5 / T7 C2).
+ *
+ * WHY THIS EXISTS AT ALL. The rail is built from instance rows (`phraseInstanceSpec`, and every row's `label` comes
+ * off the wire), but the content-area surfaces were handed a kind-level spec — `phraseSpecFor(panel)` or an
+ * `ALL_STORY_PHRASES` entry — which has no `label` on it at all. So a book with `Summary 1` selected could light the
+ * rail row `Summary 1` while the Seed pane under it opened with `Summary · Seed`: the label never reached the pane,
+ * and no amount of label-awareness in `phraseTitle`/`phraseLabel` fixes a spec that never carried one. This is the
+ * one lookup that threads the row through, and it is the shape `phrasePaneTitle` already used (find the focused row,
+ * else fall back), widened to the specs the panes take.
+ *
+ * THE LOOKUP IS BY ROW ID, NEVER BY LABEL OR KEY (C2). `rowId` is `StorySelection.phrase` — the instance the rail's
+ * press addressed (`StoryOutline.tsx:1232`) — falling back to `view.activePhraseId`, the last instance the desk
+ * focused (`state.ts:setActivePhrase`). Two rows of one kind carry the same `key` and different labels, so anything
+ * resolved by key would name whichever row the kind happened to resolve to — the D-71 mis-slot class the rename
+ * control already refuses (`api.ts:patchPhraseLabel` takes `phraseId`).
+ *
+ * THE GUARD ON THE MATCH. `row.key === key` is not redundant: `activePhraseId` is ONE row per Story across all kinds
+ * (`story-contract.ts:1810-1820` says so), so a Selection on the Plotlines pane while the prose row is focused must
+ * not borrow the Narrative instance's label. No match, no instance word — the kind spec is what the pane prints.
+ */
+export function phraseSurfaceSpec(
+    view: Pick<StoryViewData, 'phraseInstances' | 'activePhraseId'>,
+    panel: StoryPanelKey,
+    options?: { rowId?: string | null | undefined; catalog?: PhraseCatalogEntry[] | null | undefined }
+): StoryPhraseSpec | undefined {
+    // `StorySelection.phrase` wins over the frame's focus: the press that produced this selection knows which row it
+    // addressed, and a persisted focus from another pane does not.
+    const rowId = (options?.rowId ?? view.activePhraseId ?? '').trim();
+    const row =
+        rowId.length === 0
+            ? undefined
+            : (view.phraseInstances ?? []).find((candidate) => candidate.id === rowId && candidate.key === panel);
+
+    if (row !== undefined) return phraseInstanceSpec(row);
+
+    return phraseSpecFor(panel, options?.catalog);
+}
+
 // ---------------------------------------------------------------------------
 // THE SEED — a phrase's first child, addressed by a SYNTHETIC ref (U-25)
 //
@@ -735,11 +842,16 @@ export const isPhraseSeedRef = (ref: string | undefined): boolean => ref === PHR
  * copy and not part of the shared title.
  */
 export function phraseSeedTitle(phrase: StoryPhraseSpec): string {
-    return `${phraseLabel(phrase)} · Seed`;
+    // WORKSPACE LABEL (2026-11-30) / T5-C2 — the Seed leaf titles through the ONE naming rule: the instance's label
+    // when the caller handed over an instance row, and the PHRASE ID (`summary · Seed`) when it handed over the kind.
+    // The rail's PHRASE row prints the same string's first half, because both now read the same authority — which is
+    // exactly the consistency the review asked for. Keeping the three Seed titles (rail row, pane heading, title
+    // bar) on this ONE call is the U-25 rule; what moved is the spec handed in (see {@link phraseSurfaceSpec}).
+    return `${phraseTitle(phrase)} · Seed`;
 }
 
 /**
- * THE heading a phrase pane prints: the INSTANCE the rail focused, or the kind's title when it focused none.
+ * THE heading a phrase pane prints: the INSTANCE the rail focused, otherwise the PHRASE KEY.
  *
  * WHY NOT A NUMBER. U2 turned each kind into a family of instances ("Summary 1, Summary 2, and from Summary 1 a
  * Plotlines"), so `Phrase 3 — Narrative` is wrong twice over: it numbers a rung of a pipeline that is a tree, and it
@@ -748,20 +860,39 @@ export function phraseSeedTitle(phrase: StoryPhraseSpec): string {
  * and the rail row above it cannot say two things about one click.
  *
  * WHY THE FOCUSED ROW AND NOTHING ELSE. `view.activePhraseId` is the instance the Author's last rail press addressed
- * (`state.ts:setActivePhrase`). With no focus the pane is showing the kind's default rows and the honest word is the
- * kind's title ("Narrative") — never an ordinal the desk invented. A surface whose own records are named differently
- * from its rail row (the §4.6 chapters under the Narrative row) passes that word as `fallback`.
+ * (`state.ts:setActivePhrase`), and the lookup is by ROW ID with the kind as a guard — the same predicate
+ * {@link phraseSurfaceSpec} uses, for the same reason: `activePhraseId` names ONE row per Story while a frame carries
+ * every kind's rows, so a Plotlines focus must not relabel the Summary pane.
+ *
+ * WHY THE KEY WHEN NO ROW IS FOCUSED (T10 / R3). This used to answer the KIND's title (`Summary`, `Narrative`) — and
+ * a caller could pass its own word as `fallback`, which is how the classic-lane pane came to print `Chapters` under a
+ * rail row that says `narrative`. Both were a SECOND authority over the one name the Author reads: with no focused row
+ * the rail prints the KEY (`phraseLabel`), so a heading that printed a pretty catalog title disagreed with the row
+ * above it, and a legacy surface with no instance read in the frame said `Summary` while rail, Seed and selection all
+ * said `summary`. The parameter is therefore GONE rather than defaulted: a caller that still hands one in fails to
+ * compile, which is the audit T10 asked for. A custom definition keeps its own key by the same route, and the only
+ * word left that is not the wire's is the empty-key guard the whole package shares ('phrase not named', R4).
  */
 export function phrasePaneTitle(
     view: Pick<StoryViewData, 'phraseInstances' | 'activePhraseId'>,
-    key: StoryPhraseKey,
-    fallback?: string
+    key: StoryPhraseKey
 ): string {
-    const row = (view.phraseInstances ?? []).find((candidate) => candidate.id === view.activePhraseId);
+    // THE ROW, by id and guarded by kind — identical to `phraseSurfaceSpec`'s predicate, so the pane heading and the
+    // spec the pane body reads can never name two different instances of one kind.
+    const rowId = (view.activePhraseId ?? '').trim();
+    const row =
+        rowId.length === 0
+            ? undefined
+            : (view.phraseInstances ?? []).find((candidate) => candidate.id === rowId && candidate.key === key);
 
-    if (row !== undefined && row.key === key) return phraseInstanceLabel(row);
+    // A focused row answers ITS label (trimmed), which is the first half of the one naming rule.
+    if (row !== undefined) return phraseInstanceLabel(row);
 
-    return fallback ?? phraseTitleFor(key);
+    // No focused row, or a row of another kind: the PHRASE ID, verbatim. `key` is what the routes address, so a
+    // custom lane names itself here too, and nothing is prettified or numbered on the way.
+    const trimmed = key.trim();
+
+    return trimmed.length > 0 ? trimmed : 'phrase not named';
 }
 
 // ---------------------------------------------------------------------------
@@ -869,7 +1000,12 @@ export function crewPhraseMarks(
 
         marks.push({
             key,
-            text: spec === undefined ? (key === 'unknown' ? 'phrase not named' : String(key)) : phraseLabel(spec),
+            // WORKSPACE LABEL (2026-11-30) / T5-C2 — the chip names the phrase a pass belongs to, and a run row
+            // carries only `phrase_key` (`projections.ts:runPhraseKeyOf`) — no instance id. So this surface CANNOT
+            // resolve a per-instance label, and inventing an association (a per-kind label map, or "whichever row of
+            // that kind is focused") would attribute a thread to a row the wire never named. It prints the id
+            // fallback of the one naming rule (`phraseTitle`: label when the spec carries one, else the key).
+            text: spec === undefined ? (key === 'unknown' ? 'phrase not named' : String(key)) : phraseTitle(spec),
             count: rows.length,
             claimKeys: rows
                 .sort(byAge)
@@ -1693,7 +1829,12 @@ export function selectionTitle(
     // against the catalog and a key NEITHER knows still titles itself by its key. A later phase can hand
     // this selection in directly, and a title that fell through to "The story" would be a lie about what is
     // on screen.
-    const phrase = phraseSpecFor(selection.panel, catalog);
+    // T5 / T7 C2 — THE INSTANCE THE AUTHOR IS STANDING ON, not the kind. `phraseSpecFor` alone handed every phrase pane
+    // a kind-level spec with no `label` on it, so the content area's title could never say what the rail row beside it
+    // says. `phraseSurfaceSpec` resolves the row this selection addresses (`StorySelection.phrase`, then the frame's
+    // focused row) and falls back to the same kind spec this call used to build — presets, customs and the catalog
+    // unread all resolve exactly as before when no instance is in hand.
+    const phrase = phraseSurfaceSpec(view, selection.panel, { rowId: selection.phrase, catalog });
 
     if (phrase !== undefined) {
         // U-25 — the Seed leaf titles through the one helper every surface uses for it, so the rail's row, the pane's
@@ -1702,7 +1843,11 @@ export function selectionTitle(
         if (isPhraseSeedRef(selection.ref)) return phraseSeedTitle(phrase);
 
         const entry = selection.ref ? phraseEntryTitle(view, phrase.key, selection.ref, knowledge) : undefined;
-        return entry ? `${phraseLabel(phrase)} · ${entry}` : phraseLabel(phrase);
+
+        // WORKSPACE LABEL (2026-11-30) / T5-C2 — the heading and the rail row are ONE string: the trimmed per-instance
+        // label when the row the Author pressed carries one, and the phrase id (`summary`, `plotlines`, a custom key)
+        // when nobody named it. There is no pretty-title fallback left to disagree with the row.
+        return entry ? `${phraseTitle(phrase)} · ${entry}` : phraseTitle(phrase);
     }
 
     // T2 (2026-11-28) — A KNOWLEDGE SUBDIRECTORY KEEPS ITS OWN HEADING WITH NO PHRASE NUMBER. This branch was the
@@ -2053,10 +2198,11 @@ export function phraseFindings(view: StoryViewData, phraseKey: StoryPhraseKey): 
 }
 
 /**
- * Everything the rail should highlight. This is the inverse of the old Stories-panel row: the
- * row now says only "needs you", and the detail of *where* lives on the rail the Author is about
- * to use. A record can add attention even when `pending_kind` names a different hold — an open
- * finding is still open while the Story waits on a sign-off.
+ * Everything the rail should highlight. This is the inverse of the old Stories-panel row: the row says only THAT
+ * something waits, and the detail of *where* lives on the rail the Author is about to use. A record can add
+ * attention even when `pending_kind` names a different hold — an open finding is still open while the Story waits
+ * on a sign-off. C6 (2026-11-29) adds the negative half of that rule: a hold the Author owes NOTHING for
+ * (`idea_selection`) earns no rail mark, because a mark is an invitation to press something.
  */
 export function storyAttention(view: StoryViewData): StoryAttention[] {
     const { story } = view;
@@ -2066,13 +2212,23 @@ export function storyAttention(view: StoryViewData): StoryAttention[] {
             items.push(item);
         }
     };
-
+    // C6 (2026-11-29) — THE IDEA MARK IS GONE, and with it the ordering trick it needed. `pending_kind:
+    // 'idea_selection'` used to light the current phrase's rail row with "pick an Idea", and the Ideas FOLDER that
+    // press used to lead to is gone from the desk: the row opened a phrase pane that lists no Ideas, so the Author
+    // arrived at a screen with nothing to pick — a dead end dressed up as a to-do. The loop makes this selection by
+    // itself now: `server/loop/status.ts` no longer produces the value at all (C4 — "the tray no longer holds the
+    // OFFER"), `shared/types.ts:66-71` keeps it only so a stored row still parses, and there is no Idea screen on
+    // the desk to reach — not the folder, not a mark, and not the queue, which stopped publishing idea rows in the
+    // same change (`server/api/projections.ts:queueItems`). A mark that points at a screen with nothing to press is
+    // the defect class R10 removed for Findings, so this hold answers with no mark at all.
+    // The mark used to be DEFERRED — appended after every other mark, because it would otherwise win its phrase's
+    // row against a mark the Author can act on ("2 findings to approve" losing to "pick an Idea"). With the mark
+    // gone the deferral has nothing to defer, and the chain below is the whole rule: a stall outranks a sign-off,
+    // and a sign-off outranks an approval.
     if (story.pending_kind === 'stalled') {
         add({ panel: currentPhrase(story), label: 'stuck', tone: 'stalled' });
     } else if (story.pending_kind === 'phase_signoff') {
         add({ panel: currentPhrase(story), label: 'sign off', tone: 'awaiting' });
-    } else if (story.pending_kind === 'idea_selection') {
-        add({ panel: 'ideas', label: 'pick an Idea', tone: 'awaiting' });
     } else if (story.pending_kind === 'finding_approval') {
         // R10 — the hold lights the PHRASE whose findings are waiting, not a story-level folder. The rail
         // has no Findings row any more, and a mark on a panel that draws no row is an invisible mark.
@@ -2130,24 +2286,14 @@ export function storyAttention(view: StoryViewData): StoryAttention[] {
         }
     }
 
-    const ideas = view.ideas.filter((idea) => idea.phase === story.phase && !isDecidedIdea(idea));
-    if (ideas.length > 0) {
-        add({
-            panel: 'ideas',
-            label: `${ideas.length} Idea${ideas.length === 1 ? '' : 's'} to decide`,
-            tone: 'awaiting'
-        });
-
-        for (const idea of ideas) {
-            if (idea.unit_ref && view.chapters.some((chapter) => chapter.id === idea.unit_ref)) {
-                add(narrativeAttention(view, { ref: idea.unit_ref, label: 'Idea for this chapter', tone: 'awaiting' }));
-            }
-            if (idea.unit_ref && view.plotlines.some((plotline) => plotline.id === idea.unit_ref)) {
-                add({ panel: 'plotlines', ref: idea.unit_ref, label: 'Idea for this plotline', tone: 'awaiting' });
-            }
-        }
-    }
-
+    // WORKSPACE (2026-11-29) — THE IDEA BACKLOG NO LONGER LIGHTS THE RAIL. The `ideas` folder was where an
+    // undecided Idea sat, and `IdeasTray` was the screen that listed them; both are gone from the product, and so is
+    // the last surface that claimed to answer one — the queue's idea row, deleted with the server's C4 change
+    // (`server/api/projections.ts:queueItems` publishes no idea items). A count mark on a phrase row promised a list
+    // the pane under it does not print. C6 (2026-11-29)
+    // finished the rule at the other end of the same reasoning: the `pending_kind:'idea_selection'` hold above no
+    // longer draws a mark either, so NO Ideas state lights the rail any more — every mark that stays names work the
+    // Author can actually do on the pane under it.
     const context = summaryScopeContext(view);
     // R6 — in the GROUP model a Summary draft row is a legacy artifact, not a round in flight: the loop
     // writes group revisions, and no engine selection is pending on a whole-Summary draft. So the chip that
@@ -2247,6 +2393,17 @@ export interface DirectiveFocus {
     target: string;
     placeholder: string;
     refs: string[];
+    /**
+     * SEED-ONE-PRESS (2026-11-30) — THE SEED THIS BAR IS STANDING ON HAS NOT BEEN WRITTEN YET. R4's defect was an
+     * affordance problem, not a wording one: with a phrase's Seed leaf open and no Seed in it, the bottom composer
+     * looked like the input for that Seed (a textarea, labelled "... → Seed → Editor") while the press that actually
+     * starts the phrase sat above it. So the focus object says which frame this is, and the bar stands down.
+     *
+     * IT IS SET ONLY ON A WITNESSED `false`. `api.ts:phrase_started` is optional by the additive-field convention,
+     * and an absent flag is an OLDER PAYLOAD rather than an unstarted phrase — inventing `false` there would disable
+     * a composer on a book the desk cannot read, which is the same class of defect as a control that lies (U-16).
+     */
+    seedPending?: boolean;
 }
 
 /** The slices the directive bar reads; the raw `getStory` payload satisfies it too (plus the phrase read, R6).
@@ -2267,7 +2424,10 @@ export interface DirectiveFocus {
  * lists. It stays OPTIONAL — with the read not landed the bar prints the key (`phraseTitleFor`), which is the word
  * the route addresses anyway, rather than inventing a title. */
 export type DirectiveFocusView = Pick<StoryViewData, 'story' | 'summary' | 'plotlines' | 'chapters' | 'phrase'> &
-    Partial<Pick<StoryViewData, 'phraseDetail' | 'narrativeDetail'>> & {
+    // SEED-ONE-PRESS (2026-11-30) — `phrase_started` is the third OPTIONAL slice, and for the same reason as the two
+    // reads above it: the question "has this phrase been started?" is answered by the projection, and a bar built
+    // from a payload without the field keeps the behaviour it always had rather than guessing.
+    Partial<Pick<StoryViewData, 'phraseDetail' | 'narrativeDetail' | 'phrase_started'>> & {
         knowledge?: WorkspaceKnowledgeFrame;
         phrases?: PhraseCatalogEntry[] | null;
     };
@@ -2278,6 +2438,13 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
     // branches below, because a Seed ref rides a phrase panel: left to them, a Phrase ① Seed would read as "the
     // Summary" (the group-fallback clause at the end of that branch) and a Phrase ② Seed as "the plotline set".
     if (isPhraseSeedRef(selection.ref)) {
+        // SEED-ONE-PRESS (2026-11-30) — ONE QUESTION FOR EVERY SEED LEAF: is there still a Seed to write? It is the
+        // projection's own field, read for the phrase this leaf belongs to (a Summary leaf asks `summary`, a Plotlines
+        // leaf asks `plotlines`, a phrase the Author added asks its own key), and an absent entry — including the
+        // whole absent field — is NOT an answer (see `DirectiveFocus.seedPending`).
+        const seedPending = view.phrase_started?.[selection.panel] === false;
+        const seedHold = seedPending ? { seedPending: true } : {};
+
         // Phrase ①'s Seed IS `story.idea`, the text the desk has always called the Seed, so its focus object is
         // byte-for-byte the one this function printed while the Seed was still its own panel — same label, same
         // sentence, same placeholder, no refs (no artifact row is being addressed; the loop reads the Seed as input).
@@ -2286,7 +2453,8 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
                 label: 'Seed → Editor',
                 target: 'the Seed (read-only for every agent — P5)',
                 placeholder: 'what should the Editor do with this Seed?',
-                refs: []
+                refs: [],
+                ...seedHold
             };
         }
 
@@ -2314,7 +2482,8 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
             label: `${title} → Seed → Editor`,
             target: `the ${title} phrase’s own Seed (read-only for every agent — P5)`,
             placeholder: 'what should the Editor do with this phrase’s Seed?',
-            refs: typeof phraseId === 'string' ? [phraseId] : []
+            refs: typeof phraseId === 'string' ? [phraseId] : [],
+            ...seedHold
         };
     }
 
@@ -2468,20 +2637,29 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
     const customSpec = phraseSpecFor(selection.panel, view.phrases);
 
     if (customSpec?.custom === true) {
+        // T5 / T7 C2 — the word is the ONE naming rule, and this bar is a WIRE view: `DirectiveFocusView` carries a
+        // panel key and no instance row, so it cannot resolve a per-instance label and must not invent an association
+        // to one. It prints the id (the custom key — the string the route addresses anyway), and all three fields
+        // beside it say the same string, because a bar that names the phrase one way in its label and another way in
+        // its target is the desk disagreeing with itself.
+        const customWord = phraseTitle(customSpec);
+
         return {
-            label: `${phraseLabel(customSpec)} → Editor`,
-            target: `the ${customSpec.title} phrase`,
-            placeholder: `what should change in the ${customSpec.title.toLowerCase()} phrase?`,
+            label: `${customWord} → Editor`,
+            target: `the ${customWord} phrase`,
+            placeholder: `what should change in the ${customWord.toLowerCase()} phrase?`,
             refs: []
         };
     }
 
     const folder = STORY_FOLDERS.find((candidate) => candidate.key === selection.panel);
+    // WORKSPACE (2026-11-29), CLEARED OUT (IDEAS ROUND, SAME DAY) — Settings is the ONLY folder the rail draws, so
+    // it is the only entry this table can reach. The four retired destinations (Continuity, Goal, Ideas, Digest)
+    // used to keep example sentences here: the panel keys left `StoryPanelKey` with the folders, but
+    // `StoryPhraseKey`'s `(string & {})` arm meant those dead keys still typechecked, so the table outlived the
+    // panels and kept promising a screen the desk no longer has. Any phrase or knowledge pane that falls through
+    // to this branch gets the generic sentence below.
     const placeholders: Partial<Record<StoryPanelKey, string>> = {
-        continuity: 'e.g. make the ledger agree on the drowned road',
-        goal: 'e.g. add a hard criterion for point of view',
-        ideas: 'e.g. take the hum idea · discard the repeat',
-        digest: 'e.g. re-derive the Digest from the current Summary',
         settings: 'e.g. auto-approve minor findings for this Story'
     };
 

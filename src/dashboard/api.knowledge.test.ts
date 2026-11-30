@@ -1,15 +1,16 @@
-// T2 (2026-11-28) — THE WORKSPACE KNOWLEDGE ROUTES, pinned at the wire.
+// T2 (2026-11-28) + WORKSPACE (2026-11-29) — THE WORKSPACE KNOWLEDGE ROUTES, pinned at the wire.
 //
 // WHY A SEPARATE FILE FROM `api.test.ts`: the desk already has `/stories/:id/knowledge` (the Story's
-// harness article tree, `StoryKnowledgeTree`). This suite is the OTHER knowledge surface — the workspace's
+// harness article tree, `StoryKnowledgeTree`). This suite is the OTHER knowledge surface — a workspace's
 // Characters/Locations/Items — and the two must never be confused, so the pins here are deliberately about
-// the PATH: `/knowledge` with no Story in it is the whole product decision (workspace-scoped, survives a
-// Story deletion), and a client that silently started calling `storyPath` would compile, pass every pane
-// test, and quietly put the rows back under one book.
+// the PATH AND THE SCOPE: `/knowledge?story_id=` is the whole product decision (Knowledge belongs to the
+// workspace, is read per workspace, and dies with it), and a client that silently went back to a global read
+// — or to `storyPath`, which is the other surface — would compile, pass every pane test, and quietly put one
+// book's answers in front of every other book.
 //
-// WHAT ELSE IS PINNED: the POST's body keys exactly as the server validates them (`kind`, `subject`,
-// `brief?`), the POST answering a REQUEST record rather than an entry, and the fact that no method here
-// takes a Story id at all.
+// WHAT ELSE IS PINNED: the POST's body keys exactly as the server validates them (`story_id`, `kind`,
+// `subject`, `brief?`) — the scope is a TOP-LEVEL BODY FIELD on the write, since a POST has no query here —
+// the POST answering a REQUEST record rather than an entry, and the envelope the list route emits.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_ROOT, api } from './api';
 
@@ -32,8 +33,8 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe('api — the workspace knowledge surface (T2, R1)', () => {
-    it('reads the grouped entries from GET /v1/storyline/knowledge, with no Story in the path', async () => {
+describe('api — the workspace knowledge surface (T2, R1, W-DESK)', () => {
+    it('reads ONE workspace\'s grouped entries from GET /v1/storyline/knowledge?story_id=', async () => {
         const surface = {
             characters: [{ id: 'kn-char-hale', kind: 'characters', title: 'Hale' }],
             locations: [{ id: 'kn-loc-stack', kind: 'locations', title: 'The sealed stack' }],
@@ -44,32 +45,57 @@ describe('api — the workspace knowledge surface (T2, R1)', () => {
 
         // The body is returned UNTOUCHED: the grouping is the server's, and a client that flattened or
         // re-sorted it would make the panes' kind buckets disagree with the wire.
-        expect(await api.getWorkspaceKnowledge()).toEqual(surface);
-        expect(lastFetch()).toEqual({ url: `${API_ROOT}/knowledge`, method: 'GET' });
+        expect(await api.getWorkspaceKnowledge('story_1')).toEqual(surface);
+        // THE SCOPE IS A QUERY PARAMETER, NEVER A PATH SEGMENT. `/stories/story_1/knowledge` is the other
+        // surface (the 9-section tree), and `/knowledge` with no scope is the global read the upgrade retires.
+        expect(lastFetch()).toEqual({ url: `${API_ROOT}/knowledge?story_id=story_1`, method: 'GET' });
     });
 
     // THE NEAR-MISS THIS PIN EXISTS FOR. `getStoryKnowledge` is `/stories/:id/knowledge` and answers a
-    // completely different shape (harness articles, nine sections). Both are called "knowledge", so the
-    // difference lives in the path and nowhere else.
+    // completely different shape (harness articles, nine sections). Both are called "knowledge" and both now
+    // name a Story, so the difference lives in WHERE the id sits: a query for the workspace, a path for the
+    // book. Two reads of one Story id, two different URLs, pinned side by side so a refactor cannot merge them.
     it("keeps the workspace read apart from the Story's 9-section knowledge tree", async () => {
         respondWith({ characters: [], locations: [], items: [] });
-        await api.getWorkspaceKnowledge();
+        await api.getWorkspaceKnowledge('story_1');
         const workspace = lastFetch();
 
         respondWith({ story_id: 'story_1', story_title: 'Hollow Sea', sections: [], degraded: false });
         await api.getStoryKnowledge('story_1');
         const storyTree = lastFetch();
 
-        expect(workspace).toEqual({ url: `${API_ROOT}/knowledge`, method: 'GET' });
+        expect(workspace).toEqual({ url: `${API_ROOT}/knowledge?story_id=story_1`, method: 'GET' });
         expect(storyTree).toEqual({ url: `${API_ROOT}/stories/story_1/knowledge`, method: 'GET' });
     });
 
-    // T4 (AC0) — THE FROZEN 201 SHAPE: `{ request, dispatch }`. The route answers the request AND the
-    // dispatch it bound the research to (`{story_id, work_item_ref?, note?}`), and the client UNWRAPS to
+    // An unset scope sends NO request-shaped guess: `knowledgeQuery` trims and drops it, so an empty id cannot
+    // put a bare `?story_id=` on the wire and read as "filtered by nothing" against a route that treats an empty
+    // scope as no scope. The client still asks — the blank is the caller's bug, and the URL says so plainly.
+    it('sends no scope segment at all for a blank Story id, rather than a bare `?story_id=`', async () => {
+        respondWith({ characters: [], locations: [], items: [] });
+
+        await api.getWorkspaceKnowledge('   ');
+
+        expect(lastFetch()).toEqual({ url: `${API_ROOT}/knowledge`, method: 'GET' });
+    });
+
+    // The scope goes through `URLSearchParams`, so an id that needs encoding is encoded — the same rule every
+    // other query in the client follows, and the reason the value is never interpolated by hand.
+    it('encodes the Story id in the scope parameter', async () => {
+        respondWith({ characters: [], locations: [], items: [] });
+
+        await api.getWorkspaceKnowledge('story 1');
+
+        expect(lastFetch()).toEqual({ url: `${API_ROOT}/knowledge?story_id=story+1`, method: 'GET' });
+    });
+
+    // T4 (AC0) — THE FROZEN 201 SHAPE: `{ request, dispatch }`. The route answers the request AND the dispatch
+    // naming the workspace it landed in (`{story_id, work_item_ref, note}` — C7/S4: all three REQUIRED, and
+    // `story_id` is the one the AUTHOR'S body named, no longer a nullable server guess), and the client UNWRAPS to
     // the request row — the desk's contract with `state.ts` and the pane has always been "the answer is
     // the REQUEST". A client that returned the envelope would put `.subject` one level too deep and every
     // pane's confirmation line would print `undefined`.
-    it('posts the request to /knowledge/requests with exactly {kind, subject, brief} and unwraps the 201', async () => {
+    it('posts the request to /knowledge/requests with exactly {story_id, kind, subject, brief} and unwraps the 201', async () => {
         const created: Record<string, unknown> = {
             id: 'kreq_new',
             rev: 1,
@@ -94,6 +120,7 @@ describe('api — the workspace knowledge surface (T2, R1)', () => {
         // returned the envelope would make the pane read `.subject` off the wrong object.
         expect(
             await api.createKnowledgeRequest({
+                story_id: 's1',
                 kind: 'items',
                 subject: 'the harbour tide bell',
                 brief: 'what it signals, and when it lies'
@@ -102,26 +129,28 @@ describe('api — the workspace knowledge surface (T2, R1)', () => {
         expect(lastFetch()).toEqual({
             url: `${API_ROOT}/knowledge/requests`,
             method: 'POST',
-            // KEY ORDER IS PART OF THE PIN: the body is assembled with the optional `brief` spread on, so a
-            // body that always carried `brief: undefined` would serialise as a missing key either way — and
-            // the test below pins the no-brief case separately.
-            body: '{"kind":"items","subject":"the harbour tide bell","brief":"what it signals, and when it lies"}'
+            // KEY ORDER IS PART OF THE PIN: the body is the caller's object, assembled with the workspace first
+            // and the optional `brief` spread on, so a body that always carried `brief: undefined` would
+            // serialise as a missing key either way — and the test below pins the no-brief case separately.
+            body: '{"story_id":"s1","kind":"items","subject":"the harbour tide bell","brief":"what it signals, and when it lies"}'
         });
     });
 
     it('omits `brief` from the POST body when the Author left it blank', async () => {
         respondWith({ request: { id: 'kreq_new', kind: 'locations', subject: 'the salt road', status: 'pending' } });
 
-        await api.createKnowledgeRequest({ kind: 'locations', subject: 'the salt road' });
+        await api.createKnowledgeRequest({ story_id: 's1', kind: 'locations', subject: 'the salt road' });
 
+        // THE WORKSPACE STILL TRAVELS. Dropping `brief` must not drop the scope: a request logged without
+        // `story_id` is an answer that belongs to no workspace, which is the thing the upgrade removed.
         expect(lastFetch()).toEqual({
             url: `${API_ROOT}/knowledge/requests`,
             method: 'POST',
-            body: '{"kind":"locations","subject":"the salt road"}'
+            body: '{"story_id":"s1","kind":"locations","subject":"the salt road"}'
         });
     });
 
-    it("lists every request from GET /knowledge/requests, in the server's order and paging like the other lists", async () => {
+    it("lists ONE workspace's requests from GET /knowledge/requests?story_id=, in the server's order and paging like the other lists", async () => {
         const rows = [
             { id: 'kreq-bell', kind: 'items', subject: 'the harbour tide bell', status: 'fulfilled' },
             { id: 'kreq-ledger', kind: 'items', subject: 'the sealed ledger', status: 'pending' }
@@ -135,25 +164,30 @@ describe('api — the workspace knowledge surface (T2, R1)', () => {
         // client now types the envelope (`api.ts:KnowledgeRequestList`) and unwraps it; the assertion below is
         // the desk's contract (the ROWS) read off an envelope-shaped response.
         respondWith({ requests: rows });
-        expect(await api.listKnowledgeRequests()).toEqual(rows);
-        expect(lastFetch()).toEqual({ url: `${API_ROOT}/knowledge/requests`, method: 'GET' });
+        expect(await api.listKnowledgeRequests('story_1')).toEqual(rows);
+        expect(lastFetch()).toEqual({ url: `${API_ROOT}/knowledge/requests?story_id=story_1`, method: 'GET' });
 
         // THE EMPTY WORKSPACE, IN THE SHAPE THE ROUTE ACTUALLY ANSWERS IT: `{ requests: [] }`, not `[]`. A client
         // that spread the body would read an empty list as an absent one and the pane would render nothing at
         // all rather than "no requests yet".
         respondWith({ requests: [] });
-        expect(await api.listKnowledgeRequests()).toEqual([]);
+        expect(await api.listKnowledgeRequests('story_1')).toEqual([]);
 
-        // The shared `pageQuery` helper, not a hand-built query string: an `&`-vs-`?` slip here is invisible
-        // in the pane and fatal against the real route.
+        // The shared `pageQuery` params, not a hand-built query string: an `&`-vs-`?` slip here is invisible
+        // in the pane and fatal against the real route. The ORDER is what `knowledgeQuery` assembles — the page
+        // window first, then the scope — and the route reads them independently, so the pin is the exact string.
         respondWith({ requests: [] });
-        await api.listKnowledgeRequests({ limit: 20, offset: 40 });
-        expect(lastFetch()).toEqual({ url: `${API_ROOT}/knowledge/requests?limit=20&offset=40`, method: 'GET' });
+        await api.listKnowledgeRequests('story_1', { limit: 20, offset: 40 });
+        expect(lastFetch()).toEqual({
+            url: `${API_ROOT}/knowledge/requests?limit=20&offset=40&story_id=story_1`,
+            method: 'GET'
+        });
     });
 
-    // R1's delete rule at the client: NOTHING in this surface takes a Story id, so there is no per-story
-    // route left to delete rows through — a Story deletion cannot reach these three routes at all.
-    it('offers no Story-scoped knowledge read or write, so no caller can scope a request to a book', () => {
+    // W-DESK's scope rule at the client: every knowledge verb named here takes the workspace, so no caller can
+    // read or log Knowledge outside one. `getStoryKnowledge` keeps its path scope because it is the Story
+    // projection's article tree, not the workspace's rows.
+    it('takes the workspace on every knowledge read and on the request body', () => {
         const names = Object.keys(api).filter((name) => /knowledge/i.test(name));
 
         expect(names).toEqual([
@@ -162,12 +196,13 @@ describe('api — the workspace knowledge surface (T2, R1)', () => {
             'createKnowledgeRequest',
             'listKnowledgeRequests'
         ]);
-        // Arity is the proof: 0, 1 (the body) and 0/1 (page options) — never a leading story id.
+        // Arity is the proof: 1 (the workspace) and 1 (the body, which carries `story_id`) and 2 (the workspace
+        // plus page options). `api.ts` declares them as object-literal arrows, so `.length` counts real params.
         expect([
             api.getWorkspaceKnowledge.length,
             api.createKnowledgeRequest.length,
             api.listKnowledgeRequests.length
-        ]).toEqual([0, 1, 1]);
+        ]).toEqual([1, 1, 2]);
         expect(api.getStoryKnowledge.length).toBe(1);
     });
 });

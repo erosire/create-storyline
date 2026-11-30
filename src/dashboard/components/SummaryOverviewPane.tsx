@@ -45,6 +45,12 @@
 import { useState } from 'react';
 import type { PhraseChosenSummary } from '../api';
 import type { StorySelection } from './story-nav';
+// T11 (2026-11-30) — THE HEADING IS THE ONE NAMING RULE, not a word this pane owns. This surface is mounted
+// (`StoryView.tsx:428`), and its heading used to hardcode `Summary`: with two Summaries on a book, the rail row
+// above the pane read `Summary 2` while the pane read `Summary` — two names for one click (T10/R3). The pane
+// already holds the frame, so it calls the same helper `SummaryPane`'s caller, `NarrativePhrasePane` and
+// `PlotlinesHandoff` call; no new prop, no caller change.
+import { phrasePaneTitle } from './story-nav';
 // The reviewed Overview is the text `shared/phrase.ts:composePhraseContent` compiled — `## <group>` + prose,
 // joined by blank lines — so it is printed as Markdown. `className`/`testId` keep this pane's two existing
 // hooks on the ONE wrapper element: `.sv-summary-text` is the pane's sizing rule and `summary-text` is the
@@ -320,7 +326,12 @@ export function SummaryOverviewPane({ view, actions = {}, selection, onSelect }:
     return (
         <div className="sv-pane sv-summary sv-group-overview" data-testid="summary-overview">
             <div className="sv-pane-head">
-                <h3 className="sv-pane-title">Summary</h3>
+                {/* T11 — the focused instance's projected label when the frame has one (`Summary 2`), else the
+                    PHRASE ID (`summary`). Resolved by ROW ID (`view.activePhraseId` + the kind guard), so two
+                    Summary rows keep their own names, and a focus on a Plotlines row cannot relabel this pane.
+                    The old literal `Summary` was the kind's catalog title — the second authority T10 removed
+                    everywhere else and this mounted pane kept. */}
+                <h3 className="sv-pane-title">{phrasePaneTitle(view, 'summary')}</h3>
                 {/* The server's own count, not a verdict this pane invented: the Overview is complete exactly when
                     every group has content (R1), and the number comes from the same read as the rows. */}
                 <span className="sv-pane-badge" data-testid="summary-written">

@@ -11,9 +11,11 @@ import { click } from '../testing/shell-fakes';
 import { fixtureRevisions, fixtureStory, fixtureSummary } from '../testing/story-fixtures';
 import type { SummaryRevisionEntry } from './story-nav';
 
+// The pane prints the caller's note verbatim, so the string here is the desk's OWN sentence: it is what
+// `story-contract.backtrackStatement` answers today (records, not retired panels — IDEAS/DIGEST, 2026-11-29).
 const DELETION_SENTENCE =
-    'Backtrack to ① Summary deletes 4 chapters with their 4 revisions, 2 plotlines, and the derived Digest. ' +
-    'Verdicts and findings survive as provenance; the Ideas do not — the lock already deleted them (D-25, D-36, L-31). ' +
+    'Backtrack to ① Summary deletes 4 chapters with their 4 revisions, 2 plotlines, and the workspace memory derived from them. ' +
+    'Verdicts and findings survive as provenance; the internal proposals do not — the lock already closed them (D-25, D-36, L-31). ' +
     'Story "Neon Cathedral" starts again from its Seed.';
 
 /**
@@ -145,6 +147,24 @@ const LIVE: SummaryRevisionEntry[] = (['drafted', 'competing', 'pending'] as con
  * CARD out of the overview, which is why the recommendation mark and the override are pinned on the FOCUSED
  * view — pinning them on an overview card would pin UI the real wiring can no longer reach.
  */
+
+// T10 (2026-11-30) — THE HEADING'S FALLBACK IS THE PHRASE ID. `StoryView` hands this pane its word because the pane
+// is not a frame owner, and the prop's OWN default used to be the catalog's `Summary` — a second name for the phrase
+// the rail row calls `summary` (R3 allows the focused instance's label or the phrase ID, nothing else). Both halves
+// are pinned: the default, and a caller-supplied label rendered verbatim.
+describe('SummaryPane — the heading names the phrase the one rule allows (T10)', () => {
+    it('falls back to the phrase ID with no caller-supplied word, and prints an instance label verbatim', () => {
+        const unfocused = render(<SummaryPane story={fixtureStory()} summary={fixtureSummary()} />);
+
+        expect(unfocused.container.querySelector('.sv-pane-title')?.textContent).toBe('summary');
+
+        const focused = render(
+            <SummaryPane story={fixtureStory()} summary={fixtureSummary()} paneTitle="Summary 2" />
+        );
+
+        expect(focused.container.querySelector('.sv-pane-title')?.textContent).toBe('Summary 2');
+    });
+});
 
 describe('SummaryPane — locked law, and the one way in (U-4, U-16, L-30, L-32)', () => {
     it('marks the locked Summary read-only for every agent and names Backtrack as the only move', async () => {

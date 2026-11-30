@@ -103,7 +103,7 @@ describe('the mounted desk names the phrase the crew is on (C7/R10, AC1)', () =>
         ]);
 
         // The chip, verbatim, on the mounted surface — the rail's own words, not a paraphrase.
-        expect(crewChip(container, 'plotlines')!.textContent).toBe('crew: Plotlines');
+        expect(crewChip(container, 'plotlines')!.textContent).toBe('crew: plotlines');
 
         const line = statusLine(container);
 
@@ -111,7 +111,7 @@ describe('the mounted desk names the phrase the crew is on (C7/R10, AC1)', () =>
         // silently unlabelled either.
         expect(line).not.toContain('Phrase 1');
         expect(line).not.toContain('phrase not named');
-        expect(line).toContain('crew: Plotlines');
+        expect(line).toContain('crew: plotlines');
     });
 
     it('a live Phrase-① thread reads Phrase 1, while the desk is standing on the Summary pane', async () => {
@@ -123,7 +123,7 @@ describe('the mounted desk names the phrase the crew is on (C7/R10, AC1)', () =>
             })
         ]);
 
-        expect(crewChip(container, 'summary')!.textContent).toBe('crew: Summary');
+        expect(crewChip(container, 'summary')!.textContent).toBe('crew: summary');
         expect(statusLine(container)).not.toContain('Phrase 2');
 
         // And the desk is standing on the Summary pane while it says this: the label is about the CREW, and a
@@ -146,7 +146,7 @@ describe('the mounted desk names the phrase the crew is on (C7/R10, AC1)', () =>
             })
         ]);
 
-        expect(crewChip(container, 'narrative')?.textContent).toBe('crew: Narrative');
+        expect(crewChip(container, 'narrative')?.textContent).toBe('crew: narrative');
         // The test id the acceptance check reads, spelled off the mark's key (`StoryView.tsx`'s crew chip).
         expect(container.querySelector('[data-testid="crew-phrase-narrative"]')).toBeTruthy();
         // Nothing else on the line: the prose thread is not Summary work, not Plotlines work, and not unnamed.
@@ -156,7 +156,7 @@ describe('the mounted desk names the phrase the crew is on (C7/R10, AC1)', () =>
 
         const line = statusLine(container);
 
-        expect(line).toContain('crew: Narrative');
+        expect(line).toContain('crew: narrative');
         expect(line).not.toContain('phrase not named');
         // The evidence rides in the tooltip, one hover away, exactly as the other phrases' chips carry it.
         expect(crewChip(container, 'narrative')!.getAttribute('title')).toContain(
@@ -182,7 +182,7 @@ describe('the mounted desk names the phrase the crew is on (C7/R10, AC1)', () =>
         // set. Same fixed order the module suite pins, now proven on the mounted surface.
         expect(
             Array.from(container.querySelectorAll<HTMLElement>('.sv-story-crew')).map((chip) => chip.textContent)
-        ).toEqual(['crew: Narrative', 'crew: phrase not named']);
+        ).toEqual(['crew: narrative', 'crew: phrase not named']);
     });
 
     it('a thread the projection could not attribute is never shown as Phrase 1 (AC3)', async () => {
@@ -233,7 +233,7 @@ describe('the mounted desk names the phrase the crew is on (C7/R10, AC1)', () =>
             })
         ]);
 
-        expect(crewChip(container, 'plotlines')!.textContent).toBe('crew: Plotlines ×2');
+        expect(crewChip(container, 'plotlines')!.textContent).toBe('crew: plotlines ×2');
         expect(crewChip(container, 'summary')).toBeNull();
         expect(container.querySelectorAll('.sv-story-crew')).toHaveLength(1);
 
@@ -265,7 +265,7 @@ describe('the mounted desk names the phrase the crew is on (C7/R10, AC1)', () =>
             })
         ]);
 
-        expect(crewChip(container, 'plotlines')!.textContent).toBe('crew: Plotlines');
+        expect(crewChip(container, 'plotlines')!.textContent).toBe('crew: plotlines');
         expect(listRuns).toHaveBeenCalled();
     });
 
@@ -289,7 +289,7 @@ describe('the mounted desk names the phrase the crew is on (C7/R10, AC1)', () =>
         });
 
         // The content column moved to Phrase ②'s pane; the crew line stayed, still naming Phrase ②.
-        expect(crewChip(container, 'plotlines')!.textContent).toBe('crew: Plotlines');
+        expect(crewChip(container, 'plotlines')!.textContent).toBe('crew: plotlines');
     });
 });
 
@@ -312,7 +312,7 @@ describe('the mounted desk names the phrase the crew is on, from the fixture’s
 
         expect(chip.getAttribute('data-testid')).toBe('crew-phrase-narrative');
         // One thread: the torn-down prose batch is history, so it never inflates the chip.
-        expect(chip.textContent).toBe('crew: Narrative');
+        expect(chip.textContent).toBe('crew: narrative');
         // THE WHOLE TOOLTIP, not a fragment: the derivation sentence, the thread count, and the claim the live
         // thread holds — in the panel's own join order.
         expect(chip.getAttribute('title')).toBe(
@@ -325,8 +325,8 @@ describe('the mounted desk names the phrase the crew is on, from the fixture’s
         // The fixture's two prose threads are one chip, and the frame says nothing about any other phrase.
         expect(
             Array.from(container.querySelectorAll<HTMLElement>('.sv-story-crew')).map((row) => row.textContent)
-        ).toEqual(['crew: Narrative']);
-        expect(statusLine(container)).toContain('crew: Narrative');
+        ).toEqual(['crew: narrative']);
+        expect(statusLine(container)).toContain('crew: narrative');
         expect(statusLine(container)).not.toContain('phrase not named');
     });
 });

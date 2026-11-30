@@ -21,6 +21,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
+// WORKSPACE (2026-11-29) — the unread frame, so the focus view below names the workspace's frame rather than the
+// whole `story_id -> frame` record the store keeps.
+import { UNREAD_WORKSPACE_KNOWLEDGE } from '../api';
 import { useDashboard, useDashboardStore } from '../state';
 import { DEFAULT_STORY_SELECTION, directiveFocus } from './story-nav';
 import type { DirectiveFocusView, StorySelection } from './story-nav';
@@ -93,25 +96,45 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
               summary: view.summary,
               plotlines: view.plotlines,
               chapters: view.chapters,
-              knowledge: workspaceKnowledge,
+              // T2 (2026-11-28) / WORKSPACE (2026-11-29) — the frame of the workspace this directive is written IN.
+              // The slot is a record now, so the bar resolves the one key the region is standing on; an absent key
+              // (a read still in flight, or a workspace the store has just dropped) is the unread frame, which the
+              // focus rule renders as "no entry named" rather than as an empty surface.
+              knowledge: workspaceKnowledge[activeStoryId ?? ''] ?? UNREAD_WORKSPACE_KNOWLEDGE,
               // T4 (AC2b) — the workspace catalog: the only source for a custom phrase's title in the bar's
               // sentence. Built field by field like every other slice here, so the bar depends on exactly the
               // rows the focus rule reads.
               phrases: phraseCatalog,
               ...(phrase === undefined ? {} : { phrase }),
-              ...(phraseDetail === undefined ? {} : { phraseDetail })
+              ...(phraseDetail === undefined ? {} : { phraseDetail }),
+              // SEED-ONE-PRESS (2026-11-30 / R4) — the started flags, so the bar can tell an unwritten Seed from a
+              // read one. Built field by field like every other slice: the bar depends on this one key only.
+              ...(view.phrase_started === undefined ? {} : { phrase_started: view.phrase_started })
           }
         : undefined;
     const focus = focusView ? directiveFocus(focusView, selection) : undefined;
-    const label = activeStoryId
-        ? (focus?.label ?? 'Directive')
-        : homeTab === 'create'
-          ? 'Create New Story'
-          : 'Directive';
+    // SEED-ONE-PRESS (2026-11-30) — R4's composer rule. With a phrase's Seed leaf open and that phrase NOT started,
+    // the sentence the Author is here to write is a SEED, and the press that carries it is the Start above. The bar
+    // keeps its shape and its label (it is still the same surface) and steps aside: the field is inert, the send is
+    // inert, and the line under the field says where the Seed goes. It does NOT pretend to send (R2's no fake state):
+    // `send()` refuses on this flag too, so a keyboard Enter cannot reach the loop.
+    const seedPending = focus?.seedPending === true;
+    /** What the inert field says instead of a prompt — it names the control that IS the Seed input. */
+    const seedPlaceholder = 'Write the Seed above and press Start — the Editor starts on it there.';
+    // C4 / W-DESK (2026-11-29) — WITH NO WORKSPACE OPEN THE BAR'S VERB IS ALWAYS "CREATE NEW WORKSPACE", whichever
+    // home tab the Author is looking at. The label used to follow `homeTab`, so the Requests tab printed
+    // "Directive" over a field whose send opens a workspace (`store.createStory`) — a control labelled as a command
+    // to the Editor on a screen that has no Editor addressable yet. The tab still decides which PANE sits under the
+    // bar; the label states what the SEND does, which is the only action this frame has.
+    const label = activeStoryId ? (focus?.label ?? 'Directive') : 'Create New Workspace';
     // What the empty well says. The label above already names what the line is ADDRESSED to; the
     // placeholder says what to put in it, and with no Story open the line opens one (U-12), so the
     // home copy names that verb rather than the Editor.
-    const placeholder = activeStoryId ? 'Tell the Editor what to change…' : 'Describe the Story you want…';
+    const placeholder = activeStoryId
+        ? seedPending
+            ? seedPlaceholder
+            : 'Tell the Editor what to change…'
+        : 'Describe the Story you want…';
 
     const fieldRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -126,7 +149,10 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
 
     const send = async () => {
         const line = text.trim();
-        if (!line || busy) {
+        // `seedPending` is checked here as well as on the controls: a form submit and Enter both arrive without a
+        // click, and a directive aimed at a phrase that has no Seed yet is a sentence about a row the loop has not
+        // created (R4).
+        if (!line || busy || seedPending) {
             return;
         }
         // Optimistic clear, but only kept when the write lands: a refused directive keeps its
@@ -173,6 +199,9 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
             data-testid="directive-bar"
             data-story={activeStoryId ?? ''}
             data-focus={focus?.label ?? ''}
+            // C4 — the home tab is carried on the element rather than read by the label: the bar's home ACTION no
+            // longer depends on it (both tabs create a workspace), and the attribute is what lets a test pin that.
+            data-home-tab={activeStoryId ? '' : homeTab}
             onSubmit={(event) => {
                 event.preventDefault();
                 void send();
@@ -195,6 +224,10 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
                     spellCheck={false}
                     placeholder={placeholder}
                     value={text}
+                    // SEED-ONE-PRESS (R4) — the field is inert while the Seed above is still unwritten, and the
+                    // `title` says why in the same words the line below the field uses.
+                    disabled={seedPending}
+                    title={seedPending ? seedPlaceholder : undefined}
                     onChange={handleChange}
                     onKeyDown={handleKeyDown}
                 />
@@ -207,7 +240,7 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
                     className="directive-bar__send"
                     data-testid="directive-send"
                     aria-label="Send the directive to the Editor"
-                    disabled={busy || text.trim().length === 0}
+                    disabled={busy || seedPending || text.trim().length === 0}
                 >
                     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                         <path
@@ -221,6 +254,15 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
                     </svg>
                 </button>
             </div>
+            {/* R4 — WHERE THE SEED ACTUALLY GOES. The bar's label already reads "<phrase> → Seed → Editor", which is
+                exactly why an Author standing on an unstarted Seed row typed their premise down HERE: the field and
+                the Start that carries it are above, and this line says so rather than leaving the sentence in the
+                wrong box. */}
+            {seedPending ? (
+                <p className="directive-bar__hint" data-testid="directive-seed-hint">
+                    {`This phrase has no Seed yet: the field above its Start is where you write one, and the Editor begins from that press. This line directs a phrase that already exists.`}
+                </p>
+            ) : null}
         </form>
     );
 }

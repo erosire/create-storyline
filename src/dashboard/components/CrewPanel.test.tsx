@@ -135,7 +135,7 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
         const [row] = liveRows();
         const mark = row.querySelector('.sv-run-phrase') as HTMLElement;
 
-        expect(mark.textContent).toBe('Plotlines');
+        expect(mark.textContent).toBe('plotlines');
         expect(mark.className).toBe('sv-run-phrase sv-run-phrase-plotlines');
         // The tooltip says HOW the mark was derived, so the Author can tell a derived phrase from a guessed one.
         expect(mark.getAttribute('title')).toBe(
@@ -151,7 +151,7 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
         const closed = document.querySelector('.sv-crew-closed') as HTMLElement;
         const mark = closed.querySelector('.sv-run-phrase') as HTMLElement;
 
-        expect(mark.textContent).toBe('Summary');
+        expect(mark.textContent).toBe('summary');
         expect(mark.className).toBe('sv-run-phrase sv-run-phrase-summary');
     });
 
@@ -166,7 +166,7 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
         const [live] = liveRows();
         const liveMark = live.querySelector('.sv-run-phrase') as HTMLElement;
 
-        expect(liveMark.textContent).toBe('Narrative');
+        expect(liveMark.textContent).toBe('narrative');
         expect(liveMark.className).toBe('sv-run-phrase sv-run-phrase-narrative');
         // A NAMED thread: the derived-mark tooltip, not either "cannot name it" sentence.
         expect(liveMark.getAttribute('title')).toBe(
@@ -178,7 +178,9 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
             '.sv-run-phrase'
         ) as HTMLElement;
 
-        expect(closedMark.textContent).toBe('Narrative');
+        // T5-C2 — the CLOSED row carries the same word as the live one: the crew surface has only `phrase_key`, so the
+        // one naming rule answers the KEY (`story-nav.crewPhraseMarks` → `phraseTitle`), never a pretty kind word.
+        expect(closedMark.textContent).toBe('narrative');
         expect(closedMark.className).toBe('sv-run-phrase sv-run-phrase-narrative');
         // And the honest fallback stays where it belongs: nothing on this frame says "phrase not named".
         expect(document.body.textContent).not.toContain('phrase not named');
@@ -236,8 +238,9 @@ describe('CrewPanel — the phrase mark on a thread row (C2a/R4, V-3)', () => {
         const [row] = liveRows();
         const mark = row.querySelector('.sv-run-phrase') as HTMLElement;
 
-        // No number: a custom phrase is not a rung of the pipeline, and `phraseLabel` keeps it that way.
-        expect(mark.textContent).toBe('World Bible');
+        // No number, and no catalog title: a custom phrase is not a rung of the pipeline, and the thread row
+        // carries only `phrase_key` — no instance id — so the naming rule answers with the ID (T5 / T7 C2).
+        expect(mark.textContent).toBe('world-bible');
         expect(mark.className).toBe('sv-run-phrase sv-run-phrase-world-bible');
         expect(document.body.textContent).not.toContain('Summary');
     });
@@ -279,7 +282,7 @@ describe('CrewPanel — the phrase mark on the fixture’s prose threads (T13/F4
         const mark = row.querySelector('.sv-run-phrase') as HTMLElement;
 
         // The rail's words and the rail's class, straight off `phrase_key:'narrative'`.
-        expect(mark.textContent).toBe('Narrative');
+        expect(mark.textContent).toBe('narrative');
         expect(mark.className).toBe('sv-run-phrase sv-run-phrase-narrative');
         expect(mark.getAttribute('title')).toBe(
             'which phrase this thread belongs to, read off the group rows it holds or the phrase its claim key is keyed on (R4, V-3)'
@@ -300,7 +303,8 @@ describe('CrewPanel — the phrase mark on the fixture’s prose threads (T13/F4
         const closed = document.querySelector('.sv-crew-closed') as HTMLElement;
         const closedMark = closed.querySelector('.sv-run-phrase') as HTMLElement;
 
-        expect(closedMark.textContent).toBe('Narrative');
+        // T5-C2 — same rule, closed row: `narrative`, the phrase key, as above.
+        expect(closedMark.textContent).toBe('narrative');
         expect(closedMark.className).toBe('sv-run-phrase sv-run-phrase-narrative');
         // The closed row measures to `ended_at`, and the fixture's two threads are 4m apart on the clock.
         expect((closed.querySelector('.sv-run-elapsed') as HTMLElement).textContent).toBe('4m 00s');

@@ -6,13 +6,20 @@
 //   2. the START BODY names exactly one arm (`{source:'compiled'}` or `{source:'custom', text}`), because
 //      `routes.ts:PhraseStartBody` reads one arm per request and a stray `text` beside `'compiled'` is a 400;
 //   3. a shut control states the reason it is shut, in the wire's or the shell's own words (U-16);
-//   4. once the phrase has started the card is a RECEIPT — the start is one-way (D-72), so a live button here
-//      would promise a write the route refuses with a 409.
+//   4. once the phrase has started the card is a RECEIPT — an INSTANCE starts once (D-72), so a live button here
+//      would promise a write the route refuses with a 409 on that instance's Seed;
+//   5. T8 (2026-11-30) — THE AUTHOR'S SEED FIELD IS OPEN ON MOUNT and is the card's primary verb: there is no
+//      reveal click any more (`plotlines-handoff-custom-open` is gone), the one press sends the Plotlines custom
+//      Start and NOTHING else — no premise PATCH, which belongs to the first Summary Seed of a name-only workspace
+//      (`state.ts:submitPhraseSeed`) and to no other surface — while the copy-a-compiled-Seed presses live on one
+//      collapsed line below the field.
 // The verb's arguments are asserted as recorded argument lists (`calls.startPhrase`), never as "was called".
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+// T8 — `waitFor` because the draft's fate is decided when the verb ANSWERS (`startCustom` awaits the write, so a
+// microtask sits between the press and the cleared box), exactly as `PhraseSeedPane.test.tsx` does.
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PlotlinesHandoff } from './PlotlinesHandoff';
-import { fixtureActions, fixturePhrase, fixtureView } from '../testing/story-fixtures';
+import { fixtureActions, fixturePhrase, fixturePhraseInstances, fixtureView } from '../testing/story-fixtures';
 import type { StorySelection } from './story-nav';
 // R7 — the notice the card prints beside a shut compiled arm is the contract module's derivation, and this file
 // asserts the pane renders THAT string, not a copy of it the pane could reword. The cleanup's four sentences are
@@ -27,7 +34,7 @@ import {
 } from './story-contract';
 import type { StoryViewData } from './story-contract';
 import { click, phraseDetailView, type } from '../testing/shell-fakes';
-import type { PhraseDetailView, SeedCleanupProposal } from '../api';
+import type { PhraseDetailView, PhraseStartInput, SeedCleanupProposal } from '../api';
 
 /**
  * The grouped book, with the two facts the card reads set by the caller. They live on the STORY VIEW
@@ -108,11 +115,13 @@ describe('PlotlinesHandoff — the compiled arm (R5)', () => {
 
         expect(button.hasAttribute('disabled')).toBe(false);
         // T7 — the `title` states the WHOLE press. The verb copies the Seed AND signs phase ① off, ends its crew
-        // and opens phrase ② (`routes.ts:lockAndOpenPhaseOnStart`), which is the accept's act without the accept's
-        // gates; a title that named only the copy left the Author to learn the lock from a refused Accept later.
+        // and opens phrase ② (`routes.ts:lockAndOpenPhaseOnStart`); a title that named only the copy left the
+        // Author to learn the lock from a refused Accept later. S2/R1 (2026-11-29) fixed the SECOND half of the
+        // sentence: the Accept no longer opens the phrase, so this press is the sign-off PLUS the start — naming it
+        // "the same act as Accept final Summary" would promise the Author that the Accept was a start too.
         expect(button.getAttribute('title')).toBe(
             'Start Plotlines from the compiled Summary — the Overview is copied into the phrase as its Seed, and this press locks Phase ①, stops its crew ' +
-                'and opens the phrase, the same act as Accept final Summary without its two gates (R5 / D-76 / D-84).'
+                'and opens the phrase: the sign-off Accept final Summary performs, plus the Start that accept no longer does (R5 / D-76 / D-84).'
         );
         expect(button.textContent).toBe('Start Plotlines from the compiled Summary');
 
@@ -158,45 +167,84 @@ describe('PlotlinesHandoff — the compiled arm (R5)', () => {
         expect(screen.getByTestId('plotlines-handoff-refusal').textContent).toBe(
             'The phrase start route is not available in this shell.'
         );
-        // The skip arm would open a form whose only verb is the missing one, so it is not rendered at all —
-        // a field that cannot be submitted is a promise the shell cannot keep.
+        // T8 — the field IS the card's primary path, so it is not hidden when the verb goes: a control that
+        // vanished tells the Author nothing, while a shut one that names the missing route tells them which file to
+        // open (U-16). The reveal button this pin used to query is gone from the card entirely.
         expect(container.querySelector('[data-testid="plotlines-handoff-custom-open"]')).toBeNull();
+        expect(screen.getByTestId('plotlines-handoff-custom-refusal').textContent).toBe(
+            'The phrase start route is not available in this shell.'
+        );
+        expect((screen.getByTestId('plotlines-handoff-custom-submit') as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getByTestId('plotlines-handoff-custom-submit').getAttribute('title')).toBe(
+            'The phrase start route is not available in this shell.'
+        );
     });
 });
 
-describe('PlotlinesHandoff — the custom-seed arm (the skip)', () => {
-    it('is reached by a second click, so the one-press path stays the compiled Summary', () => {
+describe('PlotlinesHandoff — the Author’s Seed field is the primary path (T8)', () => {
+    it('is open before any click, with one Start, and the copy presses collapsed below it', () => {
         const { actions } = fixtureActions();
         const { container } = render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
 
-        expect(container.querySelector('[data-testid="plotlines-handoff-custom"]')).toBeNull();
-
-        fireEvent.click(screen.getByTestId('plotlines-handoff-custom-open'));
-
+        // THE FIELD IS THERE WITH NO PRESS OF ANY KIND. The card used to hide it behind
+        // `plotlines-handoff-custom-open`, which made the control the Author came for cost one press more than the
+        // button beside it; the Seed leaf (`PhraseSeedPane.tsx`) has never worked that way (R3).
         expect(screen.getByTestId('plotlines-handoff-custom')).toBeTruthy();
-        expect(screen.getByTestId('plotlines-handoff-custom-note').textContent).toBe(
-            'What you write here becomes the Seed instead of the compiled Summary. The Editor ' +
-                'structures it into chapters exactly as it does the Overview, and the start is still ' +
-                'one-way (D-72).'
+        expect(screen.getByTestId('plotlines-handoff-custom-text')).toBeTruthy();
+        expect(container.querySelector('[data-testid="plotlines-handoff-custom-open"]')).toBeNull();
+        expect(container.querySelector('[data-testid="plotlines-handoff-custom-cancel"]')).toBeNull();
+        // The arm's explainer went with the arm — the guide line above the field says the same thing in one
+        // sentence, and the D-72 half of it is in the subtitle and in the notice below.
+        expect(container.querySelector('[data-testid="plotlines-handoff-custom-note"]')).toBeNull();
+        expect(screen.getByTestId('plotlines-handoff-guide').textContent).toBe(
+            'Write the Seed for Plotlines. The Editor reviews it and begins this phrase from the text you press — one field, one Start, nothing to open first.'
         );
-        // The compiled arm stays on screen but goes shut while the form is open: the Author can see what the
-        // other arm would have done, and the `title` says why it is shut (U-16).
-        const compiled = screen.getByTestId('plotlines-handoff-compiled');
+        expect((screen.getByTestId('plotlines-handoff-custom-submit') as HTMLButtonElement).textContent).toBe(
+            'Start Plotlines from this Seed'
+        );
 
-        expect(compiled.hasAttribute('disabled')).toBe(true);
-        expect(compiled.getAttribute('title')).toBe(
-            'The custom Seed form is open — “Keep the compiled Summary” closes it.'
+        // THE COPY PRESSES ARE KEPT AND CLOSED (R1). They need a decision before they can work — WHICH compiled
+        // Seed? — so they are an alternative line, not the path, and the picker stays above the press it feeds.
+        const alt = screen.getByTestId('plotlines-handoff-alternatives') as HTMLDetailsElement;
+
+        expect(alt.open).toBe(false);
+        expect(screen.getByTestId('plotlines-handoff-alternatives-toggle').textContent).toBe(
+            'Other ways to seed this Plotlines: copy a Seed that already exists'
         );
+        expect(within(alt).getAllByTestId('plotlines-handoff-compiled')).toHaveLength(1);
+
+        // AND THE COMPILED PRESS IS NO LONGER SHUT BY THE CARD'S OWN STATE. Its `title` used to say the custom
+        // form was open; with no `armed` there is nothing to say, and the sentence is the T7 one about the sign-off.
+        const compiled = within(alt).getByTestId('plotlines-handoff-compiled');
+
+        expect(compiled.hasAttribute('disabled')).toBe(false);
+        expect(compiled.getAttribute('title') ?? '').not.toContain('The custom Seed form is open');
+        expect(compiled.getAttribute('title') ?? '').toContain(
+            'the sign-off Accept final Summary performs, plus the Start that accept no longer does (R5 / D-76 / D-84).'
+        );
+    });
+
+    it('states the corrected D-72 fact: the START repeats, an instance’s Seed is copied once', () => {
+        const { actions } = fixtureActions();
+        const { container } = render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
+
+        // THE SENTENCE THE REVIEW CAUGHT. `POST /phrases/:key/start` CREATES A NEW INSTANCE, and the rail's
+        // "+ from this Seed" press is that route on purpose; what an instance cannot do twice is copy its Seed.
+        // The card used to say "the start itself is not repeatable (D-72)", which read as a refusal of the very
+        // press the rail offers, so the rule now rides on the instance, beside the press that repeats it.
+        expect(container.textContent).toContain('each instance starts once (D-72)');
+        expect(container.textContent).toContain('the rail’s “+ from this Seed” mints another');
+        expect(container.textContent).not.toContain('is not repeatable');
     });
 
     it('refuses an empty Seed with the route’s own reason, and sends the text trimmed', () => {
         const { actions, calls } = fixtureActions();
         render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
 
-        fireEvent.click(screen.getByTestId('plotlines-handoff-custom-open'));
-
         const submit = screen.getByTestId('plotlines-handoff-custom-submit');
 
+        // THE PRESS IS SHUT BEFORE ANYTHING IS TYPED, with the route's own 400 as its `title` — the card refuses
+        // in words rather than sending a request the server would answer with a sentence (U-16).
         // Empty, and whitespace-only, are the same state to the route (`routes.ts:PhraseStartBody`).
         expect(submit.hasAttribute('disabled')).toBe(true);
         expect(submit.getAttribute('title')).toBe(
@@ -217,30 +265,135 @@ describe('PlotlinesHandoff — the custom-seed arm (the skip)', () => {
         expect(calls.startPhrase).toEqual([
             ['s1', 'plotlines', { source: 'custom', text: 'six chapters, alternating timeline, no frame story' }]
         ]);
+        // ONE PRESS, ONE VERB, AND NO PREMISE WRITE (T8). Phrase ②'s Seed is the text in the box; the
+        // `PATCH /stories/:id {idea}` leg belongs to the FIRST Summary Seed of a name-only workspace
+        // (`state.ts:submitPhraseSeed` + `story-contract.isFirstSummarySeedPress`) and would write the Author's
+        // chapter plan into the workspace's premise if this card dialled it. `submitPhraseSeed` is the composed
+        // verb, so an undefined recorder here IS the proof that no PATCH rode with the Start.
+        expect(calls.submitPhraseSeed).toBeUndefined();
     });
 
-    it('drops the pending text on send and on cancel, so the next arm starts from the record (P1)', () => {
+    it('keeps the draft when the desk refuses, so a retried press is not a retyped one (P1)', async () => {
+        const { actions } = fixtureActions();
+
+        // THE REFUSAL ARM, spelled the way `state.ts:mutate` spells it: a 400/404/409 answers `null` and the shell's
+        // own line carries the sentence. With no arm to re-open, a card that cleared the box here would throw the
+        // Author's paragraph away on a write that never happened.
+        //
+        // A SPY THAT RECORDS FOR ITSELF, for the reason the proofread block spells out: `fixtureActions`'s recorder
+        // is wired into the stub this test replaces, so `calls.startPhrase` would stay undefined however hard the
+        // card pressed. The body is typed as the action's own so the double cannot drift off the wire.
+        const sent: unknown[][] = [];
+
+        actions.startPhrase = vi.fn(async (storyId: string, phraseKey: string, input?: PhraseStartInput) => {
+            sent.push([storyId, phraseKey, input]);
+
+            return null;
+        });
+
+        render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
+        await type(screen.getByTestId('plotlines-handoff-custom-text'), 'a plan');
+        await click(screen.getByTestId('plotlines-handoff-custom-submit'));
+
+        await waitFor(() =>
+            expect(screen.getByTestId('plotlines-handoff-custom-status').getAttribute('data-tone')).toBe('warn')
+        );
+
+        expect(sent).toEqual([['s1', 'plotlines', { source: 'custom', text: 'a plan' }]]);
+        expect((screen.getByTestId('plotlines-handoff-custom-text') as HTMLTextAreaElement).value).toBe('a plan');
+        // The line says which press it describes and where the sentence is, and the press is live again — an Author
+        // must always be able to try again.
+        expect(screen.getByTestId('plotlines-handoff-custom-status').textContent).toBe(
+            'That press did not land; the server’s own reason is in the desk’s error line. Your Seed is still in this field — press Start to try again.'
+        );
+        expect((screen.getByTestId('plotlines-handoff-custom-submit') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('drops the draft once the press lands, so the next frame starts from the record (P1)', async () => {
         const { actions, calls } = fixtureActions();
-        const { container } = render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
 
-        // Cancel: the Author decided against the skip, and the typed text is not part of the record.
-        fireEvent.click(screen.getByTestId('plotlines-handoff-custom-open'));
-        fireEvent.change(screen.getByTestId('plotlines-handoff-custom-text'), { target: { value: 'a plan' } });
-        fireEvent.click(screen.getByTestId('plotlines-handoff-custom-cancel'));
+        render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
+        await type(screen.getByTestId('plotlines-handoff-custom-text'), 'six chapters');
+        await click(screen.getByTestId('plotlines-handoff-custom-submit'));
 
-        expect(container.querySelector('[data-testid="plotlines-handoff-custom"]')).toBeNull();
-        expect(calls.startPhrase).toBeUndefined();
-
-        fireEvent.click(screen.getByTestId('plotlines-handoff-custom-open'));
-
-        expect((screen.getByTestId('plotlines-handoff-custom-text') as HTMLTextAreaElement).value).toBe('');
-
-        // Send: the same reset, so a receipt appearing beside a stale draft cannot misread as a second pending write.
-        fireEvent.change(screen.getByTestId('plotlines-handoff-custom-text'), { target: { value: 'six chapters' } });
-        fireEvent.click(screen.getByTestId('plotlines-handoff-custom-submit'));
+        // THE BOX EMPTIES WHEN THE WRITE LANDS: the rows arrive with the refresh, and a draft still sitting there
+        // beside the receipt reads as a second write that is pending.
+        await waitFor(() => expect((screen.getByTestId('plotlines-handoff-custom-text') as HTMLTextAreaElement).value).toBe(''));
 
         expect(calls.startPhrase).toEqual([['s1', 'plotlines', { source: 'custom', text: 'six chapters' }]]);
-        expect(container.querySelector('[data-testid="plotlines-handoff-custom"]')).toBeNull();
+        expect(screen.queryByTestId('plotlines-handoff-custom-status')).toBeNull();
+    });
+
+    it('holds the one press in flight, so a second click cannot mint a second instance (R3)', async () => {
+        const { actions } = fixtureActions();
+
+        // A verb that does NOT answer: with the field always on screen, the only thing between one Author and two
+        // Starts is this guard — and two Starts are two instances, because the route creates a phrase per press (S2).
+        // The spy records its own arguments for the reason given in the test above.
+        const sent: unknown[][] = [];
+        let settle: (() => void) | undefined;
+
+        actions.startPhrase = vi.fn((storyId: string, phraseKey: string, input?: PhraseStartInput) => {
+            sent.push([storyId, phraseKey, input]);
+
+            return new Promise<undefined>((resolve) => {
+                settle = () => resolve(undefined);
+            });
+        });
+
+        render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
+        await type(screen.getByTestId('plotlines-handoff-custom-text'), 'six chapters');
+
+        await click(screen.getByTestId('plotlines-handoff-custom-submit'));
+
+        expect(sent).toHaveLength(1);
+
+        const submit = screen.getByTestId('plotlines-handoff-custom-submit') as HTMLButtonElement;
+
+        expect(submit.disabled).toBe(true);
+        expect(submit.getAttribute('title')).toBe('That press is still in flight — the Editor is being armed.');
+        expect(screen.getByTestId('plotlines-handoff-custom-status').getAttribute('data-tone')).toBe('pending');
+        expect(screen.getByTestId('plotlines-handoff-custom-status').textContent).toBe(
+            'Sending your Seed — the Editor starts on it as soon as the write lands.'
+        );
+
+        // The box stays editable while the press is out (the guard is on the button, not on the Author's hands),
+        // and the second click is inert — one body, one phrase.
+        await type(screen.getByTestId('plotlines-handoff-custom-text'), 'six chapters, no frame story');
+        await click(submit);
+
+        expect(sent).toHaveLength(1);
+
+        settle?.();
+
+        // THE FLIGHT IS OVER — and what shuts the press now is the EMPTY BOX, not the write. The draft went with
+        // the landing (P1), so the `title` is the route's blank-Seed 400 again rather than the sentence about a
+        // press in flight, and the pending line has nothing to describe. That inversion is the release: the guard
+        // is off, and the Author is standing at one field with nothing in it.
+        await waitFor(() => expect(screen.queryByTestId('plotlines-handoff-custom-status')).toBeNull());
+
+        expect(submit.disabled).toBe(true);
+        expect(submit.getAttribute('title')).toBe(
+            'Write the Seed first — a custom start copies what you type into the phrase, and an empty Seed leaves the phrase with nothing to write from (the route refuses it).'
+        );
+
+        // The one body that went out is the FIRST press's text: the draft kept changing while the write was out,
+        // and a card that re-read the box after the fact would send bytes the Author never pressed.
+        expect(sent).toEqual([['s1', 'plotlines', { source: 'custom', text: 'six chapters' }]]);
+
+        // A Seed in the box, and the press answers — an Author is never locked out by a write that already landed.
+        await type(screen.getByTestId('plotlines-handoff-custom-text'), 'a second plan');
+
+        expect(submit.disabled).toBe(false);
+    });
+
+    it('starts nothing on mount, before the Author has touched the field', () => {
+        const { actions, calls } = fixtureActions();
+
+        render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
+
+        expect(calls.startPhrase).toBeUndefined();
+        expect(calls.submitPhraseSeed).toBeUndefined();
     });
 });
 
@@ -265,8 +418,12 @@ describe('PlotlinesHandoff — the started state is a receipt, not a dead button
         );
 
         expect(screen.getByTestId('plotlines-handoff-started').textContent).toBe('started');
+        // T10 / R3 — the sentence opens with the PHRASE ID (`plotlines`), because the card's word for the phrase is
+        // `phrasePaneTitle`, the same call as its heading and the rail row: with no focused instance the desk has no
+        // name to print and the key is the honest one. The BUTTON two lines below keeps the kind word
+        // ("Open") takes the SAME word, so it spells the key too — and names the focused instance whenever there is one.
         expect(screen.getByTestId('plotlines-handoff-seed').textContent).toBe(
-            'Plotlines has started on this Story. Its Seed is 1284 characters of the Summary the crew compiled, and every chapter entry, revision and claim key is written against it (D-72).'
+            'plotlines has started on this Story. Its Seed is 1284 characters of the Summary the crew compiled, and every chapter entry, revision and claim key is written against it (D-72).'
         );
         // Plain prose is prose either way: `MarkdownText` renders one paragraph whose text is the string itself,
         // so the receipt's reading copy survives the switch from printed text to rendered Markdown.
@@ -278,6 +435,50 @@ describe('PlotlinesHandoff — the started state is a receipt, not a dead button
         // Nothing here can start the phrase again: no live button, and no press.
         expect(screen.queryByTestId('plotlines-handoff-compiled')).toBeNull();
         expect(calls.startPhrase).toBeUndefined();
+    });
+
+    // T10 / R3 — THE CARD IS NAMED BY THE ROW, NOT BY THE KIND. Its heading, the first word of its receipt and the
+    // open-phrase button all read ONE `phrasePaneTitle` call, so a named Phrase-② instance names the three of them,
+    // and a frame focused on ANOTHER kind's row has the card say `plotlines` — the phrase ID, the word the rail row
+    // above prints. The `Start …` copy keeps the kind word (`kindTitle`, `phraseTitleFor`), because that press
+    // creates an instance the desk has no row for yet.
+    it('names the card after the focused instance, and after the phrase ID with no focused row (T10)', () => {
+        const base = handoffView({
+            compiled: true,
+            started: true,
+            detail: phraseDetailView('s1', {
+                seed_head: 'Premise: a flooded city.',
+                seed_chars: 1_284,
+                seed_source: 'compiled'
+            })
+        });
+        const rows = fixturePhraseInstances();
+
+        const focused = render(
+            <PlotlinesHandoff
+                view={{ ...base, phraseInstances: rows, activePhraseId: 'ph_plotlines_2' }}
+                actions={fixtureActions().actions}
+            />
+        );
+
+        expect(focused.container.querySelector('.sv-pane-title')?.textContent).toBe('Plotlines 2');
+        expect(within(focused.container).getByTestId('plotlines-handoff-seed').textContent).toContain(
+            'Plotlines 2 has started on this Story'
+        );
+        expect(within(focused.container).getByTestId('plotlines-handoff-open').textContent).toBe('Open Plotlines 2');
+
+        const unfocused = render(
+            <PlotlinesHandoff
+                view={{ ...base, phraseInstances: rows, activePhraseId: 'ph_summary_1' }}
+                actions={fixtureActions().actions}
+            />
+        );
+
+        expect(unfocused.container.querySelector('.sv-pane-title')?.textContent).toBe('plotlines');
+        expect(within(unfocused.container).getByTestId('plotlines-handoff-seed').textContent).toContain(
+            'plotlines has started on this Story'
+        );
+        expect(within(unfocused.container).getByTestId('plotlines-handoff-open').textContent).toBe('Open plotlines');
     });
 
     // R12 — THE RECEIPT CREDITS THE RIGHT HAND. The sentence used to say "of the Summary the crew compiled" for
@@ -295,7 +496,7 @@ describe('PlotlinesHandoff — the started state is a receipt, not a dead button
         render(<PlotlinesHandoff view={handoffView({ started: true, detail })} actions={fixtureActions().actions} />);
 
         expect(screen.getByTestId('plotlines-handoff-seed').textContent).toBe(
-            'Plotlines has started on this Story. Its Seed is 47 characters of the brief you wrote and started on, and every chapter entry, revision and claim key is written against it (D-72).'
+            'plotlines has started on this Story. Its Seed is 47 characters of the brief you wrote and started on, and every chapter entry, revision and claim key is written against it (D-72).'
         );
     });
 
@@ -315,7 +516,7 @@ describe('PlotlinesHandoff — the started state is a receipt, not a dead button
         const sentence = screen.getByTestId('plotlines-handoff-seed').textContent ?? '';
 
         expect(sentence).toBe(
-            'Plotlines has started on this Story. Its Seed is 32 characters of text whose origin this desk never recorded — the phrase started before the Seed’s provenance was kept, and every chapter entry, revision and claim key is written against it (D-72).'
+            'plotlines has started on this Story. Its Seed is 32 characters of text whose origin this desk never recorded — the phrase started before the Seed’s provenance was kept, and every chapter entry, revision and claim key is written against it (D-72).'
         );
         // THE SENTENCE STILL DOES NOT PICK A SIDE. Reading "the crew compiled" into an absent field would tell an
         // Author their own typed brief was the Overview, which is the failure mode AC5 names.
@@ -331,7 +532,7 @@ describe('PlotlinesHandoff — the started state is a receipt, not a dead button
         // The receipt never invents a character count or a Seed head: with no read it states the flag alone,
         // and the head paragraph is absent rather than empty.
         expect(screen.getByTestId('plotlines-handoff-seed').textContent).toBe(
-            'Plotlines has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).'
+            'plotlines has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).'
         );
         expect(container.querySelector('[data-testid="plotlines-handoff-seed-head"]')).toBeNull();
         // And the live card's badge is gone, not merely hidden: a second status word on the same decision is noise.
@@ -451,9 +652,11 @@ describe('PlotlinesHandoff — the copied Seed head renders as Markdown, cut or 
         expect(head.querySelector('pre code')?.textContent).toBe('the road collects, and the sea keeps the ledger\n');
         expect(container.querySelector('[data-testid="plotlines-handoff-started"]')?.textContent).toBe('started');
         expect(container.querySelector('[data-testid="plotlines-handoff-seed"]')?.textContent).toBe(
-            `Plotlines has started on this Story. Its Seed is ${seedHead.length} characters of the Summary the crew compiled, and every chapter entry, revision and claim key is written against it (D-72).`
+            `plotlines has started on this Story. Its Seed is ${seedHead.length} characters of the Summary the crew compiled, and every chapter entry, revision and claim key is written against it (D-72).`
         );
-        expect(container.querySelector('[data-testid="plotlines-handoff-open"]')?.textContent).toBe('Open Plotlines');
+        // T10 — the open-phrase button's word is `paneTitle`, so with no focused instance it is the PHRASE ID; press
+        // it and the card opens the instance this frame describes.
+        expect(container.querySelector('[data-testid="plotlines-handoff-open"]')?.textContent).toBe('Open plotlines');
     });
 
     it('pins the one residue of a cut: a LATER group title inside a dangling fence shows its marker as code text', () => {
@@ -483,27 +686,34 @@ describe('PlotlinesHandoff — the copied Seed head renders as Markdown, cut or 
 // start Phrase ② on a book whose Summary was never written — while the card held the button shut on
 // `summary_compiled`, the COMPILED arm's problem. The card now answers each arm to its own gate
 // (`story-contract.ts:plotlinesHandoffRefusal` / `plotlinesCustomStartRefusal`), and prints the half of the fact
-// the Author was missing (`plotlinesCustomStartNotice`): the arm is open, and the press itself is what signs the
+// the Author was missing (`plotlinesCustomStartNotice`): the Seed field is open, and the press itself is what signs
+// the
 // phase below the phrase off — its lock, its emptied tray, its voided findings and `wontfix` tasks, the end of that
 // phase's runs, and the pointer (T1 / R-T1b, `routes.ts:lockAndOpenPhaseOnStart`), so the crew moves WITH the start
 // on a book the Accept has never touched. T7 corrected this block's original sentence, which said the crew waited
 // for the sign-off; that was the route as it stood when the desk change was written, and it is no longer the wire.
 // ---------------------------------------------------------------------------
-describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary (R7)', () => {
-    it('opens the skip arm while the compiled arm stays shut, and says which is which', () => {
+describe('PlotlinesHandoff — the Author’s Seed on a book with no compiled Summary (R7)', () => {
+    it('keeps the Author’s field live while the compiled press stays shut, and says which is which', () => {
         const { actions, calls } = fixtureActions();
         const view = handoffView({ compiled: false });
 
-        render(<PlotlinesHandoff view={view} actions={actions} />);
+        const { container } = render(<PlotlinesHandoff view={view} actions={actions} />);
 
-        // THE ARM IS OPEN — the button the fix is about. Enabled, and its `title` says what it does rather than
-        // borrowing the compiled arm's refusal.
-        const custom = screen.getByTestId('plotlines-handoff-custom-open');
+        // THE FIELD IS LIVE — the control this fix was about, and it needs nothing compiled. T8 opened it on
+        // mount, so the only thing shut here is an empty box, and the refusal is the route's 400 rather than the
+        // compiled press's sentence about a missing Overview.
+        expect(screen.getByTestId('plotlines-handoff-custom')).toBeTruthy();
 
-        expect(custom.hasAttribute('disabled')).toBe(false);
-        expect(custom.getAttribute('title')).toBe(
-            'Start this phrase on a Seed you write here, instead of the compiled Summary — no compiled Summary is needed for this arm.'
+        const submit = screen.getByTestId('plotlines-handoff-custom-submit');
+
+        expect((submit as HTMLButtonElement).disabled).toBe(true);
+        expect(submit.getAttribute('title')).toBe(
+            'Write the Seed first — a custom start copies what you type into the phrase, and an empty Seed leaves the phrase with nothing to write from (the route refuses it).'
         );
+        // Nothing is missing from the SHELL, so the field carries no refusal line of its own (U-16 reserves that
+        // line for a route this desk cannot dial).
+        expect(container.querySelector('[data-testid="plotlines-handoff-custom-refusal"]')).toBeNull();
 
         // THE COMPILED ARM IS STILL SHUT, with its own sentence in both places U-16 requires (the `title`, and the
         // line under the card that names WHERE the wait is). The fix moved a gate; it did not soften a refusal.
@@ -523,17 +733,14 @@ describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary
         const notice = screen.getByTestId('plotlines-handoff-custom-notice');
 
         expect(notice.textContent).toBe(
-            'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
+            'There is no compiled Summary to copy yet, so the compiled arm stays shut — the Seed field is open, ' +
                 'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
                 'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working the Summary — and the ' +
                 'book lands in Plotlines either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84).'
         );
         expect(notice.textContent).toBe(plotlinesCustomStartNotice(view, true));
 
-        // A press on the open arm arms the form: the path the compiled gate used to block starts here.
-        fireEvent.click(custom);
-
-        expect(screen.getByTestId('plotlines-handoff-custom')).toBeTruthy();
+        // Nothing is dialled before the Author writes: the field being open is a STATE, not a request.
         expect(calls.startPhrase).toBeUndefined();
     });
 
@@ -542,7 +749,6 @@ describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary
 
         render(<PlotlinesHandoff view={handoffView({ compiled: false })} actions={actions} />);
 
-        fireEvent.click(screen.getByTestId('plotlines-handoff-custom-open'));
         fireEvent.change(screen.getByTestId('plotlines-handoff-custom-text'), {
             target: { value: '  six chapters, alternating timeline, no frame story  ' }
         });
@@ -564,8 +770,13 @@ describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary
     it('prints neither sentence when the shell has no verb to open the form with (U-16)', () => {
         const { container } = render(<PlotlinesHandoff view={handoffView({ compiled: false })} />);
 
-        // The card says WHICH route is missing, and renders no field whose only verb is that missing one.
+        // The card says WHICH route is missing, in both places the card states a refusal: under the shut compiled
+        // press, and beside the Author's own shut press (T8 — the field is the primary path, so it stays on screen
+        // and names the route rather than disappearing with it).
         expect(screen.getByTestId('plotlines-handoff-refusal').textContent).toBe(
+            'The phrase start route is not available in this shell.'
+        );
+        expect(screen.getByTestId('plotlines-handoff-custom-refusal').textContent).toBe(
             'The phrase start route is not available in this shell.'
         );
         expect(container.querySelector('[data-testid="plotlines-handoff-custom-open"]')).toBeNull();
@@ -580,9 +791,11 @@ describe('PlotlinesHandoff — the custom arm on a book with no compiled Summary
             <PlotlinesHandoff view={handoffView({ compiled: false, started: true })} actions={actions} />
         );
 
-        // The receipt replaced the controls entirely — a live button here would promise a write the route refuses.
+        // The receipt replaced the controls entirely — a live button here would promise a write the route refuses
+        // with a 409 on this instance's already-copied Seed (D-72).
         expect(screen.getByTestId('plotlines-handoff-started').textContent).toBe('started');
-        expect(container.querySelector('[data-testid="plotlines-handoff-custom-open"]')).toBeNull();
+        expect(container.querySelector('[data-testid="plotlines-handoff-custom"]')).toBeNull();
+        expect(container.querySelector('[data-testid="plotlines-handoff-alternatives"]')).toBeNull();
         expect(container.querySelector('[data-testid="plotlines-handoff-custom-notice"]')).toBeNull();
 
         fireEvent.click(screen.getByTestId('plotlines-handoff-open'));
@@ -631,9 +844,9 @@ describe('PlotlinesHandoff — the one-time Seed proofread (R7)', () => {
     }
 
     /**
-     * The card, armed, with the draft typed — and the cleanup verb answering whatever the test asks. `null` is the
-     * route's failure arm (400/404/409), which `state.ts` turns into the shell's line and the card turns into
-     * nothing at all.
+     * The card with the draft typed — the field is open on mount (T8), so the helper only types — and the cleanup
+     * verb answering whatever the test asks. `null` is the route's failure arm (400/404/409), which `state.ts`
+     * turns into the shell's line and the card turns into nothing at all.
      */
     async function mountArmed(answer: SeedCleanupProposal | null) {
         const { actions, calls } = fixtureActions();
@@ -643,7 +856,6 @@ describe('PlotlinesHandoff — the one-time Seed proofread (R7)', () => {
 
         const { container } = render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
 
-        await click(screen.getByTestId('plotlines-handoff-custom-open'));
         await type(screen.getByTestId('plotlines-handoff-custom-text'), BROKEN);
 
         return { actions, calls, container, asked: cleanup.asked };
@@ -765,7 +977,6 @@ describe('PlotlinesHandoff — the one-time Seed proofread (R7)', () => {
         actions.requestSeedCleanup = asked;
 
         render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
-        await click(screen.getByTestId('plotlines-handoff-custom-open'));
 
         const ask = screen.getByTestId('plotlines-handoff-cleanup-ask') as HTMLButtonElement;
 
@@ -789,7 +1000,6 @@ describe('PlotlinesHandoff — the one-time Seed proofread (R7)', () => {
 
         const { container } = render(<PlotlinesHandoff view={handoffView({ compiled: true })} actions={actions} />);
 
-        await click(screen.getByTestId('plotlines-handoff-custom-open'));
         await type(screen.getByTestId('plotlines-handoff-custom-text'), BROKEN);
 
         expect(container.querySelector('[data-testid="plotlines-handoff-cleanup"]')).toBeNull();

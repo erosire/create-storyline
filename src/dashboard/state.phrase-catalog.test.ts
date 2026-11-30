@@ -230,9 +230,10 @@ describe('the store — the phrase catalog (R1)', () => {
 //     a second structuring seat here would re-author `summaries.chapter_count` (D-3b). It is catalog DATA, not an
 //     absent field: the seat lookup reads this field, not a phrase-name branch.
 //   · `seed_source:'derived'` — the SERVER composes this phrase's Seed at the Start (the compiled Summary plus every
-//     chapter's heading, beats and guardrails, `server/phrase/narrative.ts:narrativeSeedOf`). The same field is why
-//     the desk's Narrative control offers the compiled arm only: `source:'custom'` is legal on a `'supplied'`
-//     definition and the route refuses it here by DATA.
+//     chapter's heading, beats and guardrails, `server/phrase/narrative.ts:narrativeSeedOf`). That is the DEFAULT arm,
+//     and since S3 (2026-11-29) it is all this field says: `routes.ts` takes `source:'custom'` and `source:'phrase'`
+//     on a derived definition exactly as on a `'supplied'` one, and only a press that names no arm reads the
+//     definition. The desk therefore uses it to title the default press — never to decide which Seed arms exist.
 // THE ROW VOCABULARY STAYS SEPARATE from `PhraseDetailView.seed_source` (`'custom' | 'compiled'` provenance,
 // `types.ts:1416`) — do not read one through the other.
 // ---------------------------------------------------------------------------

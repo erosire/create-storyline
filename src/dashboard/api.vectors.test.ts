@@ -260,20 +260,36 @@ describe("signoffAdvisoriesOf — the receipt is the only account of the route's
         // `[]` IS an answer — the route looked and found nothing — and the panel renders no advice block for it.
         expect(signoffAdvisoriesOf({ signoff_advisories: [] } as unknown as PhaseLockReceipt)).toEqual([]);
 
-        // The sentences are the route's verbatim: they are the Author's next action, so a client that
-        // re-derived or reordered them would be a second authority over a server verdict.
+        // THE SENTENCE A CURRENT ROUTE ANSWERS — ONE line, copied VERBATIM from `routes.ts:signoffAdvisories`.
+        // It is the Author's next action, so a client that re-derived or reordered it would be a second authority
+        // over a server verdict. IDEAS (2026-11-29): this vector used to lead with the route's tray sentence, and
+        // that sentence no longer exists — `routes.ts:4180` does not read the Ideas tray for the advisory, so the
+        // Goal's line is the only one the field can carry.
         expect(
             signoffAdvisoriesOf({
                 signoff_advisories: [
-                    'the Ideas tray still holds 3 ideas (L-7a)',
-                    'the Goal has 1 unmet criterion (U-16)'
+                    'the summary Goal did not pass — 4/7 · failing: C-8, C-11; the accept signs the instance anyway (U-16 is the crew’s completion gate, not the Author’s signature)'
                 ]
+            } as unknown as PhaseLockReceipt)
+        ).toEqual([
+            'the summary Goal did not pass — 4/7 · failing: C-8, C-11; the accept signs the instance anyway (U-16 is the crew’s completion gate, not the Author’s signature)'
+        ]);
+
+        // TOLERANCE FOR AN OLDER RECEIPT: a build from before the tray clause was removed answered two lines, in
+        // the tray's order first. The reader still passes both through untouched, because the desk's rule is that
+        // it never rewrites route text — the retirement of the Ideas surface changes what the ROUTE sends, not what
+        // this helper is willing to read.
+        expect(
+            signoffAdvisoriesOf({
+                signoff_advisories: ['the Ideas tray still holds 3 ideas (L-7a)', 'the Goal has 1 unmet criterion (U-16)']
             } as unknown as PhaseLockReceipt)
         ).toEqual(['the Ideas tray still holds 3 ideas (L-7a)', 'the Goal has 1 unmet criterion (U-16)']);
 
         // A non-array body is not an advisory list either; the helper answers absent rather than wrapping it.
         expect(
-            signoffAdvisoriesOf({ signoff_advisories: 'the tray is not empty' } as unknown as PhaseLockReceipt)
+            signoffAdvisoriesOf({
+                signoff_advisories: 'the summary Goal did not pass'
+            } as unknown as PhaseLockReceipt)
         ).toBeUndefined();
     });
 });

@@ -2,8 +2,18 @@
 //
 // WHY THIS SCREEN EXISTS (D-34): the approval gate is the one place the loop deliberately
 // waits for a human, so the human's desk is the product's front page. Confirmed findings
-// awaiting approval, Ideas awaiting a pick, escalations, and tool-gap requests, aggregated
-// across every Story ("3 stories need you").
+// awaiting approval, escalations, and tool-gap requests, aggregated across every Story
+// ("3 stories need you").
+//
+// IDEAS (2026-11-29, final correction) — AND IDEAS ARE NOT ONE OF THE KINDS IT SHOWS. This screen used to render an
+// idea row with Select / Discard / Defer, which was the Ideas tray wearing a different hat: the row sent the Author
+// to three buttons for a proposal the crew weighs by itself, on a book the loop no longer holds for an answer
+// (`server/loop/status.ts`'s C4 note). The server stopped publishing idea rows the same day —
+// `server/api/projections.ts:queueItems`: "NO IDEA ITEMS ANYWHERE IN THE QUEUE" — the branch lost its producer, and
+// `'idea'` has since left the wire union this file mirrors (`api.ts:QUEUE_ITEM_KINDS`, `server/api/contract.ts`).
+// So there is no idea branch here to remove: what stays is the rule that a row of a kind this build does not serve
+// is never drawn (below, `isServedQueueKind`) — a title over no controls would ask the Author for a decision nobody
+// owes, and it would inflate "N stories need you" for a book that needs nothing.
 //
 // U-10a — a finding reads as the EDITOR wrote it (D-34a's rewrite is final, no appeal), with
 // the evidence line (D-15/T-11: no finding without a citable line) and the cost it deserves.
@@ -23,12 +33,25 @@
 import { useState } from 'react';
 import { useDashboard, useDashboardStore } from '../state';
 import { findingKindLabel, findingKindToken } from './story-contract';
-import type { QueueItem } from '../api';
+import { QUEUE_ITEM_KINDS, type QueueItem } from '../api';
 
 /** One click, one decision. `why` is the audit line P11 demands on every write (T-5). */
 const APPROVE_WHY = 'approved from the queue by the Author';
 const DISCARD_WHY = 'discarded from the queue by the Author';
-const SELECT_NOTE = 'selected from the queue by the Author';
+// IDEAS (2026-11-29) — `SELECT_NOTE` went with the idea row below: it was the audit line on a queue press that
+// no longer exists (`POST /ideas/:id/select` is still a route, and `store.selectIdea` still speaks it for a host
+// that wires the verb — `shell-binding.ts` — but this screen has no Select button to stamp).
+
+/**
+ * THE KINDS THIS BUILD SERVES, as a membership test rather than a `switch`. `api.ts:QUEUE_ITEM_KINDS` is the desk's
+ * mirror of the server's `QueueItemKind` enum, and a row whose kind is not on it is a row from an older build: the
+ * desk has no branch, no verb and no panel for it, so it is skipped rather than drawn. Widening the union server-side
+ * is a data change in one place — a new kind joins `QUEUE_ITEM_KINDS` and renders as soon as this file gives it a
+ * branch, and until then it is simply not shown.
+ */
+const SERVED_QUEUE_KINDS: readonly string[] = QUEUE_ITEM_KINDS;
+
+const isServedQueueKind = (kind: string): boolean => SERVED_QUEUE_KINDS.includes(kind);
 
 /** Heading copy: U-10's "3 stories need you", with the singular handled honestly. */
 export function queueHeadline(groupCount: number): string {
@@ -108,7 +131,16 @@ function EscalationAnswer({ storyId }: { storyId: string }) {
 export function AuthorQueue() {
     const store = useDashboardStore();
     const { queue, queueHasMore, queueStoryFilter } = useDashboard();
-    const visible = queueStoryFilter ? queue.filter((item) => item.story_id === queueStoryFilter) : queue;
+    // A ROW OF A KIND THIS BUILD DOES NOT SERVE IS NEVER RENDERED, and the omission is a FILTER, not a branch
+    // (`isServedQueueKind`, above). The server's queue is derived from findings, escalations and tool gaps and can
+    // answer none other (`server/api/projections.ts:queueItems`), so the only way an unknown kind reaches this
+    // screen is an older build's payload. Dropping it rather than drawing a bare card matters twice: the group's
+    // count and `queueHeadline`'s "N stories need you" stay honest (a book whose only row the desk cannot act on
+    // does not need the Author), and no half-row appears with a title and no verb.
+    const answerable = queue.filter((item) => isServedQueueKind(item.kind));
+    const visible = queueStoryFilter
+        ? answerable.filter((item) => item.story_id === queueStoryFilter)
+        : answerable;
     const groups = groupByStory(visible);
 
     if (groups.length === 0) {
@@ -223,45 +255,6 @@ export function AuthorQueue() {
                                                 }
                                             >
                                                 Discard
-                                            </button>
-                                        </span>
-                                    </>
-                                ) : null}
-
-                                {item.kind === 'idea' ? (
-                                    <>
-                                        {/* U-15's decisions, surfaced without leaving the desk. */}
-                                        <h4 className="queue-item__claim">{item.title}</h4>
-                                        {item.detail ? <p className="queue-item__detail">{item.detail}</p> : null}
-                                        <p className="queue-item__evidence">
-                                            <span className="queue-item__evidence-label">
-                                                {item.evidence ? 'Editor verdict' : 'unverified'}
-                                            </span>
-                                            <span className="queue-item__evidence-text">{item.evidence}</span>
-                                        </p>
-                                        <span className="queue-item__actions">
-                                            <button
-                                                type="button"
-                                                className="button button--select"
-                                                onClick={() =>
-                                                    void store.selectIdea(item.story_id, item.id, SELECT_NOTE)
-                                                }
-                                            >
-                                                Select
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="button button--discard"
-                                                onClick={() => void store.discardIdea(item.story_id, item.id)}
-                                            >
-                                                Discard
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="button button--ghost"
-                                                onClick={() => void store.deferIdea(item.story_id, item.id)}
-                                            >
-                                                Defer
                                             </button>
                                         </span>
                                     </>

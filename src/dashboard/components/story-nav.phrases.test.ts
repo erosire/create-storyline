@@ -10,12 +10,15 @@
 //      a row keyed `chapters` (the classic lane's phase-③ word, which the rail prints as the `narrative` row)
 //      and a row with no key at all (unscoped, and therefore nobody's — it joins every phrase's list rather
 //      than disappearing from all of them).
-//   2. AC2 — AN AUTHOR ADDS A PHRASE. `GET /phrases` answers rows with `custom: true`, and the rail lists them
-//      after the three numbered presets. The rules that only exist at this level: customs carry NO circle
-//      number (`number: 0`, and `phraseLabel` prints a bare title — a custom that borrowed ① would claim a rung
-//      of a pipeline the catalog never assigned), the catalog being unread is NOT an empty catalog, a catalog
-//      row that repeats a preset key cannot put the same panel in the rail twice, and a phrase the desk has no
-//      words for is still titled by its key rather than collapsing to "the Summary" (R4's no-guessing rule).
+//   2. THE PHRASE VOCABULARY (`railPhraseSpecs` / `phraseSpecFor` / `customPhraseSpec`). The Workspace's column is
+//      three kinds — Summary, Plotlines, Narrative — and the rail lists those and nothing else (W-DESK removed the
+//      `+ phrase` affordance, so a `custom:true` catalog row is no longer a rail row). What this module still owns
+//      is what a KEY means wherever a phrase is named: customs carry NO circle number (`number: 0`, and
+//      `phraseLabel` prints a bare title — a custom that borrowed ① would claim a rung of a pipeline the catalog
+//      never assigned), an unread catalog is NOT an empty catalog, and a phrase the desk has no words for is still
+//      titled by its key rather than collapsing to "the Summary" (R4's no-guessing rule).
+//   3. THE RAIL'S NON-PHRASE DESTINATION (`STORY_FOLDERS`): one row, Settings, because the upgrade moved it from a
+//      folder under the phrases to a destination of the workspace.
 //
 // Everything below asserts the WHOLE value — the spec object, the id list, the focus object — not a field or a
 // count, so a row that loses its description or a title that drifts fails here rather than rendering quietly
@@ -32,6 +35,8 @@ import {
     directiveFocus,
     phraseFindings,
     phraseLabel,
+    // WORKSPACE LABEL (2026-11-30) — the prose authority, pinned beside the row authority below.
+    phraseTitle,
     phraseSpecFor,
     phraseTitleFor,
     railPhraseSpecs,
@@ -97,14 +102,15 @@ function claim(id: string, phraseKey: string, over: Partial<Finding> = {}): Find
     };
 }
 
-/** The view with the frames this file needs: no loop hold, no Ideas tray, and the findings list given. */
+/** The view with the frames this file needs: no loop hold, the findings list given, and the view's own
+ *  undecided internal proposals riding along (they gate nothing — IDEAS, 2026-11-29). */
 function viewWith(findings: Finding[]): StoryViewData {
     const base = fixtureView();
 
     return { ...base, story: { ...base.story, pending_kind: 'none' }, ideas: [], findings };
 }
 
-describe("the rail's phrase list — the presets, then the workspace's customs (AC2)", () => {
+describe("the rail's phrase list — the three presets, and nothing else (W-DESK)", () => {
     // THE CATALOG IS UNREAD, NOT EMPTY. `GET /phrases` has not answered (or refused), and the three presets are
     // facts the desk knows regardless — so the rail keeps drawing the pipeline instead of collapsing to customs-only.
     it('lists the three numbered presets when the catalog is unread, refused, or empty', () => {
@@ -119,28 +125,29 @@ describe("the rail's phrase list — the presets, then the workspace's customs (
         expect(railPhraseSpecs([])).toEqual(expected);
     });
 
-    it("appends the Author's phrase after the presets, spelled exactly as the catalog row said it", () => {
+    // WORKSPACE (2026-11-29) — THE COLUMN IS FIXED AT THREE. An Author used to be able to add a phrase KIND and
+    // watch it appear under the presets, spelled as the catalog row spelled it. The upgrade names the Workspace's
+    // phrases — Summary, Plotlines, Narrative — and removed the rail's `+ phrase` form with it, so a catalog row
+    // is no longer a rail row. The catalog still feeds every reader that resolves a KIND by key (the next describe
+    // pins `phraseSpecFor`, and the start form's kind list is the other).
+    it('lists the three presets and NOTHING else, however many customs the catalog carries', () => {
         expect(railPhraseSpecs(CUSTOM_CATALOG)).toEqual([
             { key: 'summary', number: 1, title: 'Summary' },
             { key: 'plotlines', number: 2, title: 'Plotlines' },
-            { key: 'narrative', number: 3, title: 'Narrative' },
-            CUSTOM_SPEC
+            { key: 'narrative', number: 3, title: 'Narrative' }
         ]);
     });
 
-    it("keeps the catalog's order among customs, because that is the order the Author added them in", () => {
+    it('ignores the catalog’s order, because a custom is not a rail row any more', () => {
         const two: PhraseCatalogEntry[] = [
             ...CUSTOM_CATALOG,
             catalogRow('themes', 'Themes', { description: 'What the book is about.', custom: true })
         ];
 
-        expect(railPhraseSpecs(two).map((spec) => spec.key)).toEqual([
-            'summary',
-            'plotlines',
-            'narrative',
-            'world-bible',
-            'themes'
-        ]);
+        expect(railPhraseSpecs(two).map((spec) => spec.key)).toEqual(['summary', 'plotlines', 'narrative']);
+        // And the catalog argument is optional in the same breath: the rail needs nothing from the wire to draw
+        // its three rows, which is why an unread catalog still draws them.
+        expect(railPhraseSpecs()).toEqual([...STORY_PHRASES]);
     });
 
     // A rail with the same panel twice is a rail whose two rows open the same pane. The preset wins because its
@@ -159,13 +166,16 @@ describe("the rail's phrase list — the presets, then the workspace's customs (
         ).toEqual([...STORY_PHRASES]);
     });
 
-    // A row the Author left untitled still has to be tellable from the next row, and its key is the word the
-    // route addresses anyway (`POST /phrases/:key`).
+    // The naming rule did not go away with the rail row — it moved to the reader that resolves a custom by key
+    // (`phraseSpecFor`, which is what a pane's title and the crew line's attribution print). A row the Author left
+    // untitled still has to be tellable from the next one, and its key is the word the route addresses anyway
+    // (`POST /phrases/:key`).
     it('titles an untitled custom by its key, and drops a blank description rather than printing one', () => {
-        expect(railPhraseSpecs([catalogRow('loose-ends', '   ', { description: '  ', custom: true })])).toEqual([
-            ...STORY_PHRASES,
-            { key: 'loose-ends', number: 0, title: 'loose-ends', custom: true }
-        ]);
+        const loose = [catalogRow('loose-ends', '   ', { description: '  ', custom: true })];
+
+        expect(customPhraseSpec(loose[0])).toEqual({ key: 'loose-ends', number: 0, title: 'loose-ends', custom: true });
+        // The same row read off the rail's list: no fourth row, whatever the catalog calls it.
+        expect(railPhraseSpecs(loose)).toEqual([...STORY_PHRASES]);
     });
 });
 
@@ -181,7 +191,11 @@ describe("the desk's words for a phrase — preset, custom, or a key it has neve
         expect(phraseSpecFor('world-bible', null)).toBeUndefined();
     });
 
-    // THE UNIFORM FALLBACK: a key is the honest word, in the pane heading and in the rail row alike.
+    // THE UNIFORM FALLBACK: a key is the honest word, in the pane heading and in the rail row alike. THE CASE THIS
+    // WAVE REMOVED (T5 / T7 C2) is `phraseTitle` keeping a catalog TITLE as its own last word — the two tests below
+    // are where that used to show. `phraseTitleFor` still answers a KEY to a KIND (its title, or the key when nothing
+    // titles it), because an unfocused pane heading and a start form's kind list name a KIND; it is no longer what a
+    // phrase's own printed name is.
     it('names a phrase by its catalog title when it has one and by its key when it does not', () => {
         expect(phraseTitleFor('world-bible', CUSTOM_CATALOG)).toBe('World Bible');
         expect(phraseTitleFor('world-bible')).toBe('world-bible');
@@ -190,17 +204,37 @@ describe("the desk's words for a phrase — preset, custom, or a key it has neve
         expect(phraseTitleFor('whatever-the-loop-named')).toBe('whatever-the-loop-named');
     });
 
-    it('prints a custom without a circle number, and a preset with its own', () => {
-        expect(phraseLabel(customPhraseSpec(PHRASE_CUSTOM_ROW))).toBe('World Bible');
-        expect(phraseLabel(STORY_PHRASES[0])).toBe('Summary');
-        expect(phraseLabel(ALL_STORY_PHRASES[3])).toBe('Chapters');
+    it('prints a custom and a preset by the SAME word under both helper names — the id (T5 / T7 C2)', () => {
+        // ONE NAMING RULE: the trimmed per-instance `label`, else the phrase ID. A spec with no label — a kind this
+        // book has not started, or a custom catalog row — prints the KEY the routes address, under `phraseLabel` (the
+        // rail's row) and under `phraseTitle` (the pane heading, the crew chip, the panes' sentences) alike. The
+        // pretty title was not a name: it was a second word for one row, and it is what let a rail row read
+        // `Summary 1` while the Seed pane under it read `Summary · Seed`.
+        expect(phraseLabel(customPhraseSpec(PHRASE_CUSTOM_ROW))).toBe('world-bible');
+        expect(phraseLabel(STORY_PHRASES[0])).toBe('summary');
+        expect(phraseLabel(ALL_STORY_PHRASES[3])).toBe('chapters');
+        expect(phraseTitle(customPhraseSpec(PHRASE_CUSTOM_ROW))).toBe('world-bible');
+        expect(phraseTitle(STORY_PHRASES[0])).toBe('summary');
+        expect(phraseTitle(ALL_STORY_PHRASES[3])).toBe('chapters');
+        // THE OTHER HALF OF THE RULE, in the same test: a spec that really carries an instance label prints it
+        // VERBATIM, through both names — which is what puts the Author's own words on the rail AND in the pane.
+        expect(phraseLabel({ key: 'summary', number: 1, title: 'Summary', label: 'the salt road' })).toBe(
+            'the salt road'
+        );
+        expect(phraseTitle({ key: 'summary', number: 1, title: 'Summary', label: 'the salt road' })).toBe(
+            'the salt road'
+        );
     });
 
-    it("titles a custom phrase's pane from the catalog, and by its key while the read is missing", () => {
+    it("titles a custom phrase's pane by its key, read or unread (T5 / T7 C2)", () => {
         const view = fixtureView();
         const selection: StorySelection = { panel: 'world-bible' };
 
-        expect(selectionTitle(view, selection, undefined, CUSTOM_CATALOG)).toBe('World Bible');
+        // THE CATALOG READ NO LONGER CHANGES THE WORD. A custom with no instance row in front of it is an unnamed row,
+        // and an unnamed row answers with the key its route addresses — the same string whether `GET /phrases` has
+        // landed or not. A title that appeared on one refetch and not the next is the desk guessing at a name no row
+        // ever carried, and the Author cannot tell the two states apart.
+        expect(selectionTitle(view, selection, undefined, CUSTOM_CATALOG)).toBe('world-bible');
         expect(selectionTitle(view, selection)).toBe('world-bible');
     });
 });
@@ -282,11 +316,16 @@ describe('findings reach the phrase that owns them (AC1)', () => {
 describe('the directive bar speaks a custom phrase (AC2)', () => {
     const focusView: DirectiveFocusView = { ...fixtureView(), phrases: CUSTOM_CATALOG };
 
-    it('addresses the phrase the Author added by its own title, with no artifact refs', () => {
+    it('addresses the phrase the Author added by its key, with no artifact refs (T5 / T7 C2)', () => {
+        // The bar is a WIRE view — `DirectiveFocusView` carries a panel key and no instance row — so the naming rule
+        // answers with the ID here, and it never invents an association to a row the wire did not name. What this
+        // case still pins is the pair the Author reads together: label, target and placeholder all say the SAME
+        // string, because a bar naming the phrase one way in its label and another in its target is the desk
+        // disagreeing with itself.
         expect(directiveFocus(focusView, { panel: 'world-bible' })).toEqual({
-            label: 'World Bible → Editor',
-            target: 'the World Bible phrase',
-            placeholder: 'what should change in the world bible phrase?',
+            label: 'world-bible → Editor',
+            target: 'the world-bible phrase',
+            placeholder: 'what should change in the world-bible phrase?',
             refs: []
         });
     });
@@ -312,15 +351,16 @@ describe('the directive bar speaks a custom phrase (AC2)', () => {
     });
 });
 
-describe('the story-level Findings folder is gone (AC1)', () => {
-    it('lists no folder named `findings`, and keeps the five that remain in rail order', () => {
-        expect(STORY_FOLDERS.map((folder) => folder.key)).toEqual([
-            'continuity',
-            'goal',
-            'ideas',
-            'digest',
-            'settings'
-        ]);
+describe('the folder rail is gone, and Settings is a destination of the workspace (W-DESK, D5)', () => {
+    it('lists exactly one place besides the three phrases: Settings', () => {
+        // THE WHOLE LIST, SPELLED. The upgrade removed four folders, and each removal is a product decision rather
+        // than a cleanup: `continuity` (the crew's findings and the phrase panes already print every row of that
+        // board), `goal` (the Goal is the phrase's own Requirements panel now — see `GoalPanel`), `ideas` (the tray
+        // panel, the rail mark and the queue row are all gone, so the folder had nothing left to open), `digest`
+        // (a second telling of what the phrase panes print) — and
+        // `findings`, which T4 had already moved inside the phrases. Settings stayed, and moved UP: it configures
+        // the workspace, and the rail lists it beside the phrases rather than under them.
+        expect(STORY_FOLDERS).toEqual([{ key: 'settings', title: 'Settings' }]);
     });
 
     it('leaves `findings` out of the phrase vocabulary too, so no rail row or pane title can claim it', () => {

@@ -55,17 +55,22 @@ export interface NarrativePhrasePaneProps {
  * order (`server/phrase/narrative.ts:narrativeSeedOf`, fed the frozen Summary by `routes.ts:568`). T10 (2026-11-28)
  * — this card's copy used to name only the contracts, which is the half that hid the Overview the Critic verifies
  * each chapter against as well; the label and the statement name both halves now.
- * Accepting the final Plotlines opens the phrase in the same act (T3's pin #4), so on the
- * ordinary path the Author never presses this control. It exists for the frames the accept does not cover: a book
- * whose Plotlines were signed off BEFORE the feature existed, and an accept whose start leg refused (the receipt
- * line under the Accept names this card as the verb that finishes the handoff).
+ * Accepting the final Plotlines signs the phase off but starts NO phrase (S2/R1, 2026-11-29: the accept and the
+ * start are two presses, because a phrase may not begin without the Seed this card hands over), so the Author who
+ * accepts the contracts comes here next and presses this control. It also covers the frames that predates the
+ * change: a book whose Plotlines were signed off BEFORE the phrase existed, and any accept whose receipt said the
+ * same thing in the route's own words (the receipt line under the Accept names this card as the verb that finishes
+ * the handoff).
  *
- * COMPILED ARM ONLY, and that is a wire fact rather than a UI shortcut. `POST …/phrases/narrative/start` takes
- * `{source:'compiled'}` and no text (T3's pin #5): the prose loop expands each chapter's PLOTPOINTS beat for beat,
- * so the text it needs is the composed Summary-plus-contracts package, not a brief the Author could type. Phrase ②'s
- * card has a paste arm because its Seed is the Overview and an Author may legitimately hand it their own synopsis
- * instead; a paste box here would promise a start the route refuses, which is why the statement says in words that
- * there is no brief of your own to type.
+ * THIS CARD OFFERS THE COMPOSED ARM, and that is a design fact rather than a route limit. `POST
+ * …/phrases/narrative/start` answers `{source:'compiled'}` with no text (the default): the prose loop expands each
+ * chapter's PLOTPOINTS beat for beat, so the Seed the prose needs is the composed Summary-plus-contracts package, and
+ * this card is the verb that hands that package over — one press, nothing to type. It used to claim the route refused
+ * anything else (T3's pin #5) and to conclude that a paste box here would promise a start the server turns down. C5
+ * (2026-11-29) retired that reading: `routes.ts` (S3) takes `source:'custom'` and `source:'phrase'` on this
+ * `seed_source:'derived'` kind exactly as it takes them on Phrase ②, so the other two arms are real — they live on
+ * the phrase's Seed row, which is where the Author reads the Seed itself. What this card keeps is the one press its
+ * own sentence describes, and the statement under it says where the other arms are.
  *
  * THE THREE STATES ARE THE CONTRACT'S (`story-contract.narrativeOpenState`), and the rail's ③ mark reads the same
  * one — a tick promising a verb and a shut button cannot appear on different frames. The refusal sentences are the
@@ -83,9 +88,10 @@ export function NarrativeOpenCard({ view, actions = {} }: { view: StoryViewData;
     return (
         <div className="sv-pane sv-narrative-open" data-testid="narrative-open-card" data-state={state}>
             <div className="sv-pane-head">
-                {/* U2 - the heading names the instance the rail focused ("Narrative 2"), or the kind word
-                    ("Narrative") with no focus. `view` here is the phrase-SWAPPED frame, and the instance slots
-                    ride the swap untouched, so this heading and the rail row agree by construction. */}
+                {/* U2 / T10 — the heading is the ONE naming rule: the instance the rail focused ("Narrative 2"),
+                    and the PHRASE ID (`narrative`) when the frame has no focused row — the same word the rail row
+                    above prints. `view` here is the phrase-SWAPPED frame, and the instance slots ride the swap
+                    untouched, so this heading and the rail row agree by construction. */}
                 <h3 className="sv-pane-title">{phrasePaneTitle(view, 'narrative')}</h3>
                 {/* The state word is the contract's state, not a guess off row counts: `ready to open` (the verb is
                     live), `waiting on the Plotlines` (nothing to hand over yet). The classic lane never reaches this
@@ -230,7 +236,10 @@ export function NarrativeOverviewPane({ view, actions, selection, onSelect }: Na
     return (
         <div className="sv-pane sv-summary sv-group-overview sv-narrative-overview" data-testid="narrative-overview">
             <div className="sv-pane-head">
-                <h3 className="sv-pane-title">Narrative</h3>
+                {/* T10 / R3 — this heading used to hardcode the catalog's word, which is the same defect as the
+                    fallback that just went: under a rail row that says `narrative` (or an instance the Author named),
+                    a pane heading that says `Narrative` is a second name for the phrase. One call, one rule. */}
+                <h3 className="sv-pane-title">{phrasePaneTitle(view, 'narrative')}</h3>
                 {/* The server's own count, not a verdict this pane invented — the same read as the rows, and the same
                     shape the Summary and Phrase ② overviews use (`review.written_groups`). */}
                 <span className="sv-pane-badge" data-testid="narrative-written">

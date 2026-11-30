@@ -41,7 +41,9 @@ import { shellActions, storyFrame, storyViewData } from './shell-binding';
 import type { StoryViewData } from './components/story-contract';
 // T4 — the accept's receipt, which the landing hook carries (see `enterPhrase`) and the frame prints. The rail's
 // selection is the shell's state; the receipt is only ever EVIDENCE the landing rule reads.
-import type { PhaseLockReceipt } from './api';
+// WORKSPACE (2026-11-29) — `UNREAD_WORKSPACE_KNOWLEDGE` is the frame a workspace has before its read lands, so the
+// shell resolves the record to ONE frame for the panes (see `activeWorkspaceKnowledge`).
+import { UNREAD_WORKSPACE_KNOWLEDGE, type PhaseLockReceipt } from './api';
 
 export function StorylineApp(props: { store?: DashboardStore }) {
     const store = props.store ?? defaultDashboardStore();
@@ -85,10 +87,12 @@ function Shell() {
         agentThreadsHasMore,
         agentModels,
         loop,
-        // T2 (2026-11-28) — the WORKSPACE knowledge frame. It is destructured as one object rather than three
-        // fields because that is the shape the panes and the title helper read, and it belongs to no Story:
-        // the rail's Knowledge section and the three subdirectory panes take it BESIDE `storyData`, never inside
-        // it, so nothing can mistake a workspace row for a per-Story slice.
+        // T2 (2026-11-28) / WORKSPACE (2026-11-29) — the knowledge frames, one PER WORKSPACE. Destructured as the
+        // record rather than resolved here at the top because the shell reads it in two places (the content pane and
+        // the Directive bar's focus), and the rule "the frame of the workspace on screen, unread when the store has
+        // no key" belongs in ONE function — see `activeWorkspaceKnowledge` below. What has not changed is the
+        // threading: the rail's Knowledge section and the three subdirectory panes take the frame BESIDE `storyData`,
+        // never inside it, so nothing can mistake a workspace row for a per-Story slice.
         workspaceKnowledge,
         // T4 (2026-11-29) — the WORKSPACE phrase catalog. Like the knowledge frame it belongs to no Story: the
         // rail's custom rows, the custom pane's title and the crew line's attribution all read THESE rows, and
@@ -109,8 +113,18 @@ function Shell() {
 
     /** Which phrase or folder the content area is showing (the rail's one piece of UI state). */
     const [selection, setSelection] = useState<StorySelection>(DEFAULT_STORY_SELECTION);
-    /** The home desk's tab: it labels the input when no Story is open. */
-    const [homeTab, setHomeTab] = useState<HomeTab>('requests');
+    /**
+     * The home desk's tab: it labels the input when no workspace is open.
+     *
+     * C4 / WORKSPACE (2026-11-29) — IT OPENS ON CREATE. The comment above this line has promised that since the
+     * upgrade, and the initializer did not keep the promise: `requests` was the first render, so an Author who had
+     * never made a workspace landed on an empty queue with a bar labelled "Directive" and the one act that makes
+     * the desk usable hidden behind a tab. The queue is still one click away, and it stays the desk's only
+     * cross-workspace surface: a workspace the Author closed can still be waiting on a decision, and a hold with
+     * no open workspace has nowhere else to be seen. What did NOT change is the tab order or the create's meaning:
+     * the press makes a WORKSPACE, and it starts no phrase.
+     */
+    const [homeTab, setHomeTab] = useState<HomeTab>('create');
 
     // A Story opens on its Summary; a different book must not keep the last one's pane.
     useEffect(() => {
@@ -193,6 +207,17 @@ function Shell() {
           ) as unknown as StoryViewData)
         : undefined;
     const now = new Date().toISOString();
+    /**
+     * WORKSPACE (2026-11-29) — THE FRAME THE OPEN WORKSPACE HAS, and the unread frame when it has none.
+     *
+     * `workspaceKnowledge` is a record keyed by the workspace id now, so the shell resolves the one key the content
+     * region is standing on rather than handing a pane the whole record. An absent key is NOT an empty workspace: it
+     * is a read that has not landed (or a frame `deleteStory` dropped with the workspace), and `UNREAD_WORKSPACE_
+     * KNOWLEDGE` is the value the panes render as "the desk does not know yet" — the same `entries: null` rule the
+     * store's own frames follow, so the Characters pane never prints "no characters" over a request in flight.
+     */
+    const activeWorkspaceKnowledge =
+        (activeStoryId === null ? undefined : workspaceKnowledge[activeStoryId]) ?? UNREAD_WORKSPACE_KNOWLEDGE;
     const selectedAgentRow = selectedAgent ? agents.find((row) => row.kind === selectedAgent) : undefined;
     const selectedAgentTitle = selectedAgentRow?.title ?? selectedAgent;
 
@@ -277,10 +302,11 @@ function Shell() {
             <TopBar />
 
             <div className="station__regions">
-                {/* Region 1 — STORIES: phase-first, then status, awaiting on top (U-1). Below the
-                    list sits the selected Story's own phrase rail — R6: the Summary phrase, its five
-                    groups, and the folders the content area can open, and nothing else. */}
-                <aside className="region region--stories" data-region="stories" aria-label="Stories">
+                {/* Region 1 — WORKSPACES (the wire still calls them Stories): phase-first, then status, awaiting on
+                    top (U-1). Below the list sits the open workspace's own phrase rail — R6: the Summary phrase, its
+                    five groups, and the destinations the content area can open, and nothing else. The `data-region`
+                    and the panel's test ids keep the old names; the AUTHOR-facing word is the upgrade's. */}
+                <aside className="region region--stories" data-region="stories" aria-label="Workspaces">
                     <div className="region__body region__body--stack">
                         <StoriesPanel />
                         {activeStoryId ? (
@@ -288,19 +314,28 @@ function Shell() {
                                 view={storyData}
                                 selection={selection}
                                 onSelect={selectPanel}
-                                // T4 (AC2) — the catalog feeds the rail's custom rows, and the two verbs are
-                                // the shell's binding of `state.ts:createPhrase`/`removePhrase`. The store
-                                // re-reads the catalog slot on success, so the rail repaints itself; the
-                                // shell owns no phrase-list state of its own.
+                                // T4 (AC2) — the catalog feeds the rail's rows, and since the Workspace upgrade it is
+                                // read-only there: the phrase KINDS are the three the platform ships, so the add/remove
+                                // verbs are no longer bound to the rail (the store still owns them — the catalog is
+                                // where a pane's title and the crew line's attribution come from).
                                 phrases={phraseCatalog}
-                                onCreatePhrase={(input) => void store.createPhrase(input)}
-                                onRemovePhrase={(key) => void store.removePhrase(key)}
-                                // S2 (2026-11-29) - "+ phrase" on the rail STARTS AN INSTANCE, which is a different act
-                                // from adding a phrase KIND (`onCreatePhrase`): the kind is workspace data and the
-                                // instance is this book's row. `state.ts:startPhrase` re-reads the instance list through
-                                // `mutate`'s fan-out, so the new row is on the rail in the frame the press landed in.
+                                // S2 (2026-11-29) - "+ phrase" on the rail STARTS AN INSTANCE. The kinds are fixed
+                                // now, and starting a row of one is the only phrase act the rail offers — which is
+                                // also where the Seed choice lives (`StoryOutline.InstanceStartForm`).
+                                // `state.ts:startPhrase` re-reads the instance list through `mutate`'s fan-out, so
+                                // the new row is on the rail in the frame the press landed in.
                                 onStartPhrase={(key, input) =>
                                     void store.startPhrase(activeStoryId ?? '', key, input)
+                                }
+                                // WORKSPACE LABEL (2026-11-30) — THE ROW'S OWN NAME. The rail shows the `label` press
+                                // only on a STARTED instance row, and this is the verb behind it:
+                                // `state.ts:renamePhrase` PATCHes that one row (`/stories/:id/phrases/:rowId/label`),
+                                // files the row the route answered into the instance cache, and re-reads the list — so
+                                // the rail prints the new name (or the phrase id, when the Author saved a blank) in the
+                                // frame they pressed Save in. It is addressed by ROW ID, never by kind: two Summaries
+                                // in one workspace carry two names.
+                                onRenamePhrase={(phraseId, label) =>
+                                    void store.renamePhrase(activeStoryId ?? '', phraseId, label)
                                 }
                             />
                         ) : null}
@@ -313,7 +348,7 @@ function Shell() {
                 <main
                     className="region region--story"
                     data-region="story"
-                    aria-label={selectedAgent ? `${selectedAgentTitle} threads` : 'The story'}
+                    aria-label={selectedAgent ? `${selectedAgentTitle} threads` : 'The workspace'}
                 >
                     {selectedAgent ? (
                         <>
@@ -379,11 +414,13 @@ function Shell() {
                                         // gets the same verb the rail has. One handler means a row click clears the
                                         // selected employee exactly the way a rail click does.
                                         onSelect={selectPanel}
-                                        // T2 — the workspace knowledge frame, threaded beside the Story frame (see
-                                        // the destructure above): the Characters/Locations/Items panes list it, and
-                                        // the rail's knowledge refs resolve against it, WITHOUT it ever being
-                                        // filtered by `activeStoryId`.
-                                        knowledge={workspaceKnowledge}
+                                        // T2 / WORKSPACE (2026-11-29) — the OPEN workspace's knowledge frame, threaded
+                                        // beside the Story frame (see `activeWorkspaceKnowledge`): the Characters/
+                                        // Locations/Items panes list it, and the rail's knowledge refs resolve against
+                                        // it. It is resolved to one key here rather than passed as the record, because
+                                        // a pane handed the record has to know which key to read — and that is the
+                                        // leak (another workspace's rows on screen) this upgrade closes.
+                                        knowledge={activeWorkspaceKnowledge}
                                         // T4 — the same workspace threading one axis over: the phrase panes title
                                         // and list customs off these rows (`PhraseFindings`, the custom pane), and
                                         // the crew line attributes runs on custom phrases through them.
@@ -399,9 +436,23 @@ function Shell() {
                     ) : (
                         <>
                             <div className="region__body region__body--home">
+                                {/* WORKSPACE (2026-11-29) — THE CREATE GATE, AND THE TRIAGE SHELF BESIDE IT. The desk
+                                    OPENS on the form: no workspace, no Seed, no phrase, so the first thing on screen
+                                    is the one act that makes the others possible (`homeTab` starts at 'create').
+                                    The Requests tab stays, and the queue keeps its rows: a workspace the Author
+                                    closed can still be waiting on a finding approval, an escalation or a tool-gap
+                                    request, and the queue is this desk's only cross-workspace surface, so the
+                                    upgrade kept it and moved the default tab. It is NOT where an Idea is answered
+                                    any more — that row is gone from the queue and from the server's projection
+                                    (`AuthorQueue.tsx`, `server/api/projections.ts:queueItems`), so no hold needs
+                                    this shelf for a decision nobody owes. */}
                                 <HomeDesk tab={homeTab} onTab={setHomeTab} />
                             </div>
-                            <DirectiveBar homeTab={homeTab} />
+                            {/* U-9 / U-12 — the prompt path is still a CREATE path: one sentence on the home desk
+                                writes the workspace's Seed and opens it (the bar's label says so: "Create New
+                                Workspace"). What the upgrade took away is the OTHER reading of the same press —
+                                that a sentence might also start a phrase — because a phrase waits for a Seed. */}
+                            <DirectiveBar selection={selection} homeTab={homeTab} />
                         </>
                     )}
                 </main>

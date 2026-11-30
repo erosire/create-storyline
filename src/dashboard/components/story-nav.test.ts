@@ -6,7 +6,7 @@
 //   - the selected revision is the one the Summary row carries;
 //   - the tick waits for the round to have a winner and for critical/major work to be gone.
 import { describe, expect, it } from 'vitest';
-import { fixtureReviewRuns, fixtureView } from '../testing/story-fixtures';
+import { fixtureIdeas, fixtureReviewRuns, fixtureView } from '../testing/story-fixtures';
 import { lockCheck } from './story-contract';
 import type { StoryViewData } from './story-contract';
 // The wire slice (`api.ts:SamplingView`), typed so a fixture cannot quietly drop the in-flight round
@@ -147,6 +147,49 @@ describe('summaryRevisions — Phase ① is a flat Revision 1…N list', () => {
 
         expect(summaryReadyForReview(clean)).toBe(true);
     });
+
+    it('answers the same Summary readiness with undecided internal ideas on the view or off it (IDEAS, 2026-11-29)', () => {
+        // THE TICK IS THE RAIL'S VERSION OF THE GATE (`story-nav.ts:summaryReadyForReview` answers through
+        // `lockCheck` for a grouped Summary), and the gate used to carry a tray clause. So the readiness proof has
+        // to be made here too: the crew's bar is the Goal, the round, the groups and the reviews, and the rows in
+        // `view.ideas` move none of them.
+        const view = {
+            ...fixtureView(),
+            story: { ...fixtureView().story, phase: 'summary' as const, summary_locked: false },
+            goal: { ...fixtureView().goal, failing: [] },
+            revisions: [
+                DRAFT('revision_a', '2026-11-11T11:01:00.000Z', { state: 'selected' }),
+                DRAFT('revision_b', '2026-11-11T11:02:00.000Z', { state: 'discarded' })
+            ],
+            findings: [FINDING('f-one', 'revision_a', 'minor')]
+        };
+        // THE FIXTURE'S OWN UNDECIDED ROWS, ADDRESSED TO THIS PHASE, so a phase-scoped rule could not hide behind
+        // the fixtures' chapter-phase Ideas — and the empty list beside them, which is the same book with the
+        // internal proposals deleted by the next sign-off (D-36).
+        const undecided = fixtureIdeas()
+            .filter((idea) => idea.state === 'proposed')
+            .map((idea) => ({ ...idea, phase: 'summary' as const }));
+
+        expect(undecided.map((idea) => idea.id)).toEqual(['i-repeat', 'i-warning', 'i-phase1']);
+
+        const withIdeas = { ...view, ideas: undecided };
+        const withoutIdeas = { ...view, ideas: [] };
+
+        expect(summaryReadyForReview(withIdeas)).toBe(true);
+        expect(summaryReadyForReview(withoutIdeas)).toBe(true);
+        // BYTE-IDENTICAL GATES: the Ideas contributed no line to filter out on the way to the screen.
+        expect(lockCheck(withIdeas)).toEqual(lockCheck(withoutIdeas));
+        expect(lockCheck(withIdeas).reasons.join(' ')).not.toMatch(/idea|tray/i);
+
+        // AND THE OTHER DIRECTION: a real requirement still shuts the tick over the same undecided rows, so the
+        // Ideas did not REPLACE the bar — the bar was always the rest of it.
+        const heldBack = { ...withIdeas, goal: fixtureView().goal };
+
+        expect(summaryReadyForReview(heldBack)).toBe(false);
+        expect(lockCheck(heldBack).reasons.filter((reason) => reason.startsWith('the Goal'))).toEqual([
+            'the Goal has not passed: C-8, C-11 still failing (4/7 · failing: C-8, C-11)'
+        ]);
+    });
 });
 
 // ---------------------------------------------------------------------------
@@ -173,7 +216,12 @@ function phase1(overrides: Partial<StoryViewData> = {}): StoryViewData {
 
     return {
         ...view,
-        story: { ...view.story, phase: 'summary', summary_locked: false, auto_approve: [] },
+        // NOTHING is waiting on this book unless the case says so. The fixture Story is held on
+        // `idea_selection`, and C6 (2026-11-29) draws NO rail mark for that hold — it used to light the current
+        // PHRASE's row (and before the upgrade, the `ideas` folder), which on a phase-① frame is the Summary every
+        // assertion here reads. The field is still cleared here so a frame is silent by construction whatever the
+        // rail's Idea rule becomes. The hold has its own test below.
+        story: { ...view.story, phase: 'summary', summary_locked: false, auto_approve: [], pending_kind: 'none' },
         goal: { ...view.goal, failing: [] },
         ideas: [],
         revisions: SETTLED_ROUND(),
@@ -241,7 +289,7 @@ describe('summaryRevisions — the pane and the Accept gate decide the same thin
             // phase ① off, sweeps the leftovers, and starts Phrase ② from the compiled text (D-72). The counts are
             // absent here because this fixture has no phrase read to count — the grouped book's version names them.
             statement:
-                'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Plotlines from the compiled Summary (D-72).'
+                'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36), and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         });
 
         // The rail's tick reads the same predicate, so it never claims readiness over the blocker.
@@ -269,7 +317,7 @@ describe('summaryRevisions — the pane and the Accept gate decide the same thin
             // phase ① off, sweeps the leftovers, and starts Phrase ② from the compiled text (D-72). The counts are
             // absent here because this fixture has no phrase read to count — the grouped book's version names them.
             statement:
-                'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Plotlines from the compiled Summary (D-72).'
+                'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36), and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         });
         expect(summaryReadyForReview(view)).toBe(true);
     });
@@ -331,6 +379,36 @@ describe('storyAttention — the Summary chip names who settles the round (§16.
         const view = phase1({ revisions: SETTLED_ROUND() });
 
         expect(storyAttention(view).find((item) => item.panel === 'summary')).toBeUndefined();
+    });
+
+    // C6 (2026-11-29) — THE RAIL DRAWS NO IDEA MARK AT ALL. The workspace upgrade kept ONE mark for
+    // `pending_kind:'idea_selection'` ("pick an Idea", on the phrase the crew is standing in, behind that phrase's
+    // own chip), and that kept mark is the dead end this correction removes: pressing it opened a phrase pane that
+    // lists no Ideas, and the loop no longer blocks on the Author for the selection — and the queue stopped
+    // publishing idea rows in the same change (`server/api/projections.ts:queueItems`), so there is no Idea screen at
+    // all. The deferral
+    // machinery went with it: with no Idea mark to rank, `storyAttention` has nothing left to append last.
+    it('draws no mark for an Idea hold, on the frames that used to show and to hide it', () => {
+        const held = { story: { ...phase1().story, pending_kind: 'idea_selection' as const } };
+
+        // THE FRAME THE MARK USED TO OWN: the round is settled, so the Summary row owes the Author nothing else, and
+        // the hold was the rail's whole sentence for that row. Now the row carries no mark, and nothing anywhere on
+        // the rail mentions an Idea.
+        const settled = phase1({ ...held, revisions: SETTLED_ROUND() });
+
+        expect(storyAttention(settled).find((item) => item.panel === 'summary')).toBeUndefined();
+        expect(storyAttention(settled).filter((item) => item.label.includes('Idea'))).toEqual([]);
+
+        // THE FRAME THE CHIP USED TO WIN: an act the Author can take still lights the row, and it is now the only
+        // thing that could — the Idea no longer queues behind it, it simply is not there.
+        const both = phase1({ ...held, sampling: ROUND_ONE_IN_FLIGHT, revisions: OPEN_ROUND() });
+
+        expect(storyAttention(both).find((item) => item.panel === 'summary')).toEqual({
+            panel: 'summary',
+            label: 'engine selects a draft',
+            tone: 'awaiting'
+        });
+        expect(storyAttention(both).filter((item) => item.label.includes('Idea'))).toEqual([]);
     });
 });
 

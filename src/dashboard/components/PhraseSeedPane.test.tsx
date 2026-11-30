@@ -16,12 +16,28 @@
 //
 // Copy is asserted as the literals the component prints, and the two refusal sentences come from the contract
 // module's helpers — the same call the pane makes — so a copy edit lands in one place and this suite says so.
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PhraseSeedPane } from './PhraseSeedPane';
-import { customSeedRefusal, plotlinesCustomStartNotice, plotlinesHandoffRefusal } from './story-contract';
-import { ALL_STORY_PHRASES, phraseLabel } from './story-nav';
-import { SEED_IDEA, fixtureActions, fixturePhrase, fixtureView } from '../testing/story-fixtures';
+import {
+    customSeedRefusal,
+    // C5 (2026-11-29) — the phrase-③ sentences, imported so this suite pins the PANE's use of them; the sentences
+    // themselves are pinned word-for-word in `story-contract.narrative.test.ts`.
+    narrativeOpenRefusal,
+    narrativeOpenStatement,
+    plotlinesCustomStartNotice,
+    plotlinesHandoffRefusal
+} from './story-contract';
+import { ALL_STORY_PHRASES, phraseInstanceSpec } from './story-nav';
+import {
+    SEED_IDEA,
+    fixtureActions,
+    fixturePhrase,
+    fixturePhraseInstances,
+    fixtureStory,
+    fixtureView
+} from '../testing/story-fixtures';
+import { PHRASE_INSTANCE_ROWS } from '../testing/product-values';
 import { phraseDetailView } from '../testing/shell-fakes';
 import type { PhraseDetailView, PhraseView } from '../api';
 import type { StoryPhraseSpec } from './story-nav';
@@ -106,15 +122,87 @@ function summaryRead(state: 'ready' | 'chosen', overview: string) {
     });
 }
 
-/** Mounts the pane for one phrase, returning the recording action stub the click assertions read. */
-function mount(view: StoryViewData, phrase: StoryPhraseSpec = PHRASE_TWO, withActions = true) {
+/**
+ * Mounts the pane for one phrase, returning the recording action stub the click assertions read.
+ *
+ * T5 / T7 C2 — THE `phrase` ARGUMENT IS THE WHOLE NAMING QUESTION. The pane prints no word of its own about the
+ * phrase: the heading, the sentences and the "+ from this Seed" line all read the spec it is handed, which since C2
+ * is "the trimmed per-instance label, else the phrase ID". The default below is therefore a KIND spec (`ALL_STORY_PHRASES`),
+ * so every case that does not pass one is pinning the UNNAMED arm (`plotlines`, `chapters`); the instance arm — an
+ * instance the Author named, arriving as `phraseInstanceSpec(row)` from `StoryView`'s selection — is pinned beside it.
+ */
+function mount(
+    view: StoryViewData,
+    phrase: StoryPhraseSpec = PHRASE_TWO,
+    withActions = true,
+    // SEED-ONE-PRESS (2026-11-30) — the composed verb's ANSWER, which is what decides the Author's draft. `null` is
+    // the desk's refusal (`state.ts:mutate`), anything else is a write whose rows arrive with the refresh.
+    submit?: (storyId: string, phraseKey: string, body: unknown) => Promise<unknown> | unknown
+) {
     const { actions, calls } = fixtureActions();
+
+    if (submit !== undefined) actions.submitPhraseSeed = submit;
+
     const rendered = render(<PhraseSeedPane view={view} actions={withActions ? actions : {}} phrase={phrase} />);
 
     return { ...rendered, actions, calls };
 }
 
 describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-only (U-25 / D-72)', () => {
+    // T5 / T7 C2 — THE LABELED ARM, MOUNTED. The review's defect was that a labeled instance reached this pane as a
+    // KIND spec, so the rail could read `Summary 1` while the pane under it read `Plotlines`. `StoryView` now hands
+    // the pane `story-nav.phraseSurfaceSpec`'s result — the row the selection addresses — so the test that matches
+    // the desk is the one that hands the pane the row too: one label, printed in the heading, the accessible name,
+    // the copied-Seed sentence and the downstream press, and no kind word anywhere on the pane.
+    it('prints the label of the instance it was handed — heading, prose and press, one string (C2)', () => {
+        const row = { ...PHRASE_INSTANCE_ROWS[1], label: 'the salt road' };
+        const { container } = mount(
+            seedView({ compiled: true, started: true, detail: phraseDetailView('s1') }),
+            phraseInstanceSpec(row)
+        );
+
+        // THE HEADING AND THE ACCESSIBLE NAME — `story-nav.phraseSeedTitle`, the same call `selectionTitle` makes for
+        // this selection, so the title bar cannot say something the heading does not.
+        expect(container.querySelector('.sv-pane-title')?.textContent).toBe('the salt road · Seed');
+        expect(screen.getByTestId('phrase-seed-pane').getAttribute('aria-label')).toBe('the salt road · Seed');
+        // THE PROSE, with the label where the kind word used to sit.
+        expect(screen.getByTestId('phrase-seed-chars').textContent).toBe(
+            `the salt road started on its own Seed: these 71 characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`
+        );
+        // THE DOWNSTREAM PRESS NAMES THE ROW THE AUTHOR NAMED, not the kind the row belongs to.
+        expect(screen.getByTestId('phrase-seed-downstream').textContent).toContain('on the the salt road row');
+        // AND NO SECOND WORD FOR ONE ROW: the kind title is nowhere on this pane, because a pane and the rail row
+        // above it that disagree about a phrase are two objects pretending to be one.
+        expect(container.textContent).not.toContain('Plotlines');
+    });
+
+    it('names an UNLABELED instance by its phrase key, in the same four places (C2)', () => {
+        // The projection's unlabeled state is `label: 'summary'` — the row's own id (`api.ts:PhraseInstanceRow.label`)
+        // — and the rule has no exception for a pane: `plotlines · Seed` here is the same string the rail row prints.
+        const row = { ...PHRASE_INSTANCE_ROWS[1], label: 'plotlines' };
+        const { container } = mount(
+            seedView({ compiled: true, started: true, detail: phraseDetailView('s1') }),
+            phraseInstanceSpec(row)
+        );
+
+        expect(container.querySelector('.sv-pane-title')?.textContent).toBe('plotlines · Seed');
+        expect(screen.getByTestId('phrase-seed-chars').textContent).toBe(
+            `plotlines started on its own Seed: these 71 characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`
+        );
+        expect(screen.getByTestId('phrase-seed-downstream').textContent).toContain('on the plotlines row');
+    });
+
+    it('titles two instances of one kind by their OWN labels, never by the shared kind word (C2)', () => {
+        // Both rows are `key: 'plotlines'` and neither label is the key, so a pane that resolved by kind could print
+        // only one of them — the label is the identity here, and the pane prints whichever row it was handed.
+        const first = mount(seedView({ compiled: true, started: true, detail: phraseDetailView('s1') }), phraseInstanceSpec({ ...PHRASE_INSTANCE_ROWS[1], label: 'salt road one' }));
+        const second = mount(seedView({ compiled: true, started: true, detail: phraseDetailView('s1') }), phraseInstanceSpec({ ...PHRASE_INSTANCE_ROWS[2], label: 'salt road two' }));
+
+        expect(first.container.querySelector('.sv-pane-title')?.textContent).toBe('salt road one · Seed');
+        expect(second.container.querySelector('.sv-pane-title')?.textContent).toBe('salt road two · Seed');
+    });
+
+
     it('prints the copied Seed the phrase read carries, and never the Author’s idea', () => {
         const { container } = mount(seedView({ compiled: true, started: true, detail: phraseDetailView('s1') }));
 
@@ -126,7 +214,7 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
             // The pinned sentence is byte-for-byte what `real-server-seed.test.tsx` and spec §18.13 pin (those
             // strings are outside this wave's scope); R3's honesty lives in the block below it, and `R6`'s
             // preview notice only prints for a read that carries the prefix and nothing more.
-            `${phraseLabel(PHRASE_TWO)} started on its own Seed: these 71 characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`
+            `plotlines started on its own Seed: these 71 characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`
         );
         expect(screen.getByTestId('phrase-seed-head').textContent).toBe(
             'A smuggler pays the tide to cross the salt road, and the road collects.'
@@ -137,8 +225,11 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
         // Read-only, so neither Start control exists: a live one would promise a write the route refuses (D-72).
         expect(screen.queryByTestId('phrase-seed-compiled')).toBeNull();
         expect(screen.queryByTestId('phrase-seed-custom')).toBeNull();
+        // R4 (SEED-ONE-PRESS 2026-11-30) — the sentence is TRUE. The old one told the Author a new Seed meant a new
+        // STORY, which the rail contradicts on this very row: every Start mints an INSTANCE of the kind, and D-72
+        // guards one instance's copied text. So the pane names the rule and the way forward in the same breath.
         expect(screen.getByTestId('phrase-seed-oneway').textContent).toBe(
-            'Read-only, and there is nothing here to re-seed it: a new Seed means a new Story rather than a new start (D-72).'
+            `Read-only, and there is nothing here to re-seed it: this instance’s Seed is copied once at Start and never rewritten (D-72). A new Seed is a new INSTANCE — press “+ from this Seed” on the rail — never a rewrite of this row and never a new Story.`
         );
     });
 
@@ -180,7 +271,7 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
         // `phraseDetail === undefined` is "on its way", and it is NOT renderable as "no Seed": the pane prints the
         // projected fact alone, with no invented prefix.
         expect(screen.getByTestId('phrase-seed-chars').textContent).toBe(
-            `${phraseLabel(PHRASE_TWO)} has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).`
+            `plotlines has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).`
         );
         expect(screen.getByTestId('phrase-seed-pending').textContent).toBe('reading this phrase’s Seed…');
         expect(screen.queryByTestId('phrase-seed-head')).toBeNull();
@@ -198,18 +289,26 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
         expect(screen.queryByTestId('phrase-seed-head')).toBeNull();
     });
 
-    it('gives a phrase with no copied Seed on the wire its absence, not Phrase ①’s idea', () => {
+    it('gives a phrase with no copied Seed on the wire its absence, and the choice that fills it', () => {
         const { container } = mount(seedView({ compiled: true, started: true }), PHRASE_NO_SEED);
 
         // A phrase with no Start route has no copied Seed: the honest answer is the absence, and printing the
         // Author's idea in its place is the defect this requirement retires. T6 — this is the classic lane's
         // `chapters` row; the rail's ③ row (`narrative`) has a Seed now, and its pins are in
         // `StoryView.narrative.test.tsx`.
-        expect(screen.getByTestId('phrase-seed-state').textContent).toBe('no Seed copied yet');
-        expect(screen.getByTestId('phrase-seed-unavailable').textContent).toBe(
-            'This phrase has no Seed on the wire: the desk reads a phrase’s Seed from its own phrase read, and the only phrases the platform starts with a copied Seed are Plotlines and Narrative (U-20, L-25a).'
+        // WORKSPACE (2026-11-29) — the absence is no longer a dead end. The pane used to print "the only phrases the
+        // platform starts with a copied Seed are Plotlines and Narrative", which read as "this kind gets nothing";
+        // under the upgrade a Seed is whatever the Author supplies or copies, so the pill names the supply and the
+        // note names the choice. The old `phrase-seed-unavailable` slot retires with that sentence.
+        expect(screen.getByTestId('phrase-seed-state').textContent).toBe('a Seed you supply');
+        expect(screen.getByTestId('phrase-seed-note').textContent).toBe(
+            // R4 — "the start is not repeatable" was the second false claim: it is true of an instance and false of
+            // the kind, and the rail offers another instance on the row this pane describes.
+            `chapters starts on a Seed you provide: write one below, or take it from any other phrase in this workspace. Nothing is copied into this kind by itself — a phrase starts only once a Seed exists, and each instance starts once (D-72); the rail’s “+ from this Seed” mints another.`
         );
+        expect(screen.queryByTestId('phrase-seed-unavailable')).toBeNull();
         expect(container.textContent).not.toContain(SEED_IDEA);
+        // And no compiled arm: this kind has no composed result of its own, and no Seed source is picked here.
         expect(screen.queryByTestId('phrase-seed-compiled')).toBeNull();
     });
 });
@@ -473,7 +572,9 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
 
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('ready to start');
         expect(screen.getByTestId('phrase-seed-note').textContent).toBe(
-            `${phraseLabel(PHRASE_TWO)} has no Seed yet. Starting it copies the compiled Summary Overview into the phrase as that phrase’s own Seed — the text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. You can write the Seed yourself instead. The start is not repeatable (D-72).`
+            // WORKSPACE (2026-11-29) — the sentence names ALL the ways a Seed arrives now, not only the compiled one:
+            // the default press copies the compiled Overview, and the picker beside it copies any other phrase's text.
+            `plotlines has no Seed yet. Starting it copies a Seed into the phrase as that phrase’s own Seed — by default the compiled Summary Overview, and by your choice the text of ANY other phrase in this workspace, or one you write below. The text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. Each instance starts once (D-72) — the rail’s “+ from this Seed” mints another.`
         );
         // The Seed does not exist yet, so there is nothing to print — and no Author text to mistake for it.
         expect(screen.queryByTestId('phrase-seed-head')).toBeNull();
@@ -484,7 +585,15 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
         expect(screen.getByTestId('phrase-seed-compiled').getAttribute('title')).toBe(
             'Start this phrase from the compiled Summary — the Overview is copied into the phrase as its Seed (R5).'
         );
-        expect(screen.getByTestId('phrase-seed-custom-open').textContent).toBe('Start from your own brief');
+        // SEED-ONE-PRESS (R1) — THE FIELD IS ALREADY OPEN, and the preliminary click that used to stand in front of
+        // it is gone: the leaf exists for this control, and it used to cost two presses more than the button beside it.
+        expect(screen.queryByTestId('phrase-seed-custom-open')).toBeNull();
+        expect(screen.getByTestId('phrase-seed-custom-text')).toBeTruthy();
+        expect(screen.getByTestId('phrase-seed-custom-submit').textContent).toBe(
+            'Start Plotlines from this Seed'
+        );
+        // THE COPY IS ONE COLLAPSED LINE below it (R1: kept, not removed — R4: not stacked above the field).
+        expect(screen.getByTestId('phrase-seed-alternatives').getAttribute('data-open')).toBe('false');
     });
 
     it('starts from the compiled Overview in one press, naming only that source', () => {
@@ -518,38 +627,35 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
         // this button to the compiled arm's gate was the desk blocking a move the server allows — an Author with a
         // brief ready of their own had to run Phrase ① to write it down. The refusal sentence above stays true, and
         // the notice below is the other half of the fact: the pane is not blocked, only that one arm is.
-        const open = screen.getByTestId('phrase-seed-custom-open');
-
-        expect(open.hasAttribute('disabled')).toBe(false);
-        expect(open.getAttribute('title')).toBe(
-            'Start this phrase on a Seed you write here, instead of the compiled Summary — no compiled Summary is needed for this arm.'
-        );
+        // SEED-ONE-PRESS (R1) — the arm is not "armed", it is the path: the field is on screen and its submit is
+        // gated only by its own content (`customSeedRefusal`), never by the compiled arm's gate.
+        expect(screen.queryByTestId('phrase-seed-custom-open')).toBeNull();
+        expect(screen.getByTestId('phrase-seed-custom-text')).toBeTruthy();
         expect(screen.getByTestId('phrase-seed-custom-notice').textContent).toBe(
             plotlinesCustomStartNotice(view, true)
         );
 
-        // AND THE ARM IS USABLE, not merely enabled: arming it produces the field, and typing produces a Start the
-        // pane will send. This is the move R7 records as legal — the route accepts it on a book with no Summary.
-        fireEvent.click(open);
-
+        // AND THE ARM IS USABLE: typing produces a Start the pane sends. This is the move R7 records as legal — the
+        // route accepts it on a book whose Summary was never compiled.
         fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), {
             target: { value: 'Six chapters, alternating timeline, no frame story.' }
         });
         fireEvent.click(screen.getByTestId('phrase-seed-custom-submit'));
 
-        expect(calls.startPhrase).toEqual([
+        // SEED-ONE-PRESS (R2) — the field's submit presses ONE kind-generic desk action, `submitPhraseSeed`; the
+        // delegation to `startPhrase` (and the premise PATCH on a fresh Summary) is the store's decision, and
+        // `state.phrase-seed.test.ts` pins it there rather than here.
+        expect(calls.submitPhraseSeed).toEqual([
             ['s1', 'plotlines', { source: 'custom', text: 'Six chapters, alternating timeline, no frame story.' }]
         ]);
     });
 
-    it('pastes the Author’s own Seed and starts the phrase on it', () => {
+    it('pastes the Author’s own Seed and starts the phrase on it', async () => {
         const { calls } = mount(seedView({ compiled: true }));
 
-        fireEvent.click(screen.getByTestId('phrase-seed-custom-open'));
-
-        expect(screen.getByTestId('phrase-seed-custom-note').textContent).toBe(
-            'What you write here becomes the Seed instead of the compiled Summary. The Editor structures it into chapters exactly as it does the Overview, and the start is still one-way (D-72).'
-        );
+        // R4 — the form's own D-72/P5 paragraph is off the primary path (the same fact is in the guide line above the
+        // field and in the collapsed copy sentence); the field's hint is what is pinned here.
+        expect(screen.queryByTestId('phrase-seed-custom-note')).toBeNull();
         expect(screen.getByTestId('phrase-seed-custom-text').getAttribute('placeholder')).toBe(
             'the chapter plan you want this phrase built from — e.g. six chapters, alternating timeline, no frame story'
         );
@@ -566,43 +672,55 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
 
         fireEvent.click(submit);
 
-        // The paste is trimmed, and the body names the other arm alone.
-        expect(calls.startPhrase).toEqual([
+        // The paste is trimmed, and the body names the OTHER ARM alone (`routes.ts:PhraseStartBody` refuses two
+        // sources). SEED-ONE-PRESS (R2) — it goes out under the composed desk action's name, once.
+        expect(calls.submitPhraseSeed).toEqual([
             ['s1', 'plotlines', { source: 'custom', text: 'six chapters, alternating timeline, no frame story' }]
         ]);
-        // The form closes on send: what appears next is the server's answer, not the Author's draft (P1).
-        expect(screen.queryByTestId('phrase-seed-custom')).toBeNull();
+        // R1 — the field does NOT vanish on send (that was the fake "working" state R2 refuses): the draft is cleared
+        // because the press LANDED (`state.ts:mutate` answered a write, not `null`), and the box stays ready.
+        await waitFor(() =>
+            expect((screen.getByTestId('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe('')
+        );
     });
 
-    it('drops an unsubmitted paste and starts nothing', () => {
+    it('sends nothing while the Author is still writing, and keeps the draft until a press lands', () => {
+        // SEED-ONE-PRESS — the Cancel button is gone with the two-step it belonged to. A draft is the Author's text
+        // until a press MOVES it, so "nothing typed has been sent" is a state the pane shows by sending nothing.
         const { calls } = mount(seedView({ compiled: true }));
 
-        fireEvent.click(screen.getByTestId('phrase-seed-custom-open'));
         fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), {
             target: { value: 'a brief nobody meant to send' }
         });
-        fireEvent.click(screen.getByTestId('phrase-seed-custom-cancel'));
 
-        expect(screen.queryByTestId('phrase-seed-custom')).toBeNull();
         expect(calls.startPhrase).toBeUndefined();
+        expect(calls.submitPhraseSeed).toBeUndefined();
+        expect((screen.getByTestId('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe(
+            'a brief nobody meant to send'
+        );
 
-        // Re-arming opens an EMPTY field: the cancelled draft is gone rather than lying about in the pane.
-        fireEvent.click(screen.getByTestId('phrase-seed-custom-open'));
+        // Clearing the box is a keystroke, and the submit shuts again on the route's own 400.
+        fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), { target: { value: '' } });
         expect((screen.getByTestId('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe('');
+        expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getByTestId('phrase-seed-custom-submit').getAttribute('title')).toBe(customSeedRefusal(''));
     });
 
-    it('shuts the compiled Start while the paste arm is open, and says which button closes it', () => {
+    it('keeps the compiled press on its own gate whatever the field holds — there is no armed state to unwind', () => {
+        // The pane used to shut the compiled press while the custom form was open, which was a state the Author never
+        // chose. With one field that is always open, the copy press is gated by its OWN precondition and nothing else.
         mount(seedView({ compiled: true }));
 
-        fireEvent.click(screen.getByTestId('phrase-seed-custom-open'));
+        fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), {
+            target: { value: 'a draft in progress' }
+        });
 
         const compiled = screen.getByTestId('phrase-seed-compiled');
-        expect(compiled.hasAttribute('disabled')).toBe(true);
+
+        expect(compiled.hasAttribute('disabled')).toBe(false);
         expect(compiled.getAttribute('title')).toBe(
-            'The custom Seed form is open — “Keep the compiled Summary” closes it.'
+            'Start this phrase from the compiled Summary — the Overview is copied into the phrase as its Seed (R5).'
         );
-        // Two ways to arm the same form is two states to keep in sync, so the arm button retires itself while armed.
-        expect(screen.queryByTestId('phrase-seed-custom-open')).toBeNull();
     });
 
     it('states the shell’s own refusal when no start verb is bound', () => {
@@ -613,7 +731,333 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
         expect(compiled.hasAttribute('disabled')).toBe(true);
         expect(compiled.getAttribute('title')).toBe('The phrase start route is not available in this shell.');
         expect(screen.getByTestId('phrase-seed-refusal').textContent).toBe(plotlinesHandoffRefusal(view, false));
-        // The paste arm is bound to the same verb, so it is absent rather than a field that sends nothing.
+        // SEED-ONE-PRESS (R1) — the field stays on screen (it is the leaf's reason to exist), and its submit is shut
+        // with the desk's own reason beside it: U-16 asks for the refusal, not for the control to disappear.
+        expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getByTestId('phrase-seed-custom-refusal').textContent).toBe(
+            'The phrase start route is not available in this shell.'
+        );
+    });
+});
+
+describe('PhraseSeedPane — the Seed arms belong to the phrase, on every kind and every lane (W-DESK C5)', () => {
+    /** PHRASE ③, the kind whose Seed the crew composes — and the kind this pane used to give one arm. */
+    const NARRATIVE: StoryPhraseSpec = ALL_STORY_PHRASES.find((row) => row.key === 'narrative')!;
+
+    /**
+     * Phrase ③ unstarted, on the lane the caller names, with the instance rows the Seed-source picker lists.
+     * `plotlines_locked: true` puts the classic frame in the state the lane question is actually about (the
+     * sign-off has landed; there is no composed Seed because phase ③ on that book is the §4.6 records), and
+     * `summary_compiled: true` keeps the shut compiled arm about the LANE rather than about a missing Summary.
+     */
+    function narrativeView(lane: 'classic' | 'groups'): StoryViewData {
+        const view = fixtureView({ phrase: fixturePhrase(), phraseInstances: fixturePhraseInstances() });
+
+        return {
+            ...view,
+            story: { ...view.story, plotlines_locked: true, plotlines_mode: lane },
+            phrase_started: { summary: true, plotlines: true, narrative: false },
+            summary_compiled: true
+        };
+    }
+
+    /** The picker's options as `[value, text]` pairs. */
+    function options(): Array<[string, string]> {
+        return Array.from(
+            (screen.getByTestId('phrase-seed-source') as HTMLSelectElement).querySelectorAll('option')
+        ).map((option) => [option.value, option.textContent ?? '']);
+    }
+
+    it('on the classic lane the two text arms are live, and only the composed arm is shut', () => {
+        const view = narrativeView('classic');
+
+        mount(view, NARRATIVE);
+
+        // The state word still names the lane — the book really has no Narrative phrase yet.
+        expect(screen.getByTestId('phrase-seed-state').textContent).toBe('no Narrative phrase');
+        // THE COMPILED ARM: rendered, shut, and its sentence is about the COMPOSED Seed — not a claim that no start
+        // exists. The exact words are pinned in `story-contract.narrative.test.ts`; here the pane's use of them.
+        const compiled = screen.getByTestId('phrase-seed-compiled');
+
+        expect(compiled.hasAttribute('disabled')).toBe(true);
+        expect(compiled.getAttribute('title')).toBe(narrativeOpenRefusal(view, true));
+        expect(screen.getByTestId('phrase-seed-refusal').textContent).toBe(
+            'This Story signs its Plotlines on the classic lane, so phase 3 is the classic chapters pipeline and this press has no composed Seed to copy (L-25a). Only the composed arm is shut: a Narrative phrase still starts on this book, from another phrase’s text or from a Seed you write.'
+        );
+        // THE ARM THAT USED TO BE HIDDEN HERE — and SEED-ONE-PRESS made it the path: the field is open, and its
+        // submit is shut only by its own blank content, never by the lane.
+        const submit = screen.getByTestId('phrase-seed-custom-submit');
+
+        expect(submit.textContent).toBe('Start Narrative from this Seed');
+        expect((submit as HTMLButtonElement).disabled).toBe(true);
+        expect(submit.getAttribute('title')).toBe(customSeedRefusal(''));
+        fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), { target: { value: 'the flood, indexed' } });
+        expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(false);
+        expect(screen.queryByTestId('phrase-seed-custom-refusal')).toBeNull();
+        // And the picker, with the "no pick" option naming what this frame can actually start on.
+        expect(options()).toEqual([
+            ['', 'a Seed you write yourself'],
+            ['ph_summary_1', 'Summary 1'],
+            ['ph_summary_2', 'Summary 2'],
+            ['ph_plotlines_1', 'Plotlines 1 — seed ab12cd3'],
+            ['ph_plotlines_2', 'Plotlines 2 — seed ab12cd3'],
+            ['ph_plotlines_3', 'Plotlines 3 — seed 9f8e7d6']
+        ]);
+    });
+
+    it('starts a classic-lane Narrative on the Author’s paste — the press the pane used to refuse', () => {
+        const view = narrativeView('classic');
+        const { calls } = mount(view, NARRATIVE);
+
+        // The shut composed press keeps ITS sentence: it was never shut because of this field, so swapping in a
+        // "the form is open" title would lose the lane's reason (U-16).
+        expect(screen.getByTestId('phrase-seed-compiled').getAttribute('title')).toBe(
+            narrativeOpenRefusal(view, true)
+        );
+
+        fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), {
+            target: { value: '  the flood, told from the index  ' }
+        });
+        fireEvent.click(screen.getByTestId('phrase-seed-custom-submit'));
+
+        // ONE ARM PER REQUEST, on the prose phrase's own key, and the paste trimmed like every other start — and on
+        // the composed verb's name (R2), because the field's press is the same act on every kind.
+        expect(calls.submitPhraseSeed).toEqual([
+            ['s1', 'narrative', { source: 'custom', text: 'the flood, told from the index' }]
+        ]);
+    });
+
+    it('starts a classic-lane Narrative from another phrase’s text', () => {
+        const { calls } = mount(narrativeView('classic'), NARRATIVE);
+
+        fireEvent.change(screen.getByTestId('phrase-seed-source'), { target: { value: 'ph_plotlines_1' } });
+
+        const compiled = screen.getByTestId('phrase-seed-compiled');
+
+        // A picked Seed is the route's PHRASE arm, so the lane's shut composed press does not shut this press —
+        // and the label says WHICH text is about to be copied.
+        expect(compiled.textContent).toBe('Start Narrative from Plotlines 1 — seed ab12cd3');
+        expect(compiled.hasAttribute('disabled')).toBe(false);
+
+        fireEvent.click(compiled);
+
+        expect(calls.startPhrase).toEqual([['s1', 'narrative', { source: 'phrase', from_phrase_id: 'ph_plotlines_1' }]]);
+    });
+
+    it('on the prose lane the composed arm is live beside the two text arms, and the copy says so', () => {
+        const view = narrativeView('groups');
+
+        mount(view, NARRATIVE);
+
+        expect(screen.getByTestId('phrase-seed-state').textContent).toBe('ready to open');
+        expect(screen.getByTestId('phrase-seed-compiled').hasAttribute('disabled')).toBe(false);
+        // SEED-ONE-PRESS — the field's submit is live as soon as it holds a Seed, beside the live composed press.
+        fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), { target: { value: 'the flood, indexed' } });
+        expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(false);
+        // The default press on this lane IS the composed Seed, so that is what "no pick" is called — the same
+        // control, named by what it copies, not by the kind.
+        expect(options()[0]).toEqual(['', "this Story's own compiled result"]);
+        // THE SENTENCE IS THE OPEN CARD'S, and it ends by pointing at the other two arms instead of denying them:
+        // a pane that printed "there is no brief of your own to type" over a live paste button is the C5 defect.
+        expect(screen.getByTestId('phrase-seed-note').textContent).toBe(narrativeOpenStatement(view));
+        expect(screen.getByTestId('phrase-seed-note').textContent).toContain(
+            'the phrase’s Seed row offers the other two arms as well'
+        );
+        expect(screen.getByTestId('phrase-seed-note').textContent).not.toContain('compiled arm only');
+    });
+
+    it('prints none of the retired claims about the prose phrase’s Seed arms', () => {
+        for (const lane of ['classic', 'groups'] as const) {
+            const { container } = mount(narrativeView(lane), NARRATIVE);
+
+            // The three sentences this desk used to print, each of which told the Author the route refused a body
+            // it accepts (`routes.ts`, S3). A pane that reaches either claim again fails here on both lanes.
+            for (const retired of [
+                'There is no brief of your own to type',
+                'this phrase has the compiled arm only',
+                'source:’custom’ with a 400'
+            ]) {
+                expect([lane, retired, container.textContent?.includes(retired) ?? true]).toEqual([
+                    lane,
+                    retired,
+                    false
+                ]);
+            }
+        }
+    });
+});
+
+// ---------------------------------------------------------------------------
+// SEED-ONE-PRESS (2026-11-30 / R1–R4) — THE SUMMARY'S OWN LEAF, ON THE BOOK THE REPORT DESCRIBES.
+// Every case above is Phrase ②'s, and Phrase ② is not the kind the Author was standing on: the Summary is the one
+// phrase whose Seed IS the workspace's premise (`server/phrase/catalog.ts:phraseSeedOf` hands Phrase ① `story.idea`),
+// so it is the kind on which "I should simply be able to add in the Seed, and the Editor review it and start
+// processing" either works or does not. The pins here are the ones only this leaf has:
+//
+//   R1 — the field and its one Start are on screen with nothing to open first, and the sheet that used to stack
+//        above them is one collapsed line BELOW the press;
+//   R2 — one submit carries `{source:'custom',text}` through the composed desk action, and the pane forms no
+//        opinion about routes;
+//   R3 — a second press while the first is in flight sends nothing, and a refused press gives the draft back;
+//   R4 — a Summary that has started prints its receipt instead of a field, and a book that already stands on a
+//        premise says so before the press rather than after it.
+// ---------------------------------------------------------------------------
+describe('PhraseSeedPane — the Summary Seed leaf on a name-only workspace (SEED-ONE-PRESS)', () => {
+    /** The Summary's own kind spec: the phrase whose Seed is `story.idea`. */
+    const PHRASE_ONE: StoryPhraseSpec = ALL_STORY_PHRASES[0]!;
+    const SEED = 'a lighthouse keeper answers a ship that sank forty years ago';
+    /** A premise the book arrived with — 46 characters, which is the number the pane prints. */
+    const WRITTEN = 'a cartographer maps the sea that ate her fleet';
+
+    /**
+     * The name-only workspace: a blank premise, no chapters, no plotlines rows and no started Summary — the frame
+     * `story-contract.isFirstSummarySeedPress` answers YES to. `fixtureView`'s defaults are the opposite of every
+     * one of those, so each is written down here rather than assumed.
+     */
+    function nameOnly(over: { idea?: string; summaryStarted?: boolean } = {}): StoryViewData {
+        const base = fixtureView();
+
+        return {
+            ...base,
+            story: { ...base.story, idea: over.idea ?? '' },
+            plotlines: [],
+            chapters: [],
+            phraseInstances: [],
+            phrase_started: { summary: over.summaryStarted === true, plotlines: false },
+            summary_compiled: false
+        };
+    }
+
+    it('puts the field and its one Start on the leaf, with nothing to open first (R1)', () => {
+        const { container } = mount(nameOnly(), PHRASE_ONE);
+
+        // THE ONE LINE, the same words on every kind: what to do, and that one press is enough.
+        expect(screen.getByTestId('phrase-seed-guide').textContent).toBe(
+            'Write the Seed for summary. The Editor reviews it and begins this phrase from the text you press — one field, one Start, nothing to open first.'
+        );
+        // A Summary copies nothing by itself, so the supply sentence sits beside the field that answers it.
+        expect(screen.getByTestId('phrase-seed-note').textContent).toBe(
+            'summary starts on a Seed you provide: write one below, or take it from any other phrase in this workspace. Nothing is copied into this kind by itself — a phrase starts only once a Seed exists, and each instance starts once (D-72); the rail’s “+ from this Seed” mints another.'
+        );
+        // THE PREMISE, stated before the press: on this book the press writes it (R2's route pair), and the Author
+        // hears that here rather than reading it off a receipt afterwards.
+        expect(screen.getByTestId('phrase-seed-premise').textContent).toBe(
+            'This workspace has no Seed yet: the press below writes what you type as the premise the Editor works from, and starts this phrase on it in the same press.'
+        );
+        const field = screen.getByTestId('phrase-seed-custom-text');
+        expect(field.getAttribute('placeholder')).toBe(
+            'the Story you want — e.g. a smuggler paid to cross a salt road, and the road collects its own toll'
+        );
+        const submit = screen.getByTestId('phrase-seed-custom-submit');
+        expect(submit.textContent).toBe('Start Summary from this Seed');
+        // An empty field is the route's 400, stated on the control (D-61) — the field is open, not armed.
+        expect((submit as HTMLButtonElement).disabled).toBe(true);
+        expect(submit.getAttribute('title')).toBe(customSeedRefusal(''));
+        // THE PRELIMINARY PRESS IS GONE, and with it the two-step it belonged to.
         expect(screen.queryByTestId('phrase-seed-custom-open')).toBeNull();
+        // NOTHING TO COPY on a workspace that has no other phrase's text: the collapsed area has no body, and the
+        // compiled arm would be a press copying a Summary this book does not have.
+        expect(screen.queryByTestId('phrase-seed-alternatives')).toBeNull();
+        // R4 — THE SHEET IS KEPT, NOT STACKED. `SeedPane` still renders (its provenance and truncation sentences are
+        // the desk's), but inside one collapsed line that sits AFTER the field and its Start.
+        const origin = screen.getByTestId('phrase-seed-origin');
+        expect(origin.hasAttribute('open')).toBe(false);
+        expect(container.querySelectorAll('.sv-seed-pane').length).toBe(1);
+        expect(field.compareDocumentPosition(origin) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    });
+
+    it('presses one Start that carries the Seed through the composed desk action, and takes no second press (R2, R3)', async () => {
+        let settle: ((value: unknown) => void) | undefined;
+        const submit = vi.fn(
+            () =>
+                new Promise<unknown>((resolve) => {
+                    settle = resolve;
+                })
+        );
+        mount(nameOnly(), PHRASE_ONE, true, submit);
+
+        const field = screen.getByTestId('phrase-seed-custom-text');
+        fireEvent.change(field, { target: { value: SEED } });
+        expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(false);
+        expect(screen.getByTestId('phrase-seed-custom-submit').getAttribute('title')).toBe(
+            'Start Summary on the text in this field. The Editor reviews it and starts working — no second press, and no other pane first.'
+        );
+
+        fireEvent.click(screen.getByTestId('phrase-seed-custom-submit'));
+        await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+
+        // ONE CALL, the composed verb's own address, and the trimmed text — the pane sends a Seed and nothing else.
+        // Whether the premise is written first is `state.ts:submitPhraseSeed`'s decision (pinned there).
+        expect(submit.mock.calls).toEqual([['s1', 'summary', { source: 'custom', text: SEED }]]);
+        // THE FLIGHT, in the pane's own words, and the guard the request asked for: the button is inert while the
+        // press is out, so a double click cannot mint a second phrase behind the Author.
+        expect(screen.getByTestId('phrase-seed-status').getAttribute('data-tone')).toBe('pending');
+        expect(screen.getByTestId('phrase-seed-status').textContent).toBe(
+            'Sending your Seed — the Editor starts on it as soon as the write lands.'
+        );
+        expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getByTestId('phrase-seed-custom-submit').getAttribute('title')).toBe(
+            'That press is still in flight — the Editor is being armed.'
+        );
+        // The guard is on the button, not on the Author's hands: the draft stays editable mid-flight.
+        expect((field as HTMLTextAreaElement).disabled).toBe(false);
+
+        fireEvent.click(screen.getByTestId('phrase-seed-custom-submit'));
+        expect(submit).toHaveBeenCalledTimes(1);
+
+        settle!({ phrase_id: 'ph_summary_1' });
+        // The draft is dropped because the press LANDED (`mutate` answered a write), and the flight line is gone with it.
+        await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(''));
+        expect(screen.queryByTestId('phrase-seed-status')).toBeNull();
+    });
+
+    it('gives the Seed back when the press is refused, and says where the server’s reason is (R3)', async () => {
+        const submit = vi.fn(() => Promise.resolve(null));
+
+        mount(nameOnly(), PHRASE_ONE, true, submit);
+
+        const field = screen.getByTestId('phrase-seed-custom-text');
+        fireEvent.change(field, { target: { value: SEED } });
+        fireEvent.click(screen.getByTestId('phrase-seed-custom-submit'));
+
+        await waitFor(() => expect(screen.getByTestId('phrase-seed-status').getAttribute('data-tone')).toBe('warn'));
+
+        expect(screen.getByTestId('phrase-seed-status').textContent).toBe(
+            'That press did not land; the server’s own reason is in the desk’s error line. Your Seed is still in this field — press Start to try again.'
+        );
+        expect((field as HTMLTextAreaElement).value).toBe(SEED);
+        // The button is live again, so the retry is a press rather than a reload.
+        expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(false);
+        // A keystroke retires the sentence: it describes the LAST press, not the draft now in the box.
+        fireEvent.change(field, { target: { value: `${SEED}, slower` } });
+        expect(screen.queryByTestId('phrase-seed-status')).toBeNull();
+        expect(submit).toHaveBeenCalledTimes(1);
+    });
+
+    it('states a premise the book already stands on, before the press and without a reset claim (R3, R4)', () => {
+        mount(nameOnly({ idea: WRITTEN }), PHRASE_ONE);
+
+        // The destructive reset R3 refuses: a Seed box further down the desk may not move the text the Editor's
+        // first pass reads. The pane says which of the two presses this is, in one sentence.
+        expect(screen.getByTestId('phrase-seed-premise').textContent).toBe(
+            'This workspace already stands on a premise of 46 characters, and it stays where it is: the Editor’s first pass reads THAT text, and the press below copies what you write here into this phrase as its own Seed (D-72).'
+        );
+        // And the primary path is unchanged for this book: the same field, the same one Start.
+        expect(screen.getByTestId('phrase-seed-guide').textContent).toContain('one field, one Start');
+        expect(screen.getByTestId('phrase-seed-custom-text')).toBeTruthy();
+    });
+
+    it('prints the receipt instead of the field once the Summary has started (R4)', () => {
+        mount(nameOnly({ idea: WRITTEN, summaryStarted: true }), PHRASE_ONE);
+
+        // The word the pane used to withhold from a started Summary: `copyable` is false for this kind, and it used
+        // to read "a Seed you supply" over a finished book and an empty one alike.
+        expect(screen.getByTestId('phrase-seed-state').textContent).toBe('started');
+        expect(screen.getByTestId('phrase-seed-receipt').textContent).toBe(
+            'summary has started on the premise you wrote — its 46 characters, printed below, and the Editor works from that text now. A Seed is copied ONCE, and every group, chapter entry, revision and claim key of this instance is written against it (D-72).'
+        );
+        // D-72: a started instance has no Seed to write, so the field is not sitting there waiting for a 409.
+        expect(screen.queryByTestId('phrase-seed-custom-text')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-custom-submit')).toBeNull();
     });
 });

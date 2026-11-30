@@ -81,9 +81,12 @@ describe('NarrativePhrasePane — the card that opens Phrase ③, and the frames
 
         expect(badge.textContent).toBe('ready to open');
         expect(badge.getAttribute('data-tone')).toBe('ready');
-        // The statement is the contract's, and it says in words what the card does NOT have: no brief to type.
+        // THE STATEMENT IS THE CONTRACT'S, and C5 (2026-11-29) moved its last clause. It used to end "there is no
+        // brief of your own to type: this phrase has the compiled arm only", which the route no longer backs
+        // (`routes.ts` S3 takes `custom`/`phrase` on a derived kind); the sentence now names THIS press's Seed and
+        // points at the other two arms, which live on the phrase's Seed row (`PhraseSeedPane`).
         expect(screen.getByTestId('narrative-open-statement').textContent).toBe(
-            'Opening Narrative composes this phrase’s Seed out of its Plotlines sign-off — the accepted Summary that sign-off froze, then every chapter’s contract, in chapter order — and writes one chapter entry per chapter the contracts declare, each expanded into full prose beat for beat, so the Seed the prose is written from carries the Overview AND the contracts; the Critic verifies every chapter against that whole Seed, so the prose has to hold the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). The plotlines are signed off, so this press only opens the phrase and moves the loop’s pointer into phase 3. There is no brief of your own to type: this phrase has the compiled arm only.'
+            'Opening Narrative composes this phrase’s Seed out of its Plotlines sign-off — the accepted Summary that sign-off froze, then every chapter’s contract, in chapter order — and writes one chapter entry per chapter the contracts declare, each expanded into full prose beat for beat, so the Seed the prose is written from carries the Overview AND the contracts; the Critic verifies every chapter against that whole Seed, so the prose has to hold the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). The plotlines are signed off, so this press only opens the phrase and moves the loop’s pointer into phase 3. That composed Seed is the default, not the only Seed: the phrase’s Seed row offers the other two arms as well — start the phrase from another phrase’s text, or write a Seed of your own (S3).'
         );
         // THE CONTROL, and the absence of every paste arm Phrase ②'s card has (T3's pin #5): one press, one body.
         const button = screen.getByTestId('narrative-open');

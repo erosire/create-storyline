@@ -11,6 +11,9 @@ export { HomeDesk } from './components/HomeDesk';
 export { AgentsPanel } from './components/AgentsPanel';
 export { StoryOutline } from './components/StoryOutline';
 export { NewStoryForm } from './components/NewStoryForm';
+// WORKSPACE CREATE (2026-11-30) — the name-only create dialog. It ships with `StoriesPanel` (the panel that opens it),
+// and it is exported for the same reason the form beside it is: the shell's create surface, and the tests' handle on it.
+export { NewWorkspaceDialog } from './components/NewWorkspaceDialog';
 export { StoriesPanel, pendingTone, sortStories, storyRank, waitSentence } from './components/StoriesPanel';
 export { StorylineApp } from './StorylineApp';
 export { TopBar } from './components/TopBar';

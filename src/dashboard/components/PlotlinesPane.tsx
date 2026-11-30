@@ -10,7 +10,12 @@
 // still exist on the row as data, and the compatibility read that recovers an old row's prose into beats is
 // `story-contract.plotlineBeatsOf`, not a set of rows on the screen.
 import type { Plotline } from '../../types';
-import { plotlinesInOrder } from './story-nav';
+// T11 (2026-11-30) — `phrasePaneTitle` is the heading's one word: the focused instance's projected label, else the
+// phrase KEY. This pane is mounted for a classic book (`StoryView.tsx:581`), and its heading used to hardcode
+// `Plotlines` — the kind's catalog title — under a rail row that reads `plotlines` (or the instance's label). Same
+// second authority T10 removed from every helper-fed pane; this one was found by the audit because it never called
+// the helper at all. The pane already holds `view`, so it calls the helper directly: no new prop, no caller change.
+import { phrasePaneTitle, plotlinesInOrder } from './story-nav';
 import { PlotlineContract } from './PlotlineContract';
 import type { StoryViewData } from './story-contract';
 
@@ -62,7 +67,11 @@ export function PlotlinesPane({ view, selectedRef }: PlotlinesPaneProps) {
     return (
         <section className="sv-pane sv-plotlines" aria-label="Plotlines">
             <header className="sv-pane-head">
-                <h3 className="sv-pane-title">Plotlines</h3>
+                {/* T11 — the ONE naming rule, the same call the rail row resolves through: the focused Plotlines
+                    instance's label (`Plotlines 2`) when the frame carries one, else the PHRASE ID (`plotlines`).
+                    The `aria-label` stays the artifact class the section lists — the pane's accessible NAME is not
+                    the phrase's heading — and `StoryView.test.tsx:246` reads it as that name. */}
+                <h3 className="sv-pane-title">{phrasePaneTitle(view, 'plotlines')}</h3>
                 <span className="sv-pane-badge">
                     the §4.3 contracts the plotline tools write, one per chapter, measured against the Summary
                 </span>

@@ -23,7 +23,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import { SummaryOverviewPane } from './SummaryOverviewPane';
-import { fixturePhrase, fixtureView } from '../testing/story-fixtures';
+// T11 — `fixturePhraseInstances()` is the branched book (two Summaries, each with its own Plotlines child), which is
+// the ONLY frame that can prove a heading resolves per ROW rather than per kind.
+import { fixturePhrase, fixturePhraseInstances, fixtureView } from '../testing/story-fixtures';
 import { summaryGroupRef } from './story-nav';
 // T14/AC2 — the pane prints `reviewedSummaryText(view)`; this test calls the SAME selector to prove the
 // decoration is applied at render and never written into the text the selector answers.
@@ -40,7 +42,7 @@ import {
 } from '../testing/shell-fakes';
 import { createDashboardStore } from '../state';
 import { composePhraseContent, orderedPhraseGroupDefinitions } from '../testing/product-values';
-import type { PhraseFindingRow, PhraseGroupScore, PhraseView } from '../api';
+import type { PhraseFindingRow, PhraseGroupScore, PhraseInstanceRow, PhraseView } from '../api';
 
 /** The mid-review grouped book: the fixture phrase, wired into the view the panes read. */
 function midReviewView() {
@@ -1335,5 +1337,97 @@ describe("SummaryOverviewPane — the Overview heading carries the revision and 
         );
         expect(screen.queryByTestId('summary-text')).toBeNull();
         expect(container.querySelectorAll('.sv-markdown')).toHaveLength(0);
+    });
+});
+
+// T11 (2026-11-30) — THE OVERVIEW'S HEADING IS THE PHRASE RULE, not a word this pane owns.
+//
+// WHY THIS BLOCK EXISTS ALONGSIDE `story-nav.instances.test.ts`. The helper has been right for two reviews, and the
+// mounted Overview pane (`StoryView.tsx:428`) still printed the literal `Summary`: the pane never called the helper,
+// so no helper test could see the defect and the rail row above the pane disagreed with the pane about one click.
+// The rule is pinned HERE because the pane holds the frame and titles itself (`phrasePaneTitle(view, 'summary')`),
+// exactly as `NarrativePhrasePane.tsx:95` does; the mounted half of the same seam is `StoryView.groups.test.tsx`.
+//
+// THE FOUR ANSWERS, all exact strings: a focused row's projected label verbatim (including one the Author renamed),
+// the PHRASE ID with no focused row, the PHRASE ID when the focused row belongs to ANOTHER kind, and two rows of one
+// kind keeping their own names side by side. What is pinned as an absence is the kind's catalog title (`Summary`) —
+// the second name for one phrase the rail already calls `summary`.
+describe('SummaryOverviewPane — the heading names the phrase the one rule allows (T11)', () => {
+    /** The grouped book, framed with instance rows and the focus the rail's last press recorded. */
+    function framedView(rows: PhraseInstanceRow[] | null, activePhraseId: string | null) {
+        return fixtureView({ phrase: groupedPhraseView('s1'), phraseInstances: rows, activePhraseId });
+    }
+
+    /**
+     * EVERY pane heading in the frame, in DOM order. The pane's root carries `summary-overview`, so a rename that
+     * leaked into a nested row would show up as a second entry rather than hide behind the first match.
+     */
+    const headings = (container: HTMLElement) =>
+        Array.from(container.querySelectorAll<HTMLElement>('[data-testid="summary-overview"] .sv-pane-title')).map(
+            (node) => node.textContent ?? ''
+        );
+
+    it('titles the Overview after the focused instance, and after the phrase ID with no focused row', () => {
+        const rows = fixturePhraseInstances();
+
+        const focused = render(<SummaryOverviewPane view={framedView(rows, 'ph_summary_2')} />);
+
+        expect(headings(focused.container)).toEqual(['Summary 2']);
+
+        // No focus: the PHRASE ID, which is the word the rail row above prints. `Summary` was the catalog's title,
+        // and it is the heading this pane hardcoded — pinned here as the absence the fix is about.
+        const unfocused = render(<SummaryOverviewPane view={framedView(rows, null)} />);
+
+        expect(headings(unfocused.container)).toEqual(['summary']);
+
+        // An empty focus is the same state, spelled the way `state.ts` can spell it after a cleared `?phrase=`.
+        expect(headings(render(<SummaryOverviewPane view={framedView(rows, '')} />).container)).toEqual(['summary']);
+    });
+
+    it('prints an instance label the Author renamed, verbatim and trimmed, as the heading', () => {
+        // The label is the projection's string; the pane adds nothing to it and takes nothing off. `plain` keeps the
+        // shared list's `Summary 2` so the two rows are still distinguishable under the renamed one.
+        const rows = fixturePhraseInstances().map((row) =>
+            row.id === 'ph_summary_1' ? { ...row, label: '  the salt road  ' } : row
+        );
+
+        expect(headings(render(<SummaryOverviewPane view={framedView(rows, 'ph_summary_1')} />).container)).toEqual([
+            'the salt road'
+        ]);
+
+        // A row the Author never named states the phrase it is a copy of, not the desk's spelling of an ordinal.
+        const unnamed = fixturePhraseInstances().map((row) => (row.id === 'ph_summary_2' ? { ...row, label: '' } : row));
+
+        expect(headings(render(<SummaryOverviewPane view={framedView(unnamed, 'ph_summary_2')} />).container)).toEqual([
+            'summary'
+        ]);
+    });
+
+    it('keeps two instances of one kind on their own names, because the lookup is by row ID', () => {
+        const rows = fixturePhraseInstances();
+        const first = render(<SummaryOverviewPane view={framedView(rows, 'ph_summary_1')} />);
+
+        expect(headings(first.container)).toEqual(['Summary 1']);
+
+        const second = render(<SummaryOverviewPane view={framedView(rows, 'ph_summary_2')} />);
+
+        expect(headings(second.container)).toEqual(['Summary 2']);
+    });
+
+    it('refuses to borrow another kind’s focused row, and never prints the catalog title', () => {
+        const rows = fixturePhraseInstances();
+
+        // `activePhraseId` is ONE row per Story across all kinds, so a Plotlines focus must not relabel the Summary
+        // pane with `Plotlines 3` — and it must not fall back to the kind's title either.
+        for (const rowId of ['ph_plotlines_1', 'ph_plotlines_3']) {
+            expect(headings(render(<SummaryOverviewPane view={framedView(rows, rowId)} />).container)).toEqual([
+                'summary'
+            ]);
+        }
+
+        // The defect, as an absence: the heading element does not say `Summary` in any of the fallback states.
+        const { container } = render(<SummaryOverviewPane view={framedView(rows, null)} />);
+
+        expect(headings(container)).not.toContain('Summary');
     });
 });

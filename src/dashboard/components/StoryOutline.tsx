@@ -32,7 +32,7 @@
 // like any other leaf — and it navigates as `{panel:<phrase>, ref: phraseSeedRef()}`, the same ref-on-a-panel shape
 // a Summary group and a chapter entry use. Nothing in the rail offers a `panel:'seed'` selection any more.
 //
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
     STORY_FOLDERS,
     STORY_KNOWLEDGE,
@@ -42,11 +42,11 @@ import {
     // U-25 — the Seed row's synthetic ref: the rail builds the row from it and the pane routes on it, so neither
     // side ever writes the bare string.
     phraseSeedRef,
-    // T4 (AC2b) — the rail's PHRASE LIST is now `railPhraseSpecs(catalog)`: the numbered presets, then the
-    // workspace's custom rows in catalog order. Presets never come off the wire (their numbers are product
-    // vocabulary), customs never come from the desk (only `GET /phrases` knows them), and this one call is
-    // where those two halves join — so the row, its pane and the directive bar all read the same list.
-    railPhraseSpecs,
+    // WORKSPACE (2026-11-29) — the rail's PHRASE LIST is `railPhraseTree` below, and its FALLBACK list is
+    // `story-nav.railPhraseSpecs`, which answers the three presets whatever `GET /phrases` says. The presets never
+    // come off the wire (they are product vocabulary) and the workspace's custom rows never come onto the rail (the
+    // desk ships three kinds), so the catalog no longer joins a second half to the rail list — it feeds the start
+    // form's kind list instead. The import is gone because nothing here calls it any more.
     // S2 (2026-11-29) - THE RAIL IS A TREE OF INSTANCES. `railPhraseTree` nests each instance under the instance ITS
     // SEED CAME FROM (`parent_phrase_id`), `flattenPhraseTree` hands the rail one array in visual order with the depth
     // each row renders at, `phraseLabel` is the ONE spelling of a row's name (the projection's `label`, verbatim), and
@@ -71,7 +71,7 @@ import {
     summaryRevisionRef,
     summaryRevisions
 } from './story-nav';
-import type { StoryAttention, StoryPhraseKey, StorySelection, SummaryRevisionEntry } from './story-nav';
+import type { StoryAttention, StoryPhraseKey, StoryPhraseSpec, StorySelection, SummaryRevisionEntry } from './story-nav';
 // T4 (AC2) — the WORKSPACE phrase catalog travels to the rail as the wire rows themselves: the rail flags
 // customs off `custom`, the add form sends `PhraseCreateInput` untouched, and nothing in between reshapes
 // what the server owns.
@@ -84,6 +84,9 @@ import {
     // different parents for the same book.
     focusedPhraseInstanceId,
     phraseInstancesRead,
+    // C3 (2026-11-29) — the three kinds the desk ships: the "+ new phrase" form's KIND list is this trio, filtered
+    // out of the catalog, so a pre-upgrade workspace's legacy custom row cannot become a fourth start option.
+    isPresetPhraseKind,
     phraseSeedCandidateLabel,
     phraseSeedCandidates,
     groupLockActorLabel,
@@ -489,143 +492,17 @@ function attentionClass(attention: StoryAttention | undefined): string {
 }
 
 /**
- * T4 (AC2a) — THE ADD-PHRASE FORM, folded into the rail beside the phrase rows it adds to.
+ * WORKSPACE LABEL (2026-11-30) — THE NAME TO PUT IN THE FIELD, or `''` for a row nobody named.
  *
- * WHY IT LIVES UNDER `Phrases` AND NOT IN A SETTINGS PANE: the Author adds a phrase while looking at the
- * pipeline, and the rail is where a new row must appear — the form's result is visible one read later, in
- * the list it sits under. The toggle keeps the rail a navigator at rest; the form only exists while open.
- *
- * WHY THE CLIENT-SIDE CHECKS AND NOT JUST THE SERVER'S: `POST /phrases` owns the final word on a collision,
- * but the two refusals the desk can see coming — a blank name, and a key that already has a rail row —
- * would otherwise cost a round-trip and a store error line that has since scrolled away. The check reads
- * `existingKeys` (the caller's rail keys: presets AND catalog rows), so the sentence the form prints is
- * about the row the Author can SEE, not about a wire rule they cannot.
- *
- * WHY `onSubmit` IS ASYNC-AWARE BUT NOT AWAITED: the shell's verb is the store's own (it refreshes the
- * catalog slot on success and files refusals in its error line); the form's job ends at the press, and a
- * pending promise here would duplicate `mutate`'s busy accounting (P8's one-line discipline).
+ * `spec.label` is the row's EFFECTIVE display name off the wire (`api.ts:PhraseInstanceRow.label`): the Author's
+ * trimmed label, or the phrase `key` when the row is unlabeled. Prefilling that fallback would turn "I never named
+ * this row" into a stored name equal to the id, so a label that IS the key pre-fills blank — the rail prints the same
+ * word either way, and the unlabeled state stays something the Author can still arrive at by leaving the box empty.
  */
-function AddPhraseForm({
-    existingKeys,
-    onSubmit
-}: {
-    existingKeys: string[];
-    onSubmit: (input: PhraseCreateInput) => void;
-}) {
-    const [open, setOpen] = useState(false);
-    const [key, setKey] = useState('');
-    const [title, setTitle] = useState('');
-    const [description, setDescription] = useState('');
-    const [error, setError] = useState<string | undefined>(undefined);
+function namedLabel(phrase: StoryPhraseSpec): string {
+    const label = (phrase.label ?? '').trim();
 
-    const reset = (): void => {
-        setKey('');
-        setTitle('');
-        setDescription('');
-        setError(undefined);
-    };
-
-    const submit = (): void => {
-        const k = key.trim();
-        const t = title.trim();
-
-        if (k.length === 0 || t.length === 0) {
-            setError('a phrase needs a key and a title');
-
-            return;
-        }
-
-        if (existingKeys.includes(k)) {
-            setError('that key already has a row on the rail');
-
-            return;
-        }
-
-        const d = description.trim();
-
-        onSubmit({ key: k, title: t, ...(d.length > 0 ? { description: d } : {}) });
-        reset();
-        setOpen(false);
-    };
-
-    if (!open) {
-        return (
-            <div className="outline-add">
-                <button
-                    type="button"
-                    className="outline-add-toggle"
-                    data-testid="outline-add-phrase"
-                    title="add a custom phrase to this workspace"
-                    onClick={() => setOpen(true)}
-                >
-                    + phrase
-                </button>
-            </div>
-        );
-    }
-
-    return (
-        <form
-            className="outline-add-form"
-            data-testid="outline-add-phrase-form"
-            onSubmit={(event) => {
-                event.preventDefault();
-                submit();
-            }}
-        >
-            <label className="outline-add-field">
-                <span className="outline-add-label">key</span>
-                <input
-                    className="outline-add-input"
-                    data-testid="outline-phrase-key"
-                    value={key}
-                    onChange={(event) => setKey(event.target.value)}
-                    placeholder="world-bible"
-                />
-            </label>
-            <label className="outline-add-field">
-                <span className="outline-add-label">title</span>
-                <input
-                    className="outline-add-input"
-                    data-testid="outline-phrase-title"
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
-                    placeholder="World Bible"
-                />
-            </label>
-            <label className="outline-add-field">
-                <span className="outline-add-label">description</span>
-                <input
-                    className="outline-add-input"
-                    data-testid="outline-phrase-description"
-                    value={description}
-                    onChange={(event) => setDescription(event.target.value)}
-                    placeholder="what this phrase is for (optional)"
-                />
-            </label>
-            {error ? (
-                <p className="outline-add-error" data-testid="outline-add-phrase-error">
-                    {error}
-                </p>
-            ) : null}
-            <div className="outline-add-actions">
-                <button type="submit" className="button" data-testid="outline-phrase-create">
-                    Add
-                </button>
-                <button
-                    type="button"
-                    className="button button--ghost"
-                    data-testid="outline-phrase-cancel"
-                    onClick={() => {
-                        reset();
-                        setOpen(false);
-                    }}
-                >
-                    Cancel
-                </button>
-            </div>
-        </form>
-    );
+    return label.length === 0 || label === String(phrase.key) ? '' : label;
 }
 
 export interface StoryOutlineProps {
@@ -640,15 +517,15 @@ export interface StoryOutlineProps {
      */
     phrases?: PhraseCatalogEntry[] | null;
     /**
-     * T4 (AC2a) — the ADD verb, `state.ts:createPhrase` bound by the shell. Absent means this host wires no
-     * phrase authoring, and the rail renders no form: the rail stays a navigator, and the form appears only
-     * where a real `POST /phrases` stands behind it.
+     * T4 (AC2a) / WORKSPACE (2026-11-29) — the ADD verb (`state.ts:createPhrase`). The rail NO LONGER RENDERS THE
+     * FORM: the phrase kinds are the three the platform ships, so nothing on the rail POSTs a new kind. The prop
+     * stays because the store verb and the wire route stay, and a host that wires it costs the rail nothing.
      */
     onCreatePhrase?: (input: PhraseCreateInput) => void;
     /**
-     * T4 (AC2c) — the REMOVE verb for CUSTOM rows only (`state.ts:removePhrase`). The rail renders the
-     * affordance beside custom rows and never beside a preset, because a preset is not a deletable row —
-     * the wire would refuse it, and the desk does not offer a press it knows is a refusal.
+     * T4 (AC2c) / WORKSPACE (2026-11-29) — the REMOVE verb for CUSTOM rows (`state.ts:removePhrase`). Same state as
+     * the add: no affordance is rendered, because a preset is not a deletable row and there are no custom rows left
+     * for the rail to list.
      */
     onRemovePhrase?: (key: string) => void;
     /**
@@ -662,16 +539,29 @@ export interface StoryOutlineProps {
      * only ever offers a press a real verb stands behind.
      */
     onStartPhrase?: (key: string, input: PhraseStartInput) => void;
+    /**
+     * WORKSPACE LABEL (2026-11-30) — NAME ONE INSTANCE (`state.ts:renamePhrase`, `PATCH
+     * /stories/:id/phrases/:phraseId/label`). The rail's row is where the Author is standing when they decide a row
+     * deserves a better name, so the affordance hangs off the row itself — and it hangs off a STARTED row only,
+     * because only a started row exists on the server as a row with a label field to write. An unstarted kind
+     * placeholder shows no control rather than a control that would write nothing.
+     *
+     * `label` is what to store, already trimmed by the caller, and `''` is the Author CLEARING the name (the row
+     * falls back to its phrase id). Absent means the host wires no rename, and the rail renders no affordance —
+     * the standing rule that the rail only ever offers a press a real verb stands behind.
+     */
+    onRenamePhrase?: (phraseId: string, label: string) => void;
 }
 
 /**
  * S2 (2026-11-29) — "+ new phrase": START AN INSTANCE OF A KIND THIS BOOK ALREADY HAS.
  *
- * WHY IT IS NOT THE FORM ABOVE IT. `+ phrase` (`AddPhraseForm`) adds a phrase KIND to the WORKSPACE (`POST /phrases`),
- * and its rows are catalog data every book shares. This one starts a ROW of a kind this Story already has
- * (`POST /stories/:id/phrases/:key/start`), which is the act the Author asked for: "There could be dozens of summary
- * going", and "from Summary 1, Summary 2, users can sample out Plotline 1, Plotline 2". Two verbs, two routes, and the
- * rail shows them as two controls so a press is never ambiguous.
+ * WHY IT IS THE ONLY PHRASE FORM LEFT ON THE RAIL. `+ phrase` (`AddPhraseForm`) used to sit above it and added a
+ * phrase KIND to the WORKSPACE (`POST /phrases`), whose rows were catalog data every book shares. The Workspace
+ * upgrade fixed the kinds at three, so that form is gone and this one is the phrase act the rail offers: it starts
+ * a ROW of a kind this workspace already has (`POST /stories/:id/phrases/:key/start`), which is the act the Author
+ * asked for: "There could be dozens of summary going", and "from Summary 1, Summary 2, users can sample out
+ * Plotline 1, Plotline 2".
  *
  * THE TWO ARMS, and they are the route's own two arms:
  *   - a DOWNSTREAM instance from a picked parent: `source:'phrase'` + `from_phrase_id`, where the options are the
@@ -680,6 +570,14 @@ export interface StoryOutlineProps {
  *     cannot offer different parents for the same book); and
  *   - a NEW instance seeded from outside the tree: no parent, `source:'custom'` and the Author's pasted text.
  *
+ * THE NAME, AND WHY IT IS ASKED HERE (WORKSPACE LABEL, 2026-11-30). The third field is an OPTIONAL `label`, and it is
+ * the row's own name: "users can label each phrase instance, and unlabeled instances display phrase ID". Asking at the
+ * Start is the cheap moment — the row is being made, and an Author naming a row while they make it never has to find a
+ * rename control afterwards. It is OPTIONAL IN BOTH DIRECTIONS: a blank box sends NO `label` key (the route's unlabeled
+ * state is an omitted field, not `''`), and a row started without a name displays its phrase key until the Author names
+ * it later from the row itself (`InstanceLabelEditor`, same route). Two rows of one kind can carry two names; the name
+ * is per instance and never per kind.
+ *
  * WHY NO `vector_hash` HERE. A picked parent's COMPILED RESULT is one combination of its groups, and the list of clean
  * combinations is U3's surface, not the rail's. The desk therefore names the instance and lets the route take its
  * current compiled vector — which is the same thing the handoff button has always done — rather than inventing a hash
@@ -687,56 +585,78 @@ export interface StoryOutlineProps {
  *
  * The client-side guard mirrors the route rather than replacing it: an empty pasted Seed is a 409 the Author can see
  * coming, and the desk says so before the round-trip (the `AddPhraseForm` discipline).
+ *
+ * THE OPEN STATE IS NOT HERE. WORKSPACE LABEL (2026-11-30) moved the `+` trigger next to the `Phrases` heading, which
+ * is the row-list's own header (`StoryOutline`), so this component is the OPENED form and nothing else: the rail owns
+ * whether it is on screen (`startOpen`) and hands `onClose` for both the Cancel press and a start that landed. The form
+ * still sits in the rail rather than in a modal — it is rail furniture, in the rail's measure, and it grows the tree
+ * underneath the heading it belongs to.
  */
 function InstanceStartForm({
     catalog,
     instances,
+    onClose,
     onStart
 }: {
     /** The workspace's phrase kinds (`GET /phrases`), in catalog order. */
     catalog?: PhraseCatalogEntry[] | null;
     /** THIS Story's instance rows — the seed-source candidates. Absent means unread, and the form offers only its paste arm. */
     instances?: PhraseInstanceRow[] | null;
+    /** Closes the form: the Cancel press, and a Start whose body left for the server. */
+    onClose: () => void;
     onStart: (key: string, input: PhraseStartInput) => void;
 }) {
-    const [open, setOpen] = useState(false);
     // The kind being started, and the instance its Seed comes from ('' = "a Seed I paste here").
     const [kind, setKind] = useState('');
     const [fromId, setFromId] = useState('');
     const [seed, setSeed] = useState('');
+    // WORKSPACE LABEL (2026-11-30) — the row's name, as typed. Blank is "no name yet", not a name of `''`.
+    const [label, setLabel] = useState('');
     const [error, setError] = useState<string | undefined>(undefined);
 
-    // The kinds on offer are the CATALOG's enabled rows in catalog order — never a desk list. A kind the server adds
-    // appears here with no desk change (P15), which is the same reason the rail's spawn target reads `order`.
+    // C3 / W-DESK (2026-11-29) — THE KINDS ON OFFER ARE THE THREE PRESETS, not the catalog. This used to be "every
+    // enabled catalog row in catalog order", which is the rule that let a workspace's legacy custom lane reach an
+    // Author as a fourth option: pressing Start on it made another row of a kind the desk no longer lists, pans, or
+    // judges, so the create produced exactly the blank surface C3 is about. The catalog still decides WHICH of the
+    // three this build has (P15 — a server without a kind offers no option for it) and still supplies the row's own
+    // `title` and `seed_source`; the filter only removes the kinds that are not presets. `PHRASE` order stays the
+    // catalog's, so a server that re-orders its rows re-orders the select.
     const kinds = (catalog ?? [])
-        .filter((row) => row.enabled !== false)
+        .filter((row) => row.enabled !== false && isPresetPhraseKind(row.key))
         .sort((left, right) => left.order - right.order);
     const pickedKind = kinds.find((row) => row.key === kind) ?? kinds[0];
     const pickedKey = pickedKind?.key ?? '';
-    // The parents this kind may seed from: upstream by catalog order, and only an instance with a compiled result to
-    // hand on (signed off, or itself seeded from a compiled result). A Summary — the tree's root kind — has none, which
-    // is why its arm is the pasted Seed and not an empty select.
-    const parents = phraseSeedCandidates(
-        instances,
-        pickedKey === '' ? undefined : { key: pickedKey, order: pickedKind?.order ?? 0 }
-    );
+    // The parents this kind may seed from.
+    //
+    // WORKSPACE (2026-11-29) — EVERY other phrase in this workspace that has text to hand on, whatever its kind. The
+    // rule used to be a lineage rule (upstream by catalog `order`, and only a row with a compiled result), which is
+    // what made a Summary offer an empty select. The upgrade removed the lineage: "a Phrase takes its Seed from any
+    // other Phrase, regardless of the kind", and the Author's own pasted text stays the other arm. `phraseSeedCandidates`
+    // is the one place that decides it, so the rail, the Seed pane and the handoff card cannot offer different parents
+    // for one book.
+    const parents = phraseSeedCandidates(instances);
     const pickedParent = parents.find((row) => row.id === fromId);
     const pasting = pickedParent === undefined;
-    // D-7 / AC7 — THE ARMS ARE THE CATALOG'S, NOT THE PANE'S. `PhraseCatalogEntry.seed_source` says how this kind's
-    // Seed arrives: `'supplied'` means the Start body carries it (the Author's pasted text, or an upstream
-    // instance's compiled result), and `'derived'` means the SERVER COMPOSES it at the Start — Phrase ③'s Seed is
-    // the compiled Summary plus every chapter's headings, beats and guardrails
-    // (`server/phrase/narrative.ts:narrativeSeedOf`). The route refuses `source:'custom'` and `source:'phrase'` on
-    // a derived definition with a 400, so offering either arm was a button whose only honest outcome was an error
-    // sentence. The gate reads the catalog row, which is the same field the crew's own start rule reads — a
-    // phrase-name branch here would be a second authority, and it would be wrong for the next custom kind the
-    // workspace adds with `seed_source:'supplied'`.
+    // D-7 / AC7 — WHAT THE CATALOG SAYS ABOUT THIS KIND'S SEED. `PhraseCatalogEntry.seed_source` says how this kind's
+    // Seed arrives by DEFAULT: `'supplied'` means the Start body carries it (the Author's pasted text, or another
+    // phrase's text), and `'derived'` means the SERVER COMPOSES it at the Start — Phrase ③'s Seed is the compiled
+    // Summary plus every chapter's headings, beats and guardrails (`server/phrase/narrative.ts:narrativeSeedOf`).
+    //
+    // WORKSPACE (2026-11-29) — THE FLAG IS A NOTE NOW, NOT A GATE. It used to hide both arms, and that is the
+    // surface this upgrade retires: an Author who can read the Seed of any phrase must be able to SEED from any
+    // phrase, including one the crew would otherwise compose for them. Both arms therefore render for every kind.
+    // C5 (2026-11-29) CLOSES THE CAVEAT THAT USED TO SIT HERE. The desk hedged that the route might still answer
+    // `source:'custom'`/`source:'phrase'` on a `'derived'` definition with a 400; it does not. `routes.ts` (S3) lets
+    // the KIND choose no arms — an explicit text or parent wins on a derived definition, and only the default press
+    // reads the definition — so the two arms here are presses the server takes, and what stays a refusal is an empty
+    // Seed: blank `text` is the 400, and the form refuses the press before sending it.
     const derived = pickedKind?.seed_source === 'derived';
 
     const reset = (): void => {
         setKind('');
         setFromId('');
         setSeed('');
+        setLabel('');
         setError(undefined);
     };
 
@@ -748,16 +668,21 @@ function InstanceStartForm({
         }
 
         const text = seed.trim();
+        // WORKSPACE LABEL (2026-11-30) — the name rides the body ONLY when the Author typed one. The route's
+        // unlabeled state is an OMITTED `label`, so a blank box sends no key rather than `label: ''`, and every
+        // existing pin on the three Seed arms stays byte-identical.
+        const named = label.trim();
+        const labelBody = named.length === 0 ? {} : { label: named };
 
-        // D-7 / AC7 — a DERIVED KIND HAS NO ARM TO FILL. `source:'compiled'` is the route's default and the only
-        // one a `'derived'` definition accepts (`routes.ts:PhraseStartBody` reads `source`/`text`/`from_phrase_id`,
-        // and the start rule refuses `custom` and `phrase` on a derived kind), so the press sends an empty input
-        // and the client sends the compiled arm. Whatever the Author typed into a field this kind cannot read is
-        // dropped rather than carried into a body the route would answer with a 400.
-        if (derived) {
-            onStart(pickedKey, {});
+        // D-7 / AC7 — A DERIVED KIND STILL HAS THE COMPILED ARM as its default, and it is the ONLY arm the route
+        // answers with an empty body. `source:'compiled'` is the route's default (`routes.ts:PhraseStartBody` reads
+        // `source`/`text`/`from_phrase_id`), so a press that picked no parent and pasted no text sends the empty
+        // input and the crew composes the Seed. The moment the Author picks or pastes, the press becomes one of the
+        // two supplied arms below — which is the move this upgrade opened up on a derived kind.
+        if (derived && pickedParent === undefined && text.length === 0) {
+            onStart(pickedKey, { ...labelBody });
             reset();
-            setOpen(false);
+            onClose();
 
             return;
         }
@@ -771,31 +696,19 @@ function InstanceStartForm({
         onStart(pickedKey, {
             ...(pickedParent === undefined
                 ? { source: 'custom', text }
-                : { source: 'phrase', from_phrase_id: pickedParent.id })
+                : { source: 'phrase', from_phrase_id: pickedParent.id }),
+            ...labelBody
         });
         reset();
-        setOpen(false);
+        onClose();
     };
-
-    if (!open) {
-        return (
-            <div className="outline-add">
-                <button
-                    type="button"
-                    className="outline-add-toggle"
-                    data-testid="outline-start-instance"
-                    title="start another phrase of this Story - a new Summary from a pasted Seed, or a downstream phrase from one you pick"
-                    onClick={() => setOpen(true)}
-                >
-                    + new phrase
-                </button>
-            </div>
-        );
-    }
 
     return (
         <form
             className="outline-add-form"
+            // The `+` in the `Phrases` heading points here by id while this form is mounted (`aria-controls`), which is
+            // why the id and the test id name the same thing: one handle for the machine and one for the test.
+            id="outline-start-instance-form"
             data-testid="outline-start-instance-form"
             onSubmit={(event) => {
                 event.preventDefault();
@@ -822,48 +735,65 @@ function InstanceStartForm({
                     ))}
                 </select>
             </label>
-            {/* D-7 / AC7 — THE ARMS THE KIND CAN ACTUALLY TAKE. On a derived kind neither the parent select nor the
-                paste field is an option the route accepts, so neither is rendered: a disabled control would still
-                promise an act, and a hidden one the Author cannot explain is worse than a line that says what the
-                crew does instead. On every other kind the two arms stay exactly as they were. */}
+            {/* D-7 / AC7 — THE ARMS, RENDERED FOR EVERY KIND. A `'derived'` kind used to hide both, because the
+                route composes that Seed itself; the Workspace upgrade asks the opposite question — an Author may
+                seed ANY phrase from ANY other phrase — so the picker and the paste field are on screen whatever the
+                catalog row says, and the composed Seed stays reachable as the default press (no pick, no paste).
+                C5 (2026-11-29) removed the older pair of comments above this one, which still described the route as
+                refusing both arms on a derived kind; the note below keeps the crew's own path visible instead of
+                hiding it, and it is the only claim about the kind the form makes. */}
             {derived ? (
                 <p className="outline-add-note" data-testid="outline-instance-derived-note">
-                    This phrase writes its own Seed from the signed-off work above it, in the order the crew composes it
-                    — there is nothing to paste and nothing to pick.
+                    This phrase writes its own Seed from the signed-off work above it, in the order the crew composes
+                    it — pick a phrase below to seed it from another one, or paste a Seed of your own.
                 </p>
-            ) : (
-                <>
-                    <label className="outline-add-field">
-                        <span className="outline-add-label">Seed from</span>
-                        <select
-                            className="outline-add-input"
-                            data-testid="outline-instance-parent"
-                            value={pickedParent?.id ?? ''}
-                            onChange={(event) => setFromId(event.target.value)}
-                        >
-                            <option value="">a Seed I paste here</option>
-                            {parents.map((row) => (
-                                <option key={row.id} value={row.id}>
-                                    {phraseSeedCandidateLabel(row)}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    {pasting ? (
-                        <label className="outline-add-field">
-                            <span className="outline-add-label">Seed</span>
-                            <textarea
-                                className="outline-add-input"
-                                data-testid="outline-instance-seed"
-                                rows={4}
-                                value={seed}
-                                onChange={(event) => setSeed(event.target.value)}
-                                placeholder="the Seed this phrase starts from"
-                            />
-                        </label>
-                    ) : null}
-                </>
-            )}
+            ) : null}
+            <label className="outline-add-field">
+                <span className="outline-add-label">Seed from</span>
+                <select
+                    className="outline-add-input"
+                    data-testid="outline-instance-parent"
+                    value={pickedParent?.id ?? ''}
+                    onChange={(event) => setFromId(event.target.value)}
+                >
+                    <option value="">a Seed I paste here</option>
+                    {parents.map((row) => (
+                        <option key={row.id} value={row.id}>
+                            {phraseSeedCandidateLabel(row)}
+                        </option>
+                    ))}
+                </select>
+            </label>
+            {pasting ? (
+                <label className="outline-add-field">
+                    <span className="outline-add-label">Seed</span>
+                    <textarea
+                        className="outline-add-input"
+                        data-testid="outline-instance-seed"
+                        rows={4}
+                        value={seed}
+                        onChange={(event) => setSeed(event.target.value)}
+                        placeholder="the Seed this phrase starts from"
+                    />
+                </label>
+            ) : null}
+            {/* WORKSPACE LABEL (2026-11-30) — THE NAME, ASKED ONCE AT THE START. Optional in every sense: an empty box
+                sends no `label` key and the new row displays its phrase id (`summary`, `plotlines`, `narrative`) until
+                the Author names it — from this box or from the row's own rename control afterwards. The placeholder is
+                the fallback spelled out, so the Author learns what "leave it blank" does without reading a manual, and
+                the label travels as `PhraseStartInput.label` (the route trims it). */}
+            <label className="outline-add-field">
+                <span className="outline-add-label">Label (optional)</span>
+                <input
+                    className="outline-add-input"
+                    data-testid="outline-instance-label"
+                    value={label}
+                    autoComplete="off"
+                    placeholder={`blank shows “${pickedKey || 'phrase'}”`}
+                    title="this row’s own name. Leave it blank and the rail shows the phrase id until you name the row from its own label control."
+                    onChange={(event) => setLabel(event.target.value)}
+                />
+            </label>
             {error ? (
                 <p className="outline-add-error" data-testid="outline-start-instance-error">
                     {error}
@@ -879,8 +809,110 @@ function InstanceStartForm({
                     data-testid="outline-instance-cancel"
                     onClick={() => {
                         reset();
-                        setOpen(false);
+                        onClose();
                     }}
+                >
+                    Cancel
+                </button>
+            </div>
+        </form>
+    );
+}
+
+/**
+ * WORKSPACE LABEL (2026-11-30) — THE RAIL'S RENAME FIELD, one per STARTED instance row.
+ *
+ * WHY INLINE AND NOT A DIALOG. The rail already runs its one form in place — `InstanceStartForm` is rail furniture, not
+ * a modal — and a label is one line of text about the row under the cursor, not a document. A dialog would cost the
+ * Author a context switch to change six characters, and the desk's only modal (`TopBar`'s crew status) carries a LIST,
+ * not a field. So this is the smallest thing that is still a real control: a labelled input, a Save, a Cancel, and
+ * Escape meaning Cancel.
+ *
+ * THE PRE-FILL IS THE NAME, NOT THE FALLBACK. `row.label` is the effective display name the projection answers — the
+ * Author's trimmed label, or the phrase `key` when nobody named the row (`api.ts:PhraseInstanceRow.label`). Prefilling
+ * `summary` into a row the Author never named would mean the next Save stores the word "summary" as a NAME, and the
+ * row would stop being unlabeled by an accident of focus. So a label that equals the key pre-fills blank, which reads
+ * the same on the rail either way (both print the id) and keeps "unlabeled" a state the Author can still reach.
+ *
+ * BLANK SAVES, AND BLANK IS THE CLEAR. Unlike the Seed guard on the Start form, an empty label is a legal body here
+ * (`PhraseLabelInput` — `''` removes the name and the row falls back to its id), so nothing refuses the press. The
+ * note under the box says so, because the difference between "clear this" and "you forgot this" is the whole question
+ * about an empty field.
+ *
+ * THE WRITE CLOSES THE FIELD IMMEDIATELY. `state.ts:renamePhrase` commits the row the route answered and re-reads the
+ * instance list, so the rail's row re-renders with the new name (or the id) in the same frame — leaving the field open
+ * with the old text would be the rail disagreeing with a write it just made.
+ */
+function InstanceLabelEditor({
+    rowId,
+    phraseKey,
+    initial,
+    onRename,
+    onClose
+}: {
+    /** THE address — the instance row's id, never its kind. */
+    rowId: string;
+    /** The row's phrase kind, shown as the fallback the Author gets when they save a blank. */
+    phraseKey: string;
+    /** The name to edit: the stored label, or `''` for a row nobody named. */
+    initial: string;
+    onRename: (phraseId: string, label: string) => void;
+    onClose: () => void;
+}) {
+    const [draft, setDraft] = useState(initial);
+    // THE FIELD TAKES THE KEYBOARD when it opens: the Author pressed a control to get here, and a rename they have to
+    // click twice (once to open, once into the box) is a rename with an extra step.
+    const input = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        input.current?.focus();
+    }, []);
+
+    const save = (): void => {
+        onRename(rowId, draft.trim());
+        onClose();
+    };
+
+    return (
+        <form
+            className="outline-rename-form"
+            data-testid={`outline-rename-form-${rowId}`}
+            onSubmit={(event) => {
+                event.preventDefault();
+                save();
+            }}
+            // Escape is Cancel, not Save: an abandoned rename must not send half a name.
+            onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    onClose();
+                }
+            }}
+        >
+            <label className="outline-add-field">
+                <span className="outline-add-label">Label</span>
+                <input
+                    ref={input}
+                    className="outline-add-input"
+                    data-testid={`outline-rename-input-${rowId}`}
+                    value={draft}
+                    autoComplete="off"
+                    placeholder={`the name this row shows — blank shows “${phraseKey}”`}
+                    onChange={(event) => setDraft(event.target.value)}
+                />
+                <span className="outline-add-note" data-testid={`outline-rename-note-${rowId}`}>
+                    {`blank shows the phrase id (“${phraseKey}”); a name is this row’s alone, never its kind’s.`}
+                </span>
+            </label>
+            <div className="outline-add-actions">
+                <button type="submit" className="button" data-testid={`outline-rename-save-${rowId}`}>
+                    Save
+                </button>
+                <button
+                    type="button"
+                    className="button button--ghost"
+                    data-testid={`outline-rename-cancel-${rowId}`}
+                    onClick={onClose}
                 >
                     Cancel
                 </button>
@@ -902,7 +934,8 @@ export function StoryOutline({
     phrases,
     onCreatePhrase,
     onRemovePhrase,
-    onStartPhrase
+    onStartPhrase,
+    onRenamePhrase
 }: StoryOutlineProps) {
     // U-21 — the phrases the Author has folded away. A Set of KEYS (not a boolean per phrase, not indices):
     // empty means every phrase is expanded, which is the default the rail had before this existed, so no
@@ -915,6 +948,19 @@ export function StoryOutline({
     // kind: two Summary instances are two rows, and folding "Summary 1" must not fold "Summary 2" behind it. A
     // kind-level row (no instance read yet) still folds by its key, which is the address it always had.
     const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set<string>());
+
+    // WORKSPACE LABEL (2026-11-30) — THE START FORM'S OPEN STATE LIVES HERE NOW, because its trigger does: the `+` sits
+    // in the `Phrases` heading below, in the row-list's own header, and `InstanceStartForm` is only the opened form.
+    // (It used to be state inside that component, with the `+ new phrase` toggle under the tree — the position the
+    // request moves.) The rail still renders the form inline, at the foot of the phrase group where the tree it grows
+    // is drawn; only the control that opens it moved.
+    //
+    // THE RENAME FIELD, same reason: ONE row is being named at a time, addressed by its ROW ID, and a refetch does not
+    // reset it (a poll landing under an open rename must not eat the Author's half-typed name) — the same discipline as
+    // the fold state above. Both hooks sit BEFORE the `!view` early return below, or the hook order would change
+    // between the loading and loaded renders and React would drop the state.
+    const [startOpen, setStartOpen] = useState(false);
+    const [renameRowId, setRenameRowId] = useState<string | null>(null);
 
     // Immutable toggle: a NEW Set each time, otherwise React sees the same reference and never re-renders,
     // and the fold would look broken. Unknown keys are simply absent, so a phrase is always expandable.
@@ -1010,7 +1056,37 @@ export function StoryOutline({
                 The row moved DOWN into every phrase's own children list (`seedChild`), where its pane can answer
                 about THAT phrase's text — `story.idea` under Phrase ①, the copied Seed under Phrase ②. */}
             <div className="outline-group">
-                <h2 className="outline-heading">Phrases</h2>
+                {/* PHRASES, AND THE ONE PRESS THAT GROWS IT (2026-11-30) — the `+` sits in the heading, immediately to
+                    the right of the word it acts on, and the old `+ new phrase` control at the foot of the rail is gone.
+                    The request named the position: adding a phrase belongs beside the heading that names the list, not
+                    three scrolls below its last row. The press is unchanged (`onStartPhrase` →
+                    `POST /stories/:id/phrases/:key/start`), the opened form is unchanged, and it still renders inline in
+                    the rail at the foot of the tree it grows — rail furniture, not a modal.
+
+                    A bare `+` is the whole visual, and the accessible name carries the words: `aria-label`/`title` both
+                    say "New phrase", because a plus with no name is a symbol a screen reader reads as punctuation. It
+                    renders ONLY when the host wires a start verb — the rail offers no press with no route behind it
+                    (`onCreatePhrase`'s standing rule), and with no verb there is nothing to add and no `+` to click. */}
+                <div className="outline-heading-row">
+                    <h2 className="outline-heading">Phrases</h2>
+                    {onStartPhrase !== undefined ? (
+                        <button
+                            type="button"
+                            className="outline-heading-add"
+                            data-testid="outline-start-instance"
+                            aria-label="New phrase"
+                            aria-expanded={startOpen}
+                            // The IDREF rides the form (`id="outline-start-instance-form"`), and is omitted while the
+                            // form is unmounted — a pointer at an id that is not in the DOM is the dangling-IDREF rule
+                            // the phrase headers already follow (see `aria-controls` on a folded phrase below).
+                            aria-controls={startOpen ? 'outline-start-instance-form' : undefined}
+                            title="New phrase — start another phrase of this Story: a new Summary from a pasted Seed, or a downstream phrase from one you pick"
+                            onClick={() => setStartOpen(true)}
+                        >
+                            +
+                        </button>
+                    ) : null}
+                </div>
                 <ol className="outline-phases">
                     {railRows.map(({ node, depth }) => {
                         // The row's spec: an INSTANCE row (id, projected `label`, lineage edge) or a kind-level row for
@@ -1024,6 +1100,10 @@ export function StoryOutline({
                         const rowId = phrase.id;
                         const foldKey = rowId ?? phrase.key;
                         const isInstance = rowId !== undefined;
+                        // WORKSPACE LABEL (2026-11-30) — the one question that decides whether this row grows a name
+                        // control: the host wired the verb, the row IS an instance, and the instance has started. Any
+                        // half of that is a press with no row behind it, so the rail shows nothing at all.
+                        const canRename = onRenamePhrase !== undefined && isInstance && phrase.started === true;
                         // The row this frame's READS describe. Every frame-derived mark below (the ready tick, the
                         // overall score, the start/open prompts, the pending and unread lines) is computed from this
                         // frame's rows, so it belongs to the focused instance alone — a second Summary row wearing them
@@ -1164,9 +1244,9 @@ export function StoryOutline({
                                         ("There could be Summary 1, Summary 2, and then from Summary 1, Summary 2, users
                                         can sample out Plotline 1, Plotline 2"), and the projection names each row
                                         (`api.ts:PhraseInstanceRow.label`). `phraseLabel` is the one spelling: an instance
-                                        row prints its `label` VERBATIM, and a kind row prints the kind's title. Nothing
-                                        here rebuilds a name from `key` + ordinal — that would be a second authority over
-                                        the one string the Author reads. */}
+                                        row prints its `label` VERBATIM, and an UNLABELED row prints its phrase id (the
+                                        kind key), never the built-in title — that is T4 R3, and it is why `Summary 1`
+                                        and `Summary 2` are two rows. Nothing here rebuilds a name from `key` + ordinal. */}
                                     <span className="outline-name">{phraseLabel(phrase)}</span>
                                     {phraseAttention ? <AttentionMark attention={phraseAttention} /> : null}
                                     {isFocusedRow && phrase.key === 'summary' && ready ? (
@@ -1299,6 +1379,49 @@ export function StoryOutline({
                                     )}
                                 </button>
 
+                                {/* WORKSPACE LABEL (2026-11-30) — THE ROW'S OWN NAME FIELD, and the trigger that opens
+                                    it. They sit AFTER the header button rather than inside it — a nested button is not
+                                    markup, and the header's click is fold-plus-navigate, which a rename must not steal
+                                    (the spawn affordance's own reasoning, one control over).
+
+                                    STARTED ROWS ONLY, and that is the whole honesty rule for this affordance: a kind
+                                    placeholder ("narrative", nobody started it) has no `PhraseInstanceRow` on the
+                                    server, so there is no row to PATCH and no label to display afterwards. A control
+                                    there would promise a write that lands nowhere. `phrase.started` is the wire's own
+                                    answer, read once by `story-contract.phraseInstanceStarted` in
+                                    `story-nav.phraseInstanceSpec`, so the rail, the Seed pane and the picker cannot
+                                    disagree about which rows are real.
+
+                                    ONE ROW AT A TIME, addressed by its ROW ID: three Summary instances are three rows,
+                                    and the name belongs to the one under the cursor. */}
+                                {canRename && rowId !== undefined && renameRowId === rowId ? (
+                                    <InstanceLabelEditor
+                                        rowId={rowId}
+                                        phraseKey={String(phrase.key)}
+                                        initial={namedLabel(phrase)}
+                                        onRename={(phraseRowId, label) => onRenamePhrase?.(phraseRowId, label)}
+                                        onClose={() => setRenameRowId(null)}
+                                    />
+                                ) : null}
+                                {canRename && rowId !== undefined && renameRowId !== rowId ? (
+                                    <button
+                                        type="button"
+                                        className="outline-rename"
+                                        data-testid={`outline-rename-${rowId}`}
+                                        aria-label={`label ${phraseLabel(phrase)}`}
+                                        // The tooltip teaches the two states the field accepts, because the difference
+                                        // between saving a name and clearing one is invisible until it is too late.
+                                        title={
+                                            namedLabel(phrase) === ''
+                                                ? `label ${phraseLabel(phrase)} — this row shows its phrase id until you name it`
+                                                : `change the label on ${namedLabel(phrase)} — blank clears it back to “${phrase.key}”`
+                                        }
+                                        onClick={() => setRenameRowId(rowId)}
+                                    >
+                                        label
+                                    </button>
+                                ) : null}
+
                                 {/* T4 (AC2c) — THE REMOVE AFFORDANCE, CUSTOM ROWS ONLY, and only where the host
                                     binds the verb. It sits AFTER the header button rather than inside it (a nested
                                     button is not markup, and the header's own click is fold-plus-navigate, which
@@ -1334,18 +1457,11 @@ export function StoryOutline({
                                         + from this Seed
                                     </button>
                                 ) : null}
-                                {phrase.custom === true && onRemovePhrase !== undefined ? (
-                                    <button
-                                        type="button"
-                                        className="outline-remove"
-                                        data-testid={`outline-remove-${phrase.key}`}
-                                        aria-label={`Remove ${phrase.title} phrase`}
-                                        title={`remove the ${phrase.title} phrase from this workspace`}
-                                        onClick={() => onRemovePhrase(phrase.key)}
-                                    >
-                                        remove
-                                    </button>
-                                ) : null}
+                                {/* WORKSPACE (2026-11-29) — the "remove" affordance is gone. The rail lists the three
+                                    kinds the platform ships, and a preset is not a deletable row: the wire would
+                                    refuse it (`DELETE /phrases/:key` takes customs only), so the button was always a
+                                    press whose honest outcome was a refusal sentence (U-16). Rows the Author started
+                                    are retired by deleting the workspace, not by editing the catalog. */}
 
                                 {/* U-21: a folded phrase renders NO list at all, so its rows leave the DOM and the
                                     tab order rather than sitting there hidden — the point of the request is to
@@ -1641,22 +1757,24 @@ export function StoryOutline({
                         {`phrase instances unread: ${instancesFailed}`}
                     </p>
                 )}
-                {/* T4 (AC2a) — the ADD form, rendered only where the host binds the verb. The list above is
-                    `railPhraseSpecs(phrases)`, so a successful add shows its row as soon as the store re-reads
-                    the catalog — the form and the rail hang off one read, which is the whole consistency story. */}
-                {onCreatePhrase !== undefined ? (
-                    <AddPhraseForm
-                        existingKeys={railPhraseSpecs(phrases).map((row) => row.key)}
-                        onSubmit={onCreatePhrase}
+                {/* T4 (AC2a) / WORKSPACE (2026-11-29) — the "+ phrase" ADD form is GONE, and with it the workspace's
+                    ability to invent a phrase KIND. The upgrade fixes the pipeline at three phrases (Summary,
+                    Plotlines, Narrative), so the rail's list is `railPhraseSpecs` — the presets — and a form that
+                    POSTed a fourth kind would be a row the rail never draws and the loop never signs off. The
+                    catalog read still feeds the start form's kind list and every pane title, so the wire is not
+                    ignored; it just has no add verb hanging off it in the rail. */}
+                {/* S2 (2026-11-29) / WORKSPACE LABEL (2026-11-30) — the opened START form still sits under the tree,
+                    because the tree is what it grows; what moved is the control that opens it, now the `+` beside the
+                    `Phrases` heading above (and the old `+ new phrase` toggle at the foot of the rail is gone). Two
+                    different verbs still, and still two different routes: this one starts a ROW of a kind this workspace
+                    already has, and `+ phrase` (`POST /phrases`, add a workspace KIND) is retired. */}
+                {startOpen && onStartPhrase !== undefined ? (
+                    <InstanceStartForm
+                        catalog={phrases}
+                        instances={view.phraseInstances}
+                        onClose={() => setStartOpen(false)}
+                        onStart={onStartPhrase}
                     />
-                ) : null}
-                {/* S2 (2026-11-29) — "+ new phrase" STARTS AN INSTANCE of a kind this book already has: a second Summary
-                    from a pasted Seed, or a downstream phrase seeded from a picked parent. It sits under the tree because
-                    the tree is what it grows, and it is a SEPARATE control from `+ phrase` above, which adds a workspace
-                    KIND — two different verbs, two different routes, and an Author must never wonder which one a press
-                    performed. */}
-                {onStartPhrase !== undefined ? (
-                    <InstanceStartForm catalog={phrases} instances={view.phraseInstances} onStart={onStartPhrase} />
                 ) : null}
             </div>
 
@@ -1670,8 +1788,21 @@ export function StoryOutline({
                 (`{panel:'characters'}` etc.), so the pane, the title helper and the stale-ref guard needed no change
                 to answer it. The heading is the rename the Author sees; the entries under it are the new surface. */}
             <div className="outline-group">
+                {/* NESTED UNDER ITS HEADING (2026-11-30) — "Characters, Locations, Items should be nested below
+                    Knowledge". They already were, in reading order; what they were not was VISIBLE. The rail's section
+                    headings carry no weight of their own, so a flat list under a small uppercase word read as three
+                    more top-level destinations, and the Author could not tell which rows the heading owns. The phrase
+                    tree solved the same problem two sections up: `flattenPhraseTree`'s depth paints an indent plus a
+                    left guide line (`.outline-phase--depth-*`, `styles/app.css`), because an indented row with no line
+                    reads as "further down the list". This list takes the SAME step at the same measure —
+                    `outline-folders--nested` is one indent (12px) and one guide line — so the three rows hang off
+                    `Knowledge` at exactly the distance a child phrase hangs off its parent. The class rides the LIST
+                    rather than each row: heading and rows are one group, and a guide line that broke between two rows
+                    would claim the three of them are unrelated. The Workspace/Settings list below keeps no indent
+                    because those rows are not a section's children — Settings is a destination of the whole workspace,
+                    and indenting it under a heading would claim it belongs to Knowledge. */}
                 <h2 className="outline-heading">Knowledge</h2>
-                <ul className="outline-folders" data-testid="outline-knowledge">
+                <ul className="outline-folders outline-folders--nested" data-testid="outline-knowledge">
                     {STORY_KNOWLEDGE.map((entry) => {
                         const knowledgeAttention = attentionFor(view, entry.key);
 
@@ -1696,7 +1827,11 @@ export function StoryOutline({
             </div>
 
             <div className="outline-group">
-                <h2 className="outline-heading">Folders</h2>
+                {/* WORKSPACE (2026-11-29) — the heading is "Workspace", because that is what these rows are now: the
+                    destinations of the thing the rail is standing in, not folders of supporting views hanging under
+                    the phrases. Continuity, Goal, Ideas and Digest left the list (`story-nav.STORY_FOLDERS`), and
+                    Settings stayed — so one row, under a heading that says who it belongs to. */}
+                <h2 className="outline-heading">Workspace</h2>
                 <ul className="outline-folders">
                     {STORY_FOLDERS.map((folder) => {
                         const folderAttention = attentionFor(view, folder.key);

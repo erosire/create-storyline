@@ -1,22 +1,25 @@
-// S2 (2026-11-29) — THE SEED PANE PICKS WHICH INSTANCE'S COMPILED RESULT THE NEXT PHRASE COPIES.
+// S2 (2026-11-29) + WORKSPACE (2026-11-29) — THE SEED PANE PICKS WHICH PHRASE'S TEXT THE NEXT PHRASE COPIES.
 //
 // On a book that has branched, "start Phrase ② from the compiled Summary" is no longer one press: the Summary has become
-// several, and each may have its own compiled result. The Author's words for the move — "from Summary 1, Summary 2,
-// users can sample out Plotline 1, Plotline 2" — need a control that says WHICH Seed is copied, so the pane gains a
-// seed-source picker and the start body gains `from_phrase_id` (AC3 + AC5). Four rules are pinned here:
+// several, and each may have its own compiled result. The Author's words for the move — "from Summary 1, Plotline 1" —
+// need a control that says WHICH Seed is copied, so the pane keeps a seed-source picker and the start body keeps
+// `from_phrase_id` (AC3 + AC5). The WORKSPACE upgrade changed WHICH rows the picker may name: a Seed is now any phrase's
+// text in this workspace, so the candidate list is EVERY OTHER STARTED INSTANCE of ANY kind (`story-contract.
+// phraseSeedCandidates`) — an open Summary and a sibling Plotlines row are both legitimate sources, and only a phrase's
+// OWN row is excluded, because seeding a phrase from itself would move a Seed that D-72 says never moves.
+// Four rules are pinned here:
 //
-//   1. THE OPTIONS ARE THE UPSTREAM ROWS WITH A COMPILED RESULT TO HAND ON (`story-contract.phraseSeedCandidates`):
-//      signed off, or themselves seeded from a compiled result. The open `Summary 2` is NOT an option, so the desk never
-//      offers a Seed the route would refuse — and the list is the same rule the rail's "+ new phrase" form uses, so the
-//      two surfaces cannot offer different parents for one book.
+//   1. THE OPTIONS ARE EVERY OTHER STARTED ROW IN THE WORKSPACE, whatever its kind, plus the Story's own compiled
+//      result as the default. The desk does not pre-filter by what the route is thought to prefer; the rail's
+//      "+ new phrase" form reads the same rule, so the two surfaces cannot offer different parents for one book.
 //   2. THE RAIL'S PRESS PRESELECTS, AND THE Author's OWN PICK WINS. The rail's "+ from this Seed" arrives as `seedFrom`;
 //      a pick in the select is local and only ever overrides it — a re-render from the rail may not overwrite a choice
 //      the Author just made in this control.
 //   3. THE BUTTON LABELS THE SEED. "The compiled Summary" is not one thing on a branched book, so the label names the
 //      instance whose text is about to be copied, and the payload is `{source:'phrase', from_phrase_id}` — the route's
 //      phrase arm, never a body carrying two arms' keys.
-//   4. A ROOT KIND OFFERS NOTHING. A Summary has nothing upstream, so its Seed is pasted; the pane renders no select
-//      rather than an empty one, and an instance's own row is never a candidate for itself.
+//   4. NO PHRASE IS ITS OWN SOURCE. The row under the cursor is never an option, at any kind — including the root
+//      kind, whose pane now offers the picker too, because the workspace's other phrases are its upstream.
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 
@@ -87,15 +90,21 @@ function sourceOptions(find: (testId: string) => HTMLElement): Array<[string, st
 }
 
 describe('PhraseSeedPane — the seed-source picker (AC3 / AC5)', () => {
-    it('offers this Story’s own compiled result plus every upstream instance with one to hand on', () => {
+    it("offers this Story's own compiled result plus every other started phrase in the workspace", () => {
         const { find } = mount(seedView());
 
-        // EXACT. The default option is the arm the desk has always had; `Summary 1` is signed off, so its compiled
-        // vector is a Seed. `Summary 2` is OPEN and its own Seed was pasted, so nothing compiled exists to copy — the
-        // route would refuse it, and the desk does not offer a press it knows is a refusal.
+        // EXACT, and the point of the workspace rule: the default option is the arm the desk has always had, and the
+        // rows below it are EVERY started instance that is not the one under the cursor — the open `Summary 2` and the
+        // sibling Plotlines rows included, because a Seed is now any phrase's text in this workspace, not only the
+        // compiled result of an upstream kind. A row's label still says which of them carry a compiled vector, so the
+        // Author can tell a compiled hand-off from a plain copy of text.
         expect(sourceOptions(find)).toEqual([
             ['', "this Story's own compiled result"],
-            ['ph_summary_1', 'Summary 1']
+            ['ph_summary_1', 'Summary 1'],
+            ['ph_summary_2', 'Summary 2'],
+            ['ph_plotlines_1', 'Plotlines 1 — seed ab12cd3'],
+            ['ph_plotlines_2', 'Plotlines 2 — seed ab12cd3'],
+            ['ph_plotlines_3', 'Plotlines 3 — seed 9f8e7d6'],
         ]);
         // The sentence that says what picking one does, so the control cannot read like a re-seed of the row above it.
         expect(find('phrase-seed-source-note').textContent).toContain(
@@ -146,9 +155,17 @@ describe('PhraseSeedPane — the seed-source picker (AC3 / AC5)', () => {
 
         expect((find('phrase-seed-compiled') as HTMLButtonElement).disabled).toBe(true);
         expect(find('phrase-seed-refusal').textContent).toContain('no compiled Summary');
-        // A shut control that nobody pressed sent nothing, and the pane still offers the pick rather than going blank.
+        // A shut control that nobody pressed sent nothing, and the pane still offers the pick — of EVERY other started
+        // row, not just an upstream kind — rather than going blank.
         expect(calls.startPhrase ?? []).toEqual([]);
-        expect(sourceOptions(find).map((option) => option[0])).toEqual(['', 'ph_summary_1']);
+        expect(sourceOptions(find).map((option) => option[0])).toEqual([
+            '',
+            'ph_summary_1',
+            'ph_summary_2',
+            'ph_plotlines_1',
+            'ph_plotlines_2',
+            'ph_plotlines_3',
+        ]);
 
         // A picked instance is the route's PHRASE arm, whose only precondition the candidate list already applied
         // (`startCompiled` says so): the press goes out even though this Story's own Overview was never compiled, and
@@ -162,18 +179,28 @@ describe('PhraseSeedPane — the seed-source picker (AC3 / AC5)', () => {
         ]);
     });
 
-    it('offers no picker for the root kind, and never an instance as its own parent', () => {
-        const { calls, absent } = mount(seedView(), SUMMARY);
+    it('opens the root kind onto the workspace too, and never an instance as its own parent', () => {
+        const { calls, find } = mount(seedView(), SUMMARY);
 
-        // A Summary has nothing upstream: its Seed is the Author's paste, so a one-option select would be a control
-        // that says nothing.
-        expect(absent('phrase-seed-source')).toBe(true);
+        // WORKSPACE (2026-11-29) — a Summary used to render no select at all, because the rule above it said its Seed
+        // could only come from outside the tree. The upgrade reversed that: a Seed is any phrase's text in this
+        // workspace, so a Summary may start from a Plotline's Seed exactly as a Plotline starts from a Summary's. The
+        // "no pick" option is the Author's own text rather than a compiled result this kind does not have.
+        expect(sourceOptions(find)).toEqual([
+            ['', 'a Seed you write yourself'],
+            ['ph_summary_1', 'Summary 1'],
+            ['ph_summary_2', 'Summary 2'],
+            ['ph_plotlines_1', 'Plotlines 1 — seed ab12cd3'],
+            ['ph_plotlines_2', 'Plotlines 2 — seed ab12cd3'],
+            ['ph_plotlines_3', 'Plotlines 3 — seed 9f8e7d6'],
+        ]);
+        // The select offers the copy; nothing is sent until the Author presses one.
         expect(calls.startPhrase ?? []).toEqual([]);
 
-        // An INSTANCE pane excludes its OWN row from the candidates, even where its kind is upstream of itself: seeding
-        // a phrase from the very instance under the cursor would be a re-seed, and D-72 says a copied Seed never moves.
+        // An INSTANCE pane excludes its OWN row from the candidates, whatever the kinds involved: seeding a phrase
+        // from the very instance under the cursor would be a re-seed, and D-72 says a copied Seed never moves.
         // The pane opened on a Plotlines row that is starting the PROSE phrase next: `number: 3` is the narrative
-        // kind's catalog rung (the order the candidate rule reads), and `id` stays the PLOTLINES row the Author is on.
+        // kind's catalog rung (the order the list is sorted by), and `id` stays the PLOTLINES row the Author is on.
         const pane = mount(seedView(), {
             ...phraseInstanceSpec(ROWS[1]),
             key: 'narrative',
@@ -181,11 +208,12 @@ describe('PhraseSeedPane — the seed-source picker (AC3 / AC5)', () => {
             label: 'Narrative 1'
         });
 
-        // Every upstream row EXCEPT the one under the cursor: `ph_plotlines_1` is upstream of Narrative and has a
-        // compiled result, and it is still not an option, because seeding it from itself would be a re-seed (D-72).
+        // Every started row EXCEPT the one under the cursor — `ph_plotlines_1` here, a row the old lineage rule would
+        // have refused anyway as a sibling, and the Summary rows this rule now admits in sorted kind order.
         expect(sourceOptions(pane.find).map((option) => option[0])).toEqual([
             '',
             'ph_summary_1',
+            'ph_summary_2',
             'ph_plotlines_2',
             'ph_plotlines_3'
         ]);

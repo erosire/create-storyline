@@ -4,7 +4,7 @@
 // the rail's selection, so "make it colder" while looking at chapter 4 reaches the Editor as a
 // direction about chapter 4 — not as a free-floating suggestion.
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { DirectiveBar } from './DirectiveBar';
 import { click, renderShell, storyRow, storyView, type } from '../testing/shell-fakes';
 // U-25 — the rail's Seed rows are addressed by this ref, and the bar has to speak for the one the rail is on.
@@ -71,7 +71,9 @@ describe('DirectiveBar — one line of Author intent (U-9 / D-19)', () => {
     it('starts a Story from the prompt and sends it to that Story’s Editor (U-9 / U-12)', async () => {
         const { client, container } = await renderShell(<DirectiveBar />, rows());
 
-        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Directive');
+        // C4 — the default `homeTab` is 'requests' and the label is STILL the create: with no workspace open the
+        // press opens one, and the label has to say what the press does rather than which tab is showing.
+        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Create New Workspace');
         expect((screen.getByTestId('directive-input') as HTMLInputElement).disabled).toBe(false);
 
         const direction = 'create me a story about a cartographer who maps the sea that ate her fleet';
@@ -88,10 +90,30 @@ describe('DirectiveBar — one line of Author intent (U-9 / D-19)', () => {
         expect(container.querySelectorAll('ul, ol, [data-transcript], [data-thread]')).toHaveLength(0);
     });
 
-    it('labels the prompt with the home action it will perform (U-9 / U-12)', async () => {
-        await renderShell(<DirectiveBar homeTab="create" />, rows());
+    it('labels the prompt with the home action it will perform, on EITHER home tab, and starts no phrase (U-9 / U-12, C4)', async () => {
+        // C4 — the two tabs are the two home VIEWS; the bar's press is the same act on both, so its label is the
+        // same words on both. A reader of this pin should not be able to move the default tab back to 'requests'
+        // and still call the bar honest.
+        for (const tab of ['create', 'requests'] as const) {
+            const { client, container } = await renderShell(<DirectiveBar homeTab={tab} />, rows());
 
-        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Create New Story');
+            // Scoped to THIS mount: the loop renders twice into the same document, and a bar whose workspace the
+            // previous iteration opened would otherwise answer for the one under test.
+            expect(container.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe(
+                'Create New Workspace'
+            );
+            expect(container.querySelector<HTMLElement>('.directive-bar')?.dataset.homeTab).toBe(tab);
+
+            await type(container.querySelector('[data-testid="directive-input"]') as HTMLTextAreaElement, `a Seed typed on the ${tab} tab`);
+            await click(container.querySelector('[data-testid="directive-send"]') as HTMLElement);
+
+            // WORKSPACE (2026-11-29) — the home action is the workspace create, and NOTHING else: no
+            // `start_phrase` in the body, and no call to the phrase-start route. A sentence cannot start a phrase
+            // before it has become a Seed.
+            expect(client.createStory).toHaveBeenCalledWith({ idea: `a Seed typed on the ${tab} tab` });
+            expect(client.startPhrase).not.toHaveBeenCalled();
+            expect(client.sendDirective).toHaveBeenCalledWith('story_new', `a Seed typed on the ${tab} tab`, []);
+        }
     });
 
     // U-25 — THE SEED IS A PHRASE CHILD, AND THE BAR SPEAKS FOR THE ONE THE RAIL IS ON. The two rows the rail now
@@ -178,5 +200,90 @@ describe('DirectiveBar — one line of Author intent (U-9 / D-19)', () => {
             'the chapters should open on the road, not the archive',
             ['phrase_plotlines_1']
         );
+    });
+});
+
+// ---------------------------------------------------------------------------
+// SEED-ONE-PRESS (2026-11-30 / R4) — the composer steps aside when the Seed is the sentence.
+// The defect was the affordance, not the wording: on a phrase's Seed row with nothing written in
+// it yet, this bar looked like THAT input (a textarea under a "Plotlines → Seed → Editor" label)
+// while the press that carries a Seed sits above it. So on a WITNESSED `phrase_started[key] ===
+// false` the field is inert, the send is inert, Enter cannot reach the loop, and one line says
+// where the Seed goes. An absent flag is not that answer — the last test pins the old send alive.
+// ---------------------------------------------------------------------------
+describe('DirectiveBar — a Seed leaf with nothing written in it yet (R4)', () => {
+    const seedLeaf = { panel: 'summary' as const, ref: phraseSeedRef() };
+
+    /** The bar over a Summary Seed leaf whose started flag is the given value (undefined = older payload). */
+    async function onSeedLeaf(phraseStarted?: Record<string, boolean>) {
+        const row = storyRow('story_3', { title: 'Second Death' });
+        const view = storyView(row);
+        // `phrase_started` is a TOP-LEVEL StoryView field (`api.ts:573`), so it rides the payload rather than
+        // the `story` object — assigning it is how every other optional slice is set in these suites.
+        if (phraseStarted !== undefined) {
+            view.phrase_started = phraseStarted;
+        }
+        return renderShell(
+            <DirectiveBar selection={seedLeaf} />,
+            [row],
+            [],
+            { getStory: async () => view },
+            'story_3'
+        );
+    }
+
+    /** Enter on the field — the path a disabled control cannot prove, because it never sees a click. */
+    async function pressEnter(element: HTMLElement) {
+        await act(async () => {
+            fireEvent.keyDown(element, { key: 'Enter' });
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+    }
+
+    it('inert field, inert send, and one line naming the field that does carry a Seed (R4)', async () => {
+        await onSeedLeaf({ summary: false });
+
+        const input = screen.getByTestId('directive-input') as HTMLTextAreaElement;
+        expect(input.disabled).toBe(true);
+        // The placeholder is the tell: the prompt this field normally offers is GONE, replaced by the
+        // sentence that points at the control above. A reader cannot mistake the two boxes again.
+        expect(input.getAttribute('placeholder')).toBe(
+            'Write the Seed above and press Start — the Editor starts on it there.'
+        );
+        expect(screen.queryByPlaceholderText('Tell the Editor what to change…')).toBeNull();
+        expect((screen.getByTestId('directive-send') as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getByTestId('directive-seed-hint').textContent).toBe(
+            'This phrase has no Seed yet: the field above its Start is where you write one, and the Editor begins from that press. This line directs a phrase that already exists.'
+        );
+    });
+
+    it('refuses a directive typed into the inert field, and gives the line back (R4)', async () => {
+        const { client } = await onSeedLeaf({ summary: false });
+
+        await type(screen.getByTestId('directive-input'), 'kill the mentor in ch4');
+        await pressEnter(screen.getByTestId('directive-input'));
+
+        // No fake send (R2's rule for the whole flow): the loop never sees a sentence about a row it
+        // has not created, and nothing is reported as working.
+        expect(client.sendDirective).not.toHaveBeenCalled();
+        // And the draft survives the refusal — swallowing a typed sentence is its own regression.
+        expect((screen.getByTestId('directive-input') as HTMLTextAreaElement).value).toBe('kill the mentor in ch4');
+    });
+
+    it('keeps the old send for a Seed that is already written', async () => {
+        const { client } = await onSeedLeaf({ summary: true });
+
+        const input = screen.getByTestId('directive-input') as HTMLTextAreaElement;
+        expect(input.disabled).toBe(false);
+        expect(input.getAttribute('placeholder')).toBe('Tell the Editor what to change…');
+        expect(screen.queryByTestId('directive-seed-hint')).toBeNull();
+
+        await type(input, 'make the drowning colder');
+        await pressEnter(input);
+
+        // The refs are still the Seed branch's — none — because the loop reads the Seed as input.
+        expect(client.sendDirective).toHaveBeenCalledTimes(1);
+        expect(client.sendDirective).toHaveBeenCalledWith('story_3', 'make the drowning colder', []);
     });
 });

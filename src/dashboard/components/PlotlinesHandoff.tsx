@@ -16,8 +16,13 @@
 // WHY THERE IS ALSO A CUSTOM-SEED ARM. The compiled Overview is the DEFAULT, not a law: an Author who already knows
 // the shape they want ("six chapters, alternating timeline, no frame story") can start the phrase on that text
 // instead. It is deliberately the MINIMAL form — one field, no wizard — because the request was for a skip, not a
-// planning tool: the phrase's own brief is where the structure gets argued, and that is the Editor's work. The arm
-// is reached by a second click (`Start from your own brief` → a field), so the one-press path stays the default.
+// planning tool: the phrase's own brief is where the structure gets argued, and that is the Editor's work.
+// T8 (2026-11-30) — THE FIELD IS THE PRIMARY PATH, AND IT IS ALREADY OPEN. The whole Seed flow asks the same thing
+// of every surface: "visibly enter what the Author wants, submit once". The Author's text used to sit behind a
+// SECOND click (`Start from your own brief` → a field → a Start), so the one control the card exists for cost a
+// press more than the button beside it, and the copy presses — which need a decision before they can work — moved to
+// one collapsed line below it. This is `PhraseSeedPane.tsx`'s accepted shape: what to write → the field → the one
+// Start → what happened → the alternatives.
 //
 // WHY THE CUSTOM ARM DOES NOT WAIT ON THE COMPILED SUMMARY (R7, this wave). It used to: the button carried the
 // compiled arm's `disabled={!canStart}`, so an Author with a summary ready of their own could not type it until
@@ -31,12 +36,16 @@
 // (`routes.ts:lockAndOpenPhaseOnStart` → `loop/engine.ts:signOffPhase` + `:killPhaseRuns`, T7). There is no
 // unsigned-Summary state in which the crew is left behind, and the desk says so rather than promising the Accept.
 //
-// WHY THE STARTED STATE IS SHOWN INSTEAD OF A DEAD BUTTON. The start is one-way: the copied Seed is what every
-// entry, revision and claim key was written against, so a second start is a 409 (D-72). A control that stays on
-// screen only to be refused would be a lie about what the desk can do; the card says the phrase started, names the
-// text it started from, and links to the surface that opened.
+// WHY THE STARTED STATE IS SHOWN INSTEAD OF A DEAD BUTTON (corrected by T8, 2026-11-30). What is one-way is an
+// INSTANCE's copy: its Seed is the text every entry, revision and claim key is written against, and no verb
+// replaces it (D-72) — which is what this card can no longer act on, so it becomes a receipt. THE START ITSELF IS
+// NOT one-way: `POST …/start` CREATES a phrase, `plotlinesHandoffRefusal`/`plotlinesCustomStartRefusal` no longer
+// read `phrase_started.plotlines` at all (S2, 2026-11-29, pinned at `story-contract.test.ts:1100-1106`), and the
+// rail's “+ from this Seed” press is exactly that route. This card shows the receipt because ANOTHER instance is
+// the rail's press, not this card's; the sentence used to claim "a second start is a 409", which read as a refusal
+// of the very press the rail offers.
 //
-// WHY THE PROOFREAD IS A SUGGESTION AND NOT A REWRITE (R7, this wave). The armed arm offers one extra read: the
+// WHY THE PROOFREAD IS A SUGGESTION AND NOT A REWRITE (R7 / T8). The Author-Seed path offers one extra read: the
 // Editor may look over the draft in the box and hand back the same brief with its grammar corrected. THREE THINGS
 // THAT DO NOT HAPPEN, and the card is the only place any of them is visible:
 //   - nothing is written. The verb is a GET (`api.ts:getPhraseSeedCleanup`) over a Seed that has no row yet — the
@@ -112,11 +121,15 @@ type SeedCleanupState = { proposal: SeedCleanupProposal; applied: boolean } | nu
  */
 export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHandoffProps) {
     // Local state, all of it about a WRITE IN PROGRESS and none of it about the record (P1):
-    //   - `armed` is the second click that reveals the custom-seed arm;
-    //   - `seed` is the Author's pending text, dropped on send like every other draft in this package, so what
-    //     appears next is the server's answer rather than a half-remembered request.
-    const [armed, setArmed] = useState(false);
+    //   - `seed` is the Author's pending text, dropped when a press LANDS (the rows arrive with the refresh, P1) and
+    //     kept when the desk refuses — a refused paragraph is the one the Author presses again;
+    //   - `starting` is that press in flight, and with the field always on screen it is the double-press guard the
+    //     arm used to provide by closing itself: one awaited press, and the button is inert while it is out;
+    //   - `refused` marks the last press as not landed, so the line beside the field can say which press it
+    //     describes. Both mirror `PhraseSeedPane.tsx`'s accepted Seed-leaf states.
     const [seed, setSeed] = useState('');
+    const [starting, setStarting] = useState(false);
+    const [refused, setRefused] = useState(false);
     // R7 — the proofread's two pieces of state. `cleanup` is the proposal plus whether it is in the box; `asking`
     // is the read in flight, which the button has to say out loud because a model turn is the slowest thing this
     // card can start and a silent second press would ask the provider twice.
@@ -138,25 +151,30 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
     // THE ARM'S OWN GATE (R7): the custom arm answers to the missing verb and to a phrase that already started —
     // never to `summary_compiled`, which is the COMPILED arm's Seed problem rather than this one's (see the header).
     const customArmRefusal = plotlinesCustomStartRefusal(view, actions.startPhrase !== undefined);
-    const canOpenCustom = customArmRefusal === '';
     // What the card says when one arm is shut and the other is not: `''` when both are live, and `''` when NEITHER
     // is (a line claiming the custom arm is open above a card that renders no button is U-16's lie).
     const armNotice = plotlinesCustomStartNotice(view, actions.startPhrase !== undefined);
     const seedRefusal = customSeedRefusal(seed);
-    const canStartCustom = actions.startPhrase !== undefined && seedRefusal === '';
+    // THE FIELD'S GATE: the verb, a non-blank Seed (`customSeedRefusal` is the route's 400 stated before the
+    // request), and nothing in flight — the last clause is the double-press guard the always-open field needs.
+    const canStartCustom = actions.startPhrase !== undefined && seedRefusal === '' && !starting;
+    /** Why the primary press is shut, in the one sentence that fits the state: the refusal, or the flight. */
+    const submitRefusal =
+        customArmRefusal !== ''
+            ? customArmRefusal
+            : starting
+              ? 'That press is still in flight — the Editor is being armed.'
+              : seedRefusal;
+    /** The press's promise when it is live, and the reason it is not when it is shut. */
+    const submitTitle = canStartCustom ? 'Start this phrase on this text.' : submitRefusal;
     // S2 (2026-11-29) — THE SEED-SOURCE PICKER, the same rule the Seed pane applies (`PhraseSeedPane.tsx`),
-    // because this card is the OTHER door into the same press. Candidates are the instances UPSTREAM of
-    // Plotlines by catalog `order` that have a compiled result to hand on (`phraseSeedCandidates`). The
-    // kind's order comes from the book's own rows when it has any - the wire's number, not a desk guess -
-    // and from the preset's rung otherwise, which IS the catalog order for the three preset kinds. A book
-    // with no Summary instance offers nothing, and the select is simply absent.
-    const seedCandidates = phraseSeedCandidates(view.phraseInstances, {
-        key: PHRASE_PLOTLINES_KEY,
-        order:
-            phraseInstancesInOrder(view.phraseInstances).find((row) => row.key === PHRASE_PLOTLINES_KEY)?.order ??
-            phraseSpecFor(PHRASE_PLOTLINES_KEY)?.number ??
-            0
-    });
+    // because this card is the OTHER door into the same press.
+    //
+    // WORKSPACE (2026-11-29) — the candidate list is "every other phrase in this workspace that has text to hand
+    // on", with no catalog-order and no compiled-result filter: "a Phrase takes its Seed from any other Phrase,
+    // whatever the kind". The only gate left is `story-contract.phraseSeedCandidates`'s own (does the row have
+    // usable text), and a book with no started phrase offers nothing, so the select stays absent.
+    const seedCandidates = phraseSeedCandidates(view.phraseInstances);
     // The Author's pick, kept apart from any preselection on purpose (`PhraseSeedPane.tsx`): the rail's
     // "+ from this Seed" press navigates to the Seed pane rather than to this card, so the card has no
     // preselection of its own and `''` means "this Story's compiled result", exactly as before S2.
@@ -173,8 +191,9 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
               ? 'This desk wires no start verb, so no Seed can be copied from here.'
               : '';
     const canStartFromSource = startRefusal === '';
-    // The heading names the instance whose state the card prints ("Plotlines 1" once one exists); the
-    // BUTTONS name the kind, because this press CREATES a new instance whose ordinal the desk does not
+    // The heading names the instance whose state the card prints ("Plotlines 1" once one exists) and, with no focused
+    // row, the PHRASE ID (`plotlines`) — T10's one rule, so the heading never outlives the rail row above it. The
+    // BUTTONS still name the KIND, because this press CREATES a new instance whose ordinal the desk does not
     // know yet - "Start Plotlines from …" is the promise the press can actually keep.
     const paneTitle = phrasePaneTitle(view, 'plotlines');
     const kindTitle = phraseTitleFor(PHRASE_PLOTLINES_KEY);
@@ -202,8 +221,8 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
             return;
         }
 
-        setArmed(false);
-        setSeed('');
+        // T8 — no `setArmed(false)` (the arm is gone) and NO `setSeed('')`: this press copies a text that already
+        // exists, so the words still in the box are the Author's next press, exactly as in `PhraseSeedPane.tsx`.
         void actions.startPhrase?.(
             view.story.id,
             PHRASE_PLOTLINES_KEY,
@@ -211,19 +230,50 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
         );
     };
 
-    /** The skip arm: the route copies what the Author typed (`{source:'custom', text}`). */
+    /**
+     * THE ONE PRIMARY PRESS — the Author's Seed, sent as `{source:'custom', text}` and nothing else (T8).
+     *
+     * THIS PRESS STAYS Start-only. The premise write (`PATCH /stories/:id {idea}`) belongs to the FIRST Summary Seed
+     * of a name-only workspace and to nothing else (`state.ts:submitPhraseSeed` +
+     * `story-contract.isFirstSummarySeedPress`), and this is Phrase ②: its Seed is the text in the box, never the
+     * workspace's premise. So the card dials the same `startPhrase` it always dialled, with the same body.
+     *
+     * THE DRAFT'S FATE FOLLOWS THE PRESS (`state.ts:mutate` answers `null` for every refusal). `null` means "leave
+     * the text where it is", so a refused press is retried rather than retyped; anything else is a write whose rows
+     * arrive with the refresh, and the box is emptied for the next frame (P1). The verb's contract allows a
+     * non-promise (`StoryActions` is host-tolerant), hence `Promise.resolve` — and the rejection arm releases the
+     * guard anyway, because an Author must always be able to press again.
+     */
     const startCustom = () => {
-        if (!canStartCustom) {
+        if (!canStartCustom || actions.startPhrase === undefined) {
             return;
         }
 
-        setArmed(false);
-        setSeed('');
-        // THE PROPOSAL GOES WITH THE DRAFT (R7). The press below is the confirm: it carries the box's text, so the
-        // suggestion has done its only job, and a proposal left on screen under a started phrase would be a
-        // suggestion the Author can still "take" onto a Seed that can no longer move (D-72).
+        const press = actions.startPhrase(view.story.id, PHRASE_PLOTLINES_KEY, {
+            source: 'custom',
+            text: seed.trim()
+        });
+
+        setStarting(true);
+        setRefused(false);
+        // THE PROPOSAL GOES WITH THE DRAFT (R7): the press IS the confirm, so the suggestion has done its only job,
+        // and one left on screen under a started phrase could still be "taken" onto a Seed that cannot move (D-72).
         setCleanup(null);
-        void actions.startPhrase?.(view.story.id, PHRASE_PLOTLINES_KEY, { source: 'custom', text: seed.trim() });
+
+        void Promise.resolve(press).then(
+            (result) => {
+                setStarting(false);
+
+                if (result === null) {
+                    setRefused(true);
+
+                    return;
+                }
+
+                setSeed('');
+            },
+            () => setStarting(false)
+        );
     };
 
     /**
@@ -284,6 +334,8 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
     const onSeedChange = (value: string) => {
         setSeed(value);
         setCleanup(null);
+        // The refusal line describes the LAST press; a keystroke is the Author answering it, so it retires.
+        setRefused(false);
     };
 
     if (started) {
@@ -374,102 +426,164 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                 {`Starting ${kindTitle} copies a compiled Seed into the phrase as that phrase's own Seed — the
                 text the Editor structures into chapters, and the one text every chapter entry, revision and
                 claim key is written against from here on. Which compiled Seed, and whether you write your own,
-                is the choice below; the start itself is not repeatable (D-72).`}
+                is the choice below; each instance starts once (D-72) — the rail’s “+ from this Seed” mints another.`}
             </p>
-            {/* S2 (2026-11-29) — THE SEED-SOURCE PICKER, in the Seed pane's own shape (`PhraseSeedPane.tsx`): the
-                default option is this Story's compiled result, and every other option is ANOTHER instance's —
-                "Summary 1", "Summary 2" — named by the projection, with the seed hash that tells two compiled results
-                of ONE instance apart. WHY THIS CARD NEEDS IT: once a book has two Summaries, "the compiled Summary"
-                is no longer one thing, and the `source:'compiled'` arm can only ever copy this Story's default one.
-                It sits ABOVE the buttons because it decides what they copy, and it renders only when the book
-                actually offers an upstream instance and the shell has the verb (U-16 — a select whose press the host
-                cannot answer is a control that lies). */}
-            {seedCandidates.length === 0 || actions.startPhrase === undefined ? null : (
-                <div className="sv-field-row" data-testid="plotlines-handoff-seed-source-row">
-                    <label className="sv-field-label" htmlFor="plotlines-handoff-seed-source">
-                        Seed from
-                    </label>
-                    <select
-                        id="plotlines-handoff-seed-source"
-                        className="sv-summary-field"
-                        data-testid="plotlines-handoff-seed-source"
-                        value={pickedSource?.id ?? ''}
-                        onChange={(event) => setSourcePick(event.target.value)}
-                    >
-                        <option value="">this Story's own compiled result</option>
-                        {seedCandidates.map((row) => (
-                            <option key={row.id} value={row.id}>
-                                {phraseSeedCandidateLabel(row)}
-                            </option>
-                        ))}
-                    </select>
-                    <p className="sv-group-notice" data-testid="plotlines-handoff-seed-source-note">
-                        Picking one starts a NEW Plotlines phrase beside the ones you already have: that instance's
-                        compiled result is copied into the new phrase as its own Seed, and the instance you picked stays
-                        exactly where it stands (D-72 — a copied Seed is never re-seeded).
-                    </p>
-                </div>
-            )}
-            {/* U-16 in the control itself: the reason rides the `title`, and when the gate is above this card the
-                sentence also sits under it, because a disabled button alone does not tell the Author WHERE the wait
-                is. The refusal is the contract module's, verbatim (L-13). */}
-            <div className="sv-reviewed-actions">
-                <button
-                    type="button"
-                    className="sv-plotlines-handoff-button"
-                    data-testid="plotlines-handoff-compiled"
-                    disabled={!canStartFromSource || armed}
-                    // U-16: the reason a shut control is shut rides the `title`. Armed is the card's OWN state
-                    // (the other arm is open), so it says that rather than repeating the R5 sentence above a
-                    // button the Author cannot press.
-                    title={
-                        canStartFromSource
-                            ? armed
-                                ? 'The custom Seed form is open — “Keep the compiled Summary” closes it.'
-                                : // T7 — the sentence states the WHOLE act, not only the copy. The route signs the
-                                  // phase below this phrase off in this press (`routes.ts:lockAndOpenPhaseOnStart` →
-                                  // `engine.signOffPhase`), kills that phase's runs, and opens the phrase — the
-                                  // accept's writes without the accept's gates — so a title that named only the
-                                  // copied Seed left the Author to discover the lock by finding the Accept refused
-                                  // afterwards (R5 / D-76 / D-84).
-                                  pickedSource === undefined
-                                  ? `Start ${kindTitle} from the compiled Summary — the Overview is copied into the phrase as its Seed, and this press locks Phase ①, stops its crew and opens the phrase, the same act as Accept final Summary without its two gates (R5 / D-76 / D-84).`
-                                  : `Start ${kindTitle} from ${phraseSeedCandidateLabel(pickedSource)} — that instance's compiled result is copied into a NEW ${kindTitle} phrase as its own Seed, and this press locks Phase ①, stops its crew and opens the phrase (R5 / D-76 / D-84). The instance you picked stays exactly where it stands (D-72).`
-                            : startRefusal
-                    }
-                    onClick={startCompiled}
-                >
-                    {pickedSource === undefined
-                        ? `Start ${kindTitle} from the compiled Summary`
-                        : // S2 - the label NAMES the Seed about to be copied, because on a branched book
-                          // "the compiled Summary" is no longer one thing: it is Summary 1's or Summary 2's,
-                          // and the Author has to see which one this press is about to copy.
-                          `Start ${kindTitle} from ${phraseSeedCandidateLabel(pickedSource)}`}
-                </button>
-                {/* The skip arm answers to its OWN gate (R7). It used to inherit the compiled arm's
-                    `disabled={!canStart}`, which read as "the Summary has to be compiled before you may write your
-                    own brief" — a gate the Start verb does not have: with a non-empty `custom` text it never reaches
-                    the empty-compiled 409. What still shuts it is the shell having no verb (the field could not be
-                    submitted, U-16) and a phrase that already started (D-72). Once the compiled arm is armed the
-                    form is open, so this button goes away with it. */}
-                {actions.startPhrase === undefined || armed ? null : (
+
+            {/* SEED-ONE-PRESS / T8 (2026-11-30) — THE ORDER ON SCREEN IS THE ANSWER to "I should simply be able to
+                add in the Seed, and the Editor review it and start processing": what to do, the field, the ONE Start,
+                and what happened. The Author's text used to sit behind a second click and below the compiled press;
+                both moved, and the copy presses — which need a decision before they can work — are one collapsed line
+                below the field. The same shape `PhraseSeedPane.tsx` gives every Seed leaf. */}
+            <p className="sv-pane-subtitle" data-testid="plotlines-handoff-guide">
+                {`Write the Seed for ${kindTitle}. The Editor reviews it and begins this phrase from the text you press — one field, one Start, nothing to open first.`}
+            </p>
+            <div className="sv-reviewed-confirm" data-testid="plotlines-handoff-custom">
+                <label className="sv-field-label" htmlFor="plotlines-handoff-seed-text">
+                    {`${kindTitle} — Seed`}
+                </label>
+                <textarea
+                    id="plotlines-handoff-seed-text"
+                    className="sv-summary-field"
+                    data-testid="plotlines-handoff-custom-text"
+                    rows={5}
+                    value={seed}
+                    placeholder="the chapter plan you want this phrase built from — e.g. six chapters, alternating timeline, no frame story"
+                    // Editable while the press is in flight: the double-press guard is on the button, not on the
+                    // Author's hands (R3).
+                    onChange={(event) => onSeedChange(event.target.value)}
+                />
+                {/* R7 — THE EDITOR'S PASS OVER THE DRAFT, between the text and the press that records it.
+                   THE ORDER IS THE ARGUMENT: read it, then press Start. The control renders ONLY where the shell
+                   has the verb (U-16 — an absent verb means no route to answer it, and a shut button that
+                   nothing can answer is worse than no button here, because the Start path does not need it), and
+                   it is never a gate on the Start: an Author who ignores the Editor starts on their own words.
+
+                   WHY THE PROPOSAL IS PRINTED AS PLAIN TEXT. `MarkdownText` is right for the started card's
+                   Seed head (a slice of the compiled Overview, whose `## <group>` headings are the document's
+                   own — see the note above), and wrong here: this is a CANDIDATE SENTENCE, and rendering it as
+                   a document would style a suggestion like a record. A `changed:false` or refusal answer is
+                   prose ABOUT the draft, so it rides the notice class the rest of the card uses. */}
+                {actions.requestSeedCleanup === undefined ? null : (
+                    <div className="sv-plotlines-seed-cleanup" data-testid="plotlines-handoff-cleanup">
+                        <div className="sv-summary-actions">
+                            <button
+                                type="button"
+                                className="button button--ghost"
+                                data-testid="plotlines-handoff-cleanup-ask"
+                                disabled={!canAskCleanup || asking}
+                                // U-16: a shut control says which fact shuts it — the empty box, the missing
+                                // verb, or the read that is already in flight.
+                                title={
+                                    asking
+                                        ? 'The Editor is reading your brief.'
+                                        : canAskCleanup
+                                          ? 'One look at the grammar, spelling and punctuation of the text above — nothing is written, and the Seed that gets copied is still whatever your Start press carries (R7).'
+                                          : cleanupRefusal
+                                }
+                                onClick={() => void askCleanup()}
+                            >
+                                {asking ? 'The Editor is reading…' : 'Ask the Editor to proofread this'}
+                            </button>
+                        </div>
+                        {proposal === undefined ? null : !proposal.ok ? (
+                            /* THE GUARD REFUSED, AND IT IS AN ANSWER (AC3). No `text`, so there is nothing to
+                               take; the sentence names which rule fired, and the draft in the box is still the
+                               Author's. Deliberately NOT the shell's error strip: the request succeeded. */
+                            <p className="sv-group-notice" data-testid="plotlines-handoff-cleanup-refusal">
+                                {/* W4/R6 — `blocker` rides only on a refusal the SERVER caused, and the notice
+                                    puts it first: the Author has to be told which file to open, not that their
+                                    brief came back unreadable. */}
+                                {seedCleanupRefusalNotice(proposal.refusal, proposal.blocker)}
+                            </p>
+                        ) : !proposal.changed ? (
+                            <p className="sv-group-notice" data-testid="plotlines-handoff-cleanup-clean">
+                                {SEED_CLEANUP_NOTHING_TO_FIX}
+                            </p>
+                        ) : cleanup?.applied === true ? (
+                            /* TAKEN, NOT RECORDED. The box changed, so the card says plainly that nothing was
+                               written and which press does the writing — the reading an Author is most likely
+                               to get wrong after watching a box change on its own. */
+                            <p className="sv-group-notice" data-testid="plotlines-handoff-cleanup-applied">
+                                {SEED_CLEANUP_APPLIED_NOTE}
+                            </p>
+                        ) : (
+                            <>
+                                <p className="sv-group-notice" data-testid="plotlines-handoff-cleanup-note">
+                                    {SEED_CLEANUP_PROPOSAL_NOTE}
+                                </p>
+                                <p
+                                    className="sv-summary-field sv-plotlines-seed-proposal"
+                                    data-testid="plotlines-handoff-cleanup-text"
+                                >
+                                    {proposal.text}
+                                </p>
+                                <div className="sv-summary-actions">
+                                    <button
+                                        type="button"
+                                        data-testid="plotlines-handoff-cleanup-confirm"
+                                        // THE CONFIRM IS THE START PRESS. This button only moves text; the
+                                        // `title` says so, because the natural reading of an accepted
+                                        // suggestion everywhere else is "it has been applied".
+                                        title="Puts the Editor’s text in the box above. Nothing is recorded until you press “Start Plotlines from this Seed” — that press copies the text in the box (R7 / D-72)."
+                                        onClick={applyCleanup}
+                                    >
+                                        Use this text
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="button button--ghost"
+                                        data-testid="plotlines-handoff-cleanup-dismiss"
+                                        title="Throws the proposal away. Your wording stays in the box, and nothing is written (R7)."
+                                        onClick={() => setCleanup(null)}
+                                    >
+                                        Keep my wording
+                                    </button>
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
+                <div className="sv-summary-actions">
                     <button
                         type="button"
-                        className="button button--ghost"
-                        data-testid="plotlines-handoff-custom-open"
-                        disabled={!canOpenCustom}
-                        title={
-                            canOpenCustom
-                                ? 'Start this phrase on a Seed you write here, instead of the compiled Summary — no compiled Summary is needed for this arm.'
-                                : customArmRefusal
-                        }
-                        onClick={() => setArmed(true)}
+                        className="sv-plotlines-handoff-button"
+                        data-testid="plotlines-handoff-custom-submit"
+                        // `canStartCustom` is the verb, a non-blank Seed, and nothing in flight — the last clause
+                        // is the double-press guard an always-open field needs (R3).
+                        disabled={!canStartCustom}
+                        title={submitTitle}
+                        onClick={startCustom}
                     >
-                        Start from your own brief
+                        {`Start ${kindTitle} from this Seed`}
                     </button>
+                </div>
+                {/* CONCISE STATUS about the press itself — never a "working" state invented client-side: the line
+                    is gone the moment the verb answers, and what replaces it is the server's own frame. */}
+                {starting ? (
+                    <p className="sv-group-notice" data-testid="plotlines-handoff-custom-status" data-tone="pending">
+                        {`Sending your Seed — the Editor starts on it as soon as the write lands.`}
+                    </p>
+                ) : refused ? (
+                    <p
+                        className="sv-group-notice sv-group-notice--warn"
+                        data-testid="plotlines-handoff-custom-status"
+                        data-tone="warn"
+                    >
+                        {`That press did not land; the server’s own reason is in the desk’s error line. Your Seed is still in this field — press Start to try again.`}
+                    </p>
+                ) : null}
+                {/* THE FIELD'S OWN REFUSAL (U-16): today only "this shell binds no start verb". The box stays on
+                    screen — it is the card's primary path now — and the reason rides beside the shut button. */}
+                {customArmRefusal === '' || starting ? null : (
+                    <p
+                        className="sv-group-notice sv-group-notice--warn"
+                        data-testid="plotlines-handoff-custom-refusal"
+                    >
+                        {customArmRefusal}
+                    </p>
                 )}
             </div>
-            {canStartFromSource || armed ? null : (
+            {canStartFromSource ? null : (
                 <p className="sv-group-notice sv-group-notice--warn" data-testid="plotlines-handoff-refusal">
                     {startRefusal}
                 </p>
@@ -486,144 +600,94 @@ export function PlotlinesHandoff({ view, actions = {}, onSelect }: PlotlinesHand
                 </p>
             )}
 
-            {armed ? (
-                /* THE SKIP FORM. One field and one verb: the phrase's own brief is where the chapter structure gets
-                   argued (the Editor's work), so the form asks only for the text to copy. The optional-field rule
-                   the rest of this package follows applies to the START BODY, not the form: `api.ts:startPhrase`
-                   sends `{source:'custom', text}` and never a stray `text` beside `'compiled'`, because the route
-                   reads exactly one arm per request. */
-                <div className="sv-reviewed-confirm" data-testid="plotlines-handoff-custom">
-                    <p className="sv-group-notice" data-testid="plotlines-handoff-custom-note">
-                        What you write here becomes the Seed instead of the compiled Summary. The Editor structures it
-                        into chapters exactly as it does the Overview, and the start is still one-way (D-72).
-                    </p>
-                    <textarea
-                        className="sv-summary-field"
-                        data-testid="plotlines-handoff-custom-text"
-                        rows={5}
-                        value={seed}
-                        placeholder="the chapter plan you want this phrase built from — e.g. six chapters, alternating timeline, no frame story"
-                        onChange={(event) => onSeedChange(event.target.value)}
-                    />
-                    {/* R7 — THE EDITOR'S PASS OVER THE DRAFT, between the text and the press that records it.
-                       THE ORDER IS THE ARGUMENT: read it, then press Start. The control renders ONLY where the shell
-                       has the verb (U-16 — an absent verb means no route to answer it, and a shut button that
-                       nothing can answer is worse than no button here, because the Start path does not need it), and
-                       it is never a gate on the Start: an Author who ignores the Editor starts on their own words.
 
-                       WHY THE PROPOSAL IS PRINTED AS PLAIN TEXT. `MarkdownText` is right for the started card's
-                       Seed head (a slice of the compiled Overview, whose `## <group>` headings are the document's
-                       own — see the note above), and wrong here: this is a CANDIDATE SENTENCE, and rendering it as
-                       a document would style a suggestion like a record. A `changed:false` or refusal answer is
-                       prose ABOUT the draft, so it rides the notice class the rest of the card uses. */}
-                    {actions.requestSeedCleanup === undefined ? null : (
-                        <div className="sv-plotlines-seed-cleanup" data-testid="plotlines-handoff-cleanup">
-                            <div className="sv-summary-actions">
-                                <button
-                                    type="button"
-                                    className="button button--ghost"
-                                    data-testid="plotlines-handoff-cleanup-ask"
-                                    disabled={!canAskCleanup || asking}
-                                    // U-16: a shut control says which fact shuts it — the empty box, the missing
-                                    // verb, or the read that is already in flight.
-                                    title={
-                                        asking
-                                            ? 'The Editor is reading your brief.'
-                                            : canAskCleanup
-                                              ? 'One look at the grammar, spelling and punctuation of the text above — nothing is written, and the Seed that gets copied is still whatever your Start press carries (R7).'
-                                              : cleanupRefusal
-                                    }
-                                    onClick={() => void askCleanup()}
-                                >
-                                    {asking ? 'The Editor is reading…' : 'Ask the Editor to proofread this'}
-                                </button>
-                            </div>
-                            {proposal === undefined ? null : !proposal.ok ? (
-                                /* THE GUARD REFUSED, AND IT IS AN ANSWER (AC3). No `text`, so there is nothing to
-                                   take; the sentence names which rule fired, and the draft in the box is still the
-                                   Author's. Deliberately NOT the shell's error strip: the request succeeded. */
-                                <p className="sv-group-notice" data-testid="plotlines-handoff-cleanup-refusal">
-                                    {/* W4/R6 — `blocker` rides only on a refusal the SERVER caused, and the notice
-                                        puts it first: the Author has to be told which file to open, not that their
-                                        brief came back unreadable. */}
-                                    {seedCleanupRefusalNotice(proposal.refusal, proposal.blocker)}
-                                </p>
-                            ) : !proposal.changed ? (
-                                <p className="sv-group-notice" data-testid="plotlines-handoff-cleanup-clean">
-                                    {SEED_CLEANUP_NOTHING_TO_FIX}
-                                </p>
-                            ) : cleanup?.applied === true ? (
-                                /* TAKEN, NOT RECORDED. The box changed, so the card says plainly that nothing was
-                                   written and which press does the writing — the reading an Author is most likely
-                                   to get wrong after watching a box change on its own. */
-                                <p className="sv-group-notice" data-testid="plotlines-handoff-cleanup-applied">
-                                    {SEED_CLEANUP_APPLIED_NOTE}
-                                </p>
-                            ) : (
-                                <>
-                                    <p className="sv-group-notice" data-testid="plotlines-handoff-cleanup-note">
-                                        {SEED_CLEANUP_PROPOSAL_NOTE}
-                                    </p>
-                                    <p
-                                        className="sv-summary-field sv-plotlines-seed-proposal"
-                                        data-testid="plotlines-handoff-cleanup-text"
-                                    >
-                                        {proposal.text}
-                                    </p>
-                                    <div className="sv-summary-actions">
-                                        <button
-                                            type="button"
-                                            data-testid="plotlines-handoff-cleanup-confirm"
-                                            // THE CONFIRM IS THE START PRESS. This button only moves text; the
-                                            // `title` says so, because the natural reading of an accepted
-                                            // suggestion everywhere else is "it has been applied".
-                                            title="Puts the Editor’s text in the box above. Nothing is recorded until you press “Start Plotlines from this Seed” — that press copies the text in the box (R7 / D-72)."
-                                            onClick={applyCleanup}
-                                        >
-                                            Use this text
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="button button--ghost"
-                                            data-testid="plotlines-handoff-cleanup-dismiss"
-                                            title="Throws the proposal away. Your wording stays in the box, and nothing is written (R7)."
-                                            onClick={() => setCleanup(null)}
-                                        >
-                                            Keep my wording
-                                        </button>
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    )}
-                    <div className="sv-summary-actions">
-                        <button
-                            type="button"
-                            data-testid="plotlines-handoff-custom-submit"
-                            disabled={!canStartCustom}
-                            title={canStartCustom ? 'Start this phrase on this text.' : seedRefusal}
-                            onClick={startCustom}
+            {/* SEED-ONE-PRESS / T8 (2026-11-30) — THE COPY PRESSES, KEPT AND COLLAPSED (R1). Same presses, same
+                bodies, same refusals — they simply stop competing with the control the Author came to use, because a
+                press that needs a decision first (WHICH compiled Seed?) is an alternative, not the path. The picker
+                rides WITH the press it feeds and stays above it, since it decides what that press copies. */}
+            <details className="sv-plotlines-handoff-alt" data-testid="plotlines-handoff-alternatives">
+                <summary data-testid="plotlines-handoff-alternatives-toggle">
+                    {`Other ways to seed this ${kindTitle}: copy a Seed that already exists`}
+                </summary>
+                {/* S2 (2026-11-29) — THE SEED-SOURCE PICKER, in the Seed pane's own shape (`PhraseSeedPane.tsx`): the
+                    default option is this Story's compiled result, and every other option is ANOTHER instance's —
+                    "Summary 1", "Summary 2" — named by the projection, with the seed hash that tells two compiled results
+                    of ONE instance apart. WHY THIS CARD NEEDS IT: once a book has two Summaries, "the compiled Summary"
+                    is no longer one thing, and the `source:'compiled'` arm can only ever copy this Story's default one.
+                    It sits ABOVE the buttons because it decides what they copy, and it renders only when the book
+                    actually offers an upstream instance and the shell has the verb (U-16 — a select whose press the host
+                    cannot answer is a control that lies). */}
+                {seedCandidates.length === 0 || actions.startPhrase === undefined ? null : (
+                    <div className="sv-field-row" data-testid="plotlines-handoff-seed-source-row">
+                        <label className="sv-field-label" htmlFor="plotlines-handoff-seed-source">
+                            Seed from
+                        </label>
+                        <select
+                            id="plotlines-handoff-seed-source"
+                            className="sv-summary-field"
+                            data-testid="plotlines-handoff-seed-source"
+                            value={pickedSource?.id ?? ''}
+                            onChange={(event) => setSourcePick(event.target.value)}
                         >
-                            {`Start ${kindTitle} from this Seed`}
-                        </button>
-                        <button
-                            type="button"
-                            data-testid="plotlines-handoff-custom-cancel"
-                            onClick={() => {
-                                setArmed(false);
-                                setSeed('');
-                                // R7 — the proposal is about the draft, and the draft is gone: closing the arm
-                                // throws both away, so a suggestion cannot outlive the box it was written for.
-                                setCleanup(null);
-                            }}
-                        >
-                            Keep the compiled Summary
-                        </button>
+                            <option value="">this Story's own compiled result</option>
+                            {seedCandidates.map((row) => (
+                                <option key={row.id} value={row.id}>
+                                    {phraseSeedCandidateLabel(row)}
+                                </option>
+                            ))}
+                        </select>
+                        <p className="sv-group-notice" data-testid="plotlines-handoff-seed-source-note">
+                            Picking one starts a NEW Plotlines phrase beside the ones you already have: that instance's
+                            compiled result is copied into the new phrase as its own Seed, and the instance you picked stays
+                            exactly where it stands (D-72 — a copied Seed is never re-seeded).
+                        </p>
                     </div>
+                )}
+                {/* U-16 in the control itself: the reason rides the `title`, and when the gate is above this card the
+                    sentence also sits under it, because a disabled button alone does not tell the Author WHERE the wait
+                    is. The refusal is the contract module's, verbatim (L-13). */}
+                <div className="sv-reviewed-actions">
+                    <button
+                        type="button"
+                        className="sv-plotlines-handoff-button"
+                        data-testid="plotlines-handoff-compiled"
+                        disabled={!canStartFromSource}
+                        // U-16: the reason a shut control is shut rides the `title`, in the wire's or the shell's words.
+                        title={
+                            canStartFromSource
+                                ? // T7 — the sentence states the WHOLE act, not only the copy. The route signs the
+                                      // phase below this phrase off in this press (`routes.ts:lockAndOpenPhaseOnStart` →
+                                      // `engine.signOffPhase`), kills that phase's runs, and opens the phrase — the
+                                      // accept's writes without the accept's ADVICE — so a title that named only the
+                                      // copied Seed left the Author to discover the lock by finding the Accept refused
+                                      // afterwards (R5 / D-76 / D-84). IDEAS (2026-11-29): it said "without its two
+                                      // gates", and the Accept has none: L-7a's tray stopped being one when the server
+                                      // took it out of the refusal and out of `signoff_advisories`
+                                      // (`routes.ts:4092,4180`), and U-16's Goal answers as a receipt line. Naming a
+                                      // pair of gates this build does not have is the same dead end as naming a tray.
+                                      //
+                                      // S2/R1 (2026-11-29) — AND THIS PRESS IS NOT "THE SAME ACT AS" THE ACCEPT, it is
+                                      // the accept PLUS the start. `POST /lock` no longer opens a phrase, so the two
+                                      // controls are now nested rather than identical: this press performs the sign-off
+                                      // the Accept performs, and the phrase-open the Accept no longer does. Saying
+                                      // "the same act as Accept final Summary" after that change told the Author the
+                                      // Accept was also a start, which is the promise the workspace correction removed.
+                                      pickedSource === undefined
+                                      ? `Start ${kindTitle} from the compiled Summary — the Overview is copied into the phrase as its Seed, and this press locks Phase ①, stops its crew and opens the phrase: the sign-off Accept final Summary performs, plus the Start that accept no longer does (R5 / D-76 / D-84).`
+                                      : `Start ${kindTitle} from ${phraseSeedCandidateLabel(pickedSource)} — that instance's compiled result is copied into a NEW ${kindTitle} phrase as its own Seed, and this press locks Phase ①, stops its crew and opens the phrase (R5 / D-76 / D-84). The instance you picked stays exactly where it stands (D-72).`
+                                : startRefusal
+                        }
+                        onClick={startCompiled}
+                    >
+                        {pickedSource === undefined
+                            ? `Start ${kindTitle} from the compiled Summary`
+                            : // S2 - the label NAMES the Seed about to be copied, because on a branched book
+                              // "the compiled Summary" is no longer one thing: it is Summary 1's or Summary 2's,
+                              // and the Author has to see which one this press is about to copy.
+                              `Start ${kindTitle} from ${phraseSeedCandidateLabel(pickedSource)}`}
+                    </button>
                 </div>
-            ) : null}
+            </details>
         </div>
     );
 }
-
-export default PlotlinesHandoff;

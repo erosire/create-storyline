@@ -65,8 +65,11 @@ function lockedGroups(overrides: Partial<PhraseView> = {}): PhraseView {
 
 /** The Summary phrase's rows as (title, lock word, state word, badge, score) — the whole list, so a mark in the wrong row fails. */
 function rowsOfSummary(container: HTMLElement): Array<Array<string | null>> {
+    // Addressed by the fold's IDREF, not by the row's printed word: WORKSPACE LABEL (2026-11-30) moved an unlabeled
+    // row's name from the kind's title to its phrase id (`story-nav.phraseLabel`), and a helper that hunted for
+    // 'Summary' in the text would have to track that vocabulary. The IDREF is the row's address and never changes.
     const summary = Array.from(container.querySelectorAll<HTMLElement>('.outline-phase')).find((element) =>
-        element.textContent?.includes('Summary')
+        element.querySelector('[aria-controls="outline-children-summary"]') !== null
     )!;
 
     return Array.from(summary.querySelectorAll<HTMLElement>('.outline-child')).map((row) => [

@@ -10,12 +10,13 @@
 //
 // WHY THIS READS A WORKSPACE FRAME AND NOT THE STORY. The rows used to be `view.cast`, a slice of the
 // Story payload, and the pane's whole vocabulary followed ("the cast the STORY is written against"). The
-// rows are the workspace's now: `GET /knowledge` answers one set of Characters/Locations/Items for the
-// whole workspace, every Story reads the same rows, and a Story deletion leaves them standing. So the
-// pane takes `knowledge` (the frame the shell assembles from `state.ts:workspaceKnowledge`) and NEVER
-// filters it by the open Story — and it does not take `StoryViewData` at all, because nothing about a
-// knowledge row depends on a book. The one story-shaped thing left here is the directive footer, whose
-// route really is story-scoped, and that arrives as a bare `storyId`.
+// rows are the workspace's own now (W-DESK, 2026-11-29): `GET /knowledge?story_id=` answers THIS workspace's
+// Characters/Locations/Items, the store keeps one frame per workspace, and deleting the workspace deletes the
+// rows with it. So the pane takes `knowledge` (the frame `StorylineApp.tsx` resolves out of
+// `state.ts:workspaceKnowledge` for the workspace on screen) and NEVER filters it by the open Story — and it
+// does not take `StoryViewData` at all, because nothing about a knowledge row depends on a book. The one
+// story-shaped thing left here is the directive footer, whose route really is story-scoped, and that arrives
+// as a bare `storyId`.
 //
 // WHAT THE PANE NEVER DOES: EDIT A ROW. Its two ways of asking (the Editor directive, and the Researcher
 // request) are both writes somebody else performs, which is the rule the cast sheet already lived by and
@@ -27,7 +28,7 @@ import type {
     WorkspaceKnowledgeRequest,
     WorkspaceKnowledgeRequestState
 } from '../../types';
-import type { KnowledgeRequestInput, WorkspaceKnowledgeFrame } from '../api';
+import type { KnowledgeRequestPress, WorkspaceKnowledgeFrame } from '../api';
 import type { StoryActions } from './story-contract';
 import { knowledgeCategoryTitle, knowledgeEntries, STORY_KNOWLEDGE } from './story-nav';
 
@@ -125,7 +126,11 @@ export function KnowledgeRequestForm({
     const ask = async (): Promise<void> => {
         if (!canAsk) return;
 
-        const input: KnowledgeRequestInput = {
+        // THE PRESS, NOT THE BODY: the pane names the question and the kind, and the workspace is the shell's scope
+        // (`shell-binding.ts:requestKnowledge` puts `story_id` in the body from the workspace its rail is standing
+        // in). `api.ts:KnowledgeRequestPress` is that shape; the wire's `KnowledgeRequestInput` needs the id, and
+        // this pane has no honest way to name one.
+        const input: KnowledgeRequestPress = {
             kind: selected,
             subject: subject.trim(),
             ...(brief.trim().length > 0 ? { brief: brief.trim() } : {})
@@ -366,14 +371,15 @@ export function KnowledgePane({ category, knowledge, actions, storyId, selectedR
         <section className={`sv-pane sv-knowledge sv-knowledge--${category}`} aria-label={title}>
             <header className="sv-pane-head">
                 <h3 className="sv-pane-title">{title}</h3>
-                {/* WHAT THIS BADGE REPLACED. The cast sheet's badge read "the cast the story is written
-                    against (D-9) · a supplement, not a signed phrase", and every clause of it is now false or
-                    moved: the rows are the workspace's, shared by every book and kept when one is deleted, and
-                    the section's word is Knowledge. The clause worth KEEPING is the second one — this is still
-                    not a step the Author signs off, and the badge is where the pane says so. */}
+                {/* WHAT THIS BADGE SAID BEFORE THE WORKSPACE UPGRADE (2026-11-29): "shared by every Story and it
+                    outlives them". Both halves became false on the day Knowledge became a workspace's own — the
+                    rows belong to THIS workspace, the desk reads them with `?story_id=`, and deleting the
+                    workspace deletes them (D-9's survival clause is the one the upgrade removed). The clause worth
+                    KEEPING is the last one — this is still not a step the Author signs off, and the badge is where
+                    the pane says so. */}
                 <span className="sv-pane-badge">
-                    workspace knowledge · shared by every Story and it outlives them (D-9) · researched, not a
-                    signed phrase
+                    this workspace&apos;s knowledge · it is read per workspace and goes when the workspace goes ·
+                    researched, not a signed phrase
                 </span>
             </header>
 
@@ -444,7 +450,8 @@ export function KnowledgePane({ category, knowledge, actions, storyId, selectedR
                             {`Update ${title}`}
                         </button>
                         <span className="kn-actions-hint">
-                            The crew and the Researcher keep these rows current for every Story at once.
+                            The crew and the Researcher keep this workspace&apos;s rows current — and they go when
+                            the workspace goes.
                         </span>
                     </footer>
                 </>

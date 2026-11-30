@@ -15,10 +15,15 @@
 // is urgent, and the stylesheet makes them a different colour AND weight so the difference
 // survives a monochrome screen.
 
+// WORKSPACE CREATE (2026-11-30) — the panel that lists the workspaces is where the Author decides to make one, so
+// it is where the press lives. `NewWorkspaceDialog` is the desk's name-only create; the HomeDesk tab keeps its full
+// Seed form for an Author who arrives with the brief already written.
+import { useState } from 'react';
 import { useDashboard, useDashboardStore } from '../state';
 import type { StoryRow } from '../api';
 import type { PendingKind, StoryStatus } from '../../types';
 import { ConfirmButton } from './story-phase-controls';
+import { NewWorkspaceDialog } from './NewWorkspaceDialog';
 
 /** U-1's status badge — the §4.1 enum values verbatim, because the Author learns these words. */
 const STATUS_LABELS: Record<StoryStatus, string> = {
@@ -28,10 +33,22 @@ const STATUS_LABELS: Record<StoryStatus, string> = {
     stopped: 'stopped'
 };
 
-/** The one sentence a waiting Story needs on the row; the "where" is the rail's job. */
-const ATTENTION_LABELS: Record<Exclude<PendingKind, 'none'>, { label: string; tone: RowAttentionTone }> = {
+/**
+ * The one sentence a waiting Story needs on the row; the "where" is the rail's job.
+ *
+ * IDEAS (2026-11-29) — `idea_selection` IS NOT A KEY HERE, and the omission is the rule, not an oversight. The row
+ * used to read "needs your pick", then "crew picking an Idea"; both named a panel the workspace no longer draws, and
+ * the second still named Ideas out loud while the server had stopped producing the value at all
+ * (`server/loop/status.ts`'s C4 note, `shared/types.ts:66-71` keeping the value for stored rows only). A row with no
+ * mark is the honest answer, and it is the answer the rail already gives for the same hold
+ * (`story-nav.ts:storyAttention` draws no Idea mark), so the list and the open book agree: nothing waits on the
+ * Author, and nothing on the row names Ideas.
+ */
+const ATTENTION_LABELS: Record<
+    Exclude<PendingKind, 'none' | 'idea_selection'>,
+    { label: string; tone: RowAttentionTone }
+> = {
     phase_signoff: { label: 'needs your signature', tone: 'awaiting' },
-    idea_selection: { label: 'needs your pick', tone: 'awaiting' },
     finding_approval: { label: 'needs your approval', tone: 'awaiting' },
     drained: { label: 'leftovers need you', tone: 'finished' },
     stalled: { label: 'stuck', tone: 'stalled' }
@@ -64,24 +81,53 @@ export function pendingTone(row: StoryRow): PendingTone {
         return 'halted';
     }
     if (row.status === 'pending') {
-        return row.pending_kind === 'stalled' ? 'stalled' : 'awaiting';
+        if (row.pending_kind === 'stalled') return 'stalled';
+
+        // IDEAS (2026-11-29) — A LEGACY `idea_selection` ROW IS ACTIVITY, NOT A WAIT ON THE AUTHOR. `awaiting` is
+        // the stylesheet's "the Author owes this one" colour (L-34), and this hold asks nothing: the crew settled
+        // the selection by itself the moment `loop/status.ts` dropped the tray arms, and the desk has no Idea
+        // surface to send anyone to. The header already counts such a book under `Working`
+        // (`TopBar.tsx:countWaits`); a row painted `awaiting` beside that word is the contradiction. Every other
+        // `pending` value is a real by-design wait and keeps the calm awaiting colour.
+        if (row.pending_kind === 'idea_selection') return 'running';
+
+        return 'awaiting';
     }
     return 'running';
 }
 
-/** The one mark a Story row paints when it is waiting on the Author. */
+/**
+ * The one mark a Story row paints when it is waiting on the Author.
+ *
+ * IDEAS (2026-11-29) — a legacy `idea_selection` row answers `undefined`, on purpose: an attention mark is an
+ * invitation to press something, and no pane in the workspace lists an Idea any more (the rail draws no Idea mark
+ * either — `story-nav.ts:storyAttention`). Omitting the mark is the same choice `TopBar.tsx:PENDING_VERBS` makes by
+ * leaving the kind out of its verb table.
+ */
 export function rowAttention(row: StoryRow): { label: string; tone: RowAttentionTone } | undefined {
-    if (row.status !== 'pending' || row.pending_kind === 'none') {
+    if (row.status !== 'pending' || row.pending_kind === 'none' || row.pending_kind === 'idea_selection') {
         return undefined;
     }
 
     return ATTENTION_LABELS[row.pending_kind];
 }
 
-/** U-1's sort key: lower ranks first; `id` breaks ties so the order never jitters per read. */
+/**
+ * U-1's sort key: lower ranks first; `id` breaks ties so the order never jitters per read.
+ *
+ * IDEAS (2026-11-29) — A LEGACY `idea_selection` BOOK RIDES THE ACTIVITY GROUP, rank 2 beside `ready`. Rank 0 is
+ * U-1's "only the Author can move this" seat, and this hold asks nothing of the Author: the tray left the
+ * workspace, the loop resolves the selection alone (`server/loop/status.ts`'s C4 note), and the queue stopped
+ * publishing idea rows, so nobody upstairs can unstick it. `TopBar.tsx:countWaits` already files it under
+ * Working and `pendingTone` paints it `running`; a book at the top of the list in that colour is the
+ * contradiction this line closes.
+ */
 export function storyRank(row: StoryRow): number {
     if (row.status === 'pending') {
-        return row.pending_kind === 'stalled' ? 1 : 0;
+        if (row.pending_kind === 'stalled') return 1;
+        if (row.pending_kind === 'idea_selection') return 2;
+
+        return 0;
     }
     if (row.status === 'ready') {
         return 2;
@@ -99,14 +145,46 @@ export function sortStories(stories: StoryRow[]): StoryRow[] {
 export function StoriesPanel() {
     const store = useDashboardStore();
     const { stories, storiesHasMore, activeStoryId, selectedAgent } = useDashboard();
+    // WORKSPACE CREATE (2026-11-30) — the dialog's open state lives HERE, with the press that opens it, the same way
+    // the rail's start form lives with its `+` (`StoryOutline`). The dialog closes itself on a successful create; this
+    // is the only place that can dismiss it afterwards, and the only place a Cancel can be heard.
+    const [createOpen, setCreateOpen] = useState(false);
     const ordered = sortStories(stories);
 
     return (
         <div className="panel panel--stories" data-testid="stories-panel">
-            <h2 className="panel__title">Stories</h2>
+            {/* WORKSPACE (2026-11-29) — the list is the workspace list. The wire rows are still `StoryRow`s and the
+                test id stays, but the Author's word for the thing in this list is a workspace: it owns the Seed, the
+                phrases, the knowledge and the settings, and it is the thing that has to exist before any of them can.
 
+                WORKSPACE CREATE (2026-11-30) — the heading and the press that grows the list sit on ONE row, the `+`
+                immediately to the right of the word it acts on. The create used to be a tab on the home desk, three
+                clicks from the list it fills, and the list itself had no way in. The press opens the name-only dialog
+                beside this rail (`NewWorkspaceDialog`); `aria-haspopup` names what appears, and `aria-controls` points
+                at the panel only while it is mounted — a pointer at an id that is not in the DOM is the dangling-IDREF
+                rule the rail's folded phrases already follow. */}
+            <div className="panel__title-row">
+                <h2 className="panel__title">Workspaces</h2>
+                <button
+                    type="button"
+                    className="panel__title-add"
+                    data-testid="stories-new-workspace"
+                    aria-label="New workspace"
+                    aria-haspopup="dialog"
+                    aria-expanded={createOpen}
+                    aria-controls={createOpen ? 'new-workspace-dialog' : undefined}
+                    title="New workspace — name it, and the desk opens around it"
+                    onClick={() => setCreateOpen(true)}
+                >
+                    + New workspace
+                </button>
+            </div>
+
+            {/* THE EMPTY STATE NOW POINTS AT THE PRESS IN THIS PANEL. It used to send the Author to the home desk's
+                create tab ("create one, with its Seed, in Create a Workspace") — true then, wrong now: the create lives
+                beside the list, and a workspace no longer owes a Seed to exist. */}
             {ordered.length === 0 ? (
-                <p className="panel__empty">no stories · write a Seed in Create New Story</p>
+                <p className="panel__empty">no workspaces · “+ New workspace” names one, and the desk opens around it</p>
             ) : null}
 
             <ul className="story-list">
@@ -188,7 +266,7 @@ export function StoriesPanel() {
                                         <button
                                             type="button"
                                             className="button button--resume"
-                                            title="hand the Story back to the sweep (L-27)"
+                                            title="hand the workspace back to the sweep (L-27)"
                                             onClick={() => void store.resume(row.id)}
                                         >
                                             Resume
@@ -198,7 +276,7 @@ export function StoriesPanel() {
                                         <button
                                             type="button"
                                             className="button button--ghost"
-                                            title="drop the pending hold without changing the Goal"
+                                            title="drop the pending hold without changing the Requirements"
                                             onClick={() => void store.clearPending(row.id)}
                                         >
                                             Clear
@@ -226,9 +304,20 @@ export function StoriesPanel() {
                     data-testid="stories-load-more"
                     onClick={() => void store.loadMoreStories()}
                 >
-                    Load more stories
+                    {/* WORKSPACE (2026-11-29) — the list pages WORKSPACES, so the button says workspaces. The desk's
+                        line on the two nouns, stated once here because every surface under this heading follows it:
+                        the CONTAINER the Author creates and deletes is a workspace, and the book inside it is still
+                        the Story — which is the wire's own word for the artifact (`GET /stories`, `story_id`), and
+                        the sentences that describe the book's phases, threads and runs keep naming it. */}
+                    Load more workspaces
                 </button>
             ) : null}
+
+            {/* WORKSPACE CREATE (2026-11-30) — the name-only create, mounted by the press above and closed by the
+                store making the new workspace the active one (`state.ts:createStory` commits `activeStoryId`). The
+                backdrop is `position: fixed` (`styles/app.css`), so it is measured against the viewport rather than
+                this rail's scroll box, and it is rendered HERE because the dialog belongs to the list it grows. */}
+            <NewWorkspaceDialog open={createOpen} onClose={() => setCreateOpen(false)} />
         </div>
     );
 }

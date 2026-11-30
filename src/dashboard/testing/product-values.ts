@@ -222,13 +222,22 @@ export const BUILT_IN_CRITERIA: Criterion[] = [
     {
         // C-15 is code because it reads a stored record, not the prose: an unverified sourced
         // Idea that reaches a locked artifact fails it (D-27, W3 acceptance).
+        //
+        // MIRRORED 2026-11-29 (final Ideas correction): the three wording fields below are the SERVER'S strings,
+        // byte for byte (`packages/underload/storyline/src/shared/criteria.ts`'s C-15 row), because the row is what
+        // the server puts in front of the Author — the Requirements pane renders the served Goal's criteria
+        // (`GoalPanel.tsx`), and the built-in prose is what a new book is served. The Author-facing word is
+        // "internal proposal": the desk removed the Ideas panel on W-WORKSPACE/T-W2, so a requirement sentence
+        // naming "the Idea" points at a surface nobody can open. `verifyIdea` stays: it is a tool name, and the
+        // record the checker walks is still an `ideas` row.
         id: 'C-15',
-        label: 'every Idea that reached a locked artifact was verified by an Editor and carries evidence',
-        question: 'Was every Idea that reached a locked artifact verified by an Editor, with evidence recorded?',
+        label: 'every internal proposal that reached a locked artifact was verified by an Editor and carries evidence',
+        question:
+            'Was every internal proposal that reached a locked artifact verified by an Editor, with evidence recorded?',
         checker: 'code',
         hard: true,
         fix_hint:
-            'Run verifyIdea (re-read the source, record evidence) before the lock, or keep the unverified Idea out of the artifact (D-27).'
+            'Run verifyIdea (re-read the source, record evidence) before the lock, or keep the unverified proposal out of the artifact (D-27).'
     }
 ];
 
@@ -496,7 +505,8 @@ export const PHRASE_CATALOG_ROWS: PhraseCatalogEntry[] = [
         enters_phase: 'plotlines'
     },
     // T6 (2026-11-28) — PHRASE ③, the chapter PROSE loop. The pins this row carries are the contract's: `order: 3`,
-    // `starts_on_demand: true` (the plotlines accept opens it, and the desk's Open card is the edge-case arm),
+    // `starts_on_demand: true` (the phrase's own Start opens it — the desk's Open card is that press, and the
+    // Plotlines accept signs the phase below without starting anything),
     // `enters_phase:'chapters'` (the prose IS phase 3, and phase 3's sign-off stays `status:'completed'` — L-25a
     // gains no fourth phase), `starts_on_create: false` (a create cannot start a phrase whose Seed is a phrase that
     // has not run yet), and `entry_policy:'chapter_entries'` — one entry per chapter, keyed `chapter_<n>`, the same
@@ -513,10 +523,11 @@ export const PHRASE_CATALOG_ROWS: PhraseCatalogEntry[] = [
     // the row into a narrower union, because `GET /phrases` answers these values at runtime. Two facts the widened
     // words carry, because the desk's copy leans on them: `'none'` means NO structuring pass — the chapter SET is
     // Phrase ②'s accepted decision, and a second structuring seat would re-author `summaries.chapter_count` (D-3b);
-    // and `'derived'` means the SERVER composes this Seed at the Start (the compiled Summary plus every chapter's
-    // heading, beats and guardrails, `server/phrase/narrative.ts:narrativeSeedOf`), which is also the field the
-    // route reads when it refuses `source:'custom'` here — the desk's compiled-arm-only control is that rule, not a
-    // phrase-name branch.
+    // and `'derived'` means the SERVER composes this Seed at the Start by DEFAULT (the compiled Summary plus every
+    // chapter's heading, beats and guardrails, `server/phrase/narrative.ts:narrativeSeedOf`). Since S3 (2026-11-29)
+    // that field decides only the default arm — `routes.ts` takes `source:'custom'` and `source:'phrase'` on a derived
+    // definition as it does on a `'supplied'` one — so no desk control is gated on it any more (C5 retired the
+    // compiled-arm-only rule that used to lean on it).
     {
         key: 'narrative',
         title: 'Narrative Phrase',

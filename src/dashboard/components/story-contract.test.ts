@@ -22,7 +22,6 @@ import {
     deepReviewProgress,
     diffWords,
     draftVerdicts,
-    earlierDecisionOf,
     findingAppliesToRevision,
     findingRevisionScope,
     formatElapsed,
@@ -31,7 +30,6 @@ import {
     isLiveRun,
     isPanelRole,
     isSupersededSummaryDraft,
-    isVerifiedIdea,
     lockCheck,
     panelDissent,
     patchOf,
@@ -86,8 +84,8 @@ describe('story-contract — phases, locks and backtrack (U-16, L-31, L-32)', ()
         const view = fixtureView();
 
         expect(backtrackStatement(view.story, 'summary', view)).toBe(
-            'Backtrack to Summary deletes 4 chapters with their 4 revisions, 2 plotlines, and the derived Digest. ' +
-                'Verdicts and findings survive as provenance; the Ideas do not — the lock already deleted them (D-25, D-36, L-31). ' +
+            'Backtrack to Summary deletes 4 chapters with their 4 revisions, 2 plotlines, and the workspace memory derived from them. ' +
+                'Verdicts and findings survive as provenance; the internal proposals do not — the lock already closed them (D-25, D-36, L-31). ' +
                 'Story "Neon Cathedral" starts again from its Seed.'
         );
         expect(backtrackStatement(view.story, 'plotlines', view)).toBe(
@@ -96,18 +94,54 @@ describe('story-contract — phases, locks and backtrack (U-16, L-31, L-32)', ()
         );
     });
 
-    it('refuses the lock and states BOTH blockers, goal first (U-16, L-7a, G-2, D-36)', () => {
-        // The fixture Story is at phase ③ with two failing criteria and three undecided Ideas.
+    it('refuses the lock on the Goal alone, and states it first (U-16, G-2)', () => {
+        // IDEAS (2026-11-29) — THE FIXTURE STILL CARRIES ITS 3 UNDECIDED IDEAS, and that is the point of the pin.
+        // This case used to answer TWO reasons, the second being "3 Ideas still in the tray — each must be
+        // selected, discarded, or deferred first (L-7a)". The server removed that clause from both decisions it
+        // fed: `loop/status.ts` no longer offers a sign-off over an undecided tray, `engine.ts:lockPhase` stopped
+        // refusing one, and `routes.ts:4180` does not read the tray for the advisory either. So the crew's bar
+        // answers with the Goal line only, and the undecided rows beside it change nothing.
         expect(lockCheck(fixtureView())).toEqual({
             phase: 'chapters',
             canLock: false,
-            reasons: [
-                'the Goal has not passed: C-8, C-11 still failing (4/7 · failing: C-8, C-11)',
-                '3 Ideas still in the tray — each must be selected, discarded, or deferred first (L-7a)'
-            ],
+            reasons: ['the Goal has not passed: C-8, C-11 still failing (4/7 · failing: C-8, C-11)'],
             statement:
                 'Accepting completion locks the chapters exactly as the Summary and plotlines were locked (L-25a), and everything still open is closed with a count on it (L-25b).'
         });
+    });
+
+    it('clears the crew’s bar over undecided internal ideas — the count is not a gate (IDEAS, 2026-11-29)', () => {
+        const view = fixtureView();
+
+        // THE SAME BOOK, SAME ROWS, GOAL PASSING. Three undecided rows are still on the view — the fixture's own
+        // `fixtureIdeas()` — and the gate is now empty: an undecided internal proposal is evidence for the crew,
+        // not a requirement line for the desk.
+        expect(
+            view.ideas
+                .filter((idea) => idea.phase === view.story.phase && idea.state !== 'discarded')
+                .map((idea) => [idea.id, idea.state])
+        ).toEqual([
+            ['i-verified', 'verified'],
+            ['i-repeat', 'proposed'],
+            ['i-warning', 'proposed'],
+            ['i-selected', 'selected']
+        ]);
+
+        const passing = { ...view, goal: { ...view.goal, failing: [], phase_progress: '7/7' } };
+
+        expect(lockCheck(passing)).toEqual({
+            phase: 'chapters',
+            canLock: true,
+            reasons: [],
+            statement:
+                'Accepting completion locks the chapters exactly as the Summary and plotlines were locked (L-25a), and everything still open is closed with a count on it (L-25b).'
+        });
+
+        // THE RETIRED SENTENCE, pinned as an absence on BOTH frames: no line on the crew's bar instructs anybody
+        // about an Idea, and no count of them appears.
+        for (const frame of [view, passing]) {
+            expect(lockCheck(frame).reasons.join(' ')).not.toMatch(/idea|tray/i);
+        }
     });
 });
 
@@ -304,20 +338,30 @@ describe('story-contract — runs, ideas, templates, completion (U-7, D-27/D-32,
         expect(runs.map((run) => formatElapsed(run.started_at, run.ended_at, NOW))).toEqual(['2m 30s', '4m 20s']);
     });
 
-    it('orders the tray by verification and surfaces the earlier decision of a repeat (D-27, D-32)', () => {
-        const ideas = fixtureView().ideas;
-        const repeat = ideas.find((idea) => idea.id === 'i-repeat')!;
-        const verified = ideas.find((idea) => idea.id === 'i-verified')!;
+    // IDEAS (2026-11-29) — THIS IS WHERE `isVerifiedIdea` / `earlierDecisionOf` WERE PINNED (D-27's verified-first
+    // ordering and D-32's repeat badge). Both helpers served the Ideas tray and nothing else, the tray is deleted,
+    // and no surface asks whether an Idea is verified any more, so the helpers are gone (`story-contract.ts`) and
+    // the pin becomes the ABSENCE they left behind: the record still arrives on the view — the desk keeps reading
+    // `view.ideas` as data, because the wire still answers it — and no gate, badge or instruction depends on it.
+    it('keeps the Idea records on the view with no rule riding on them (IDEAS, 2026-11-29)', () => {
+        const view = fixtureView();
 
-        expect(isVerifiedIdea(verified)).toBe(true);
-        expect(isVerifiedIdea(repeat)).toBe(false);
-        expect(earlierDecisionOf(repeat, ideas)!.id).toBe('i-old');
-        expect(earlierDecisionOf(verified, ideas)).toBeUndefined();
+        expect(view.ideas.map((idea) => [idea.id, idea.state])).toEqual([
+            ['i-verified', 'verified'],
+            ['i-repeat', 'proposed'],
+            ['i-warning', 'proposed'],
+            ['i-phase1', 'proposed'],
+            ['i-old', 'discarded'],
+            ['i-selected', 'selected']
+        ]);
+        // The one consumer left in the desk is the sign-off's own read of the round, and it answers the Goal line
+        // whether this list is full or empty (`lockCheck`, above).
+        expect(lockCheck(view).reasons).toEqual(lockCheck({ ...view, ideas: [] }).reasons);
     });
 
     it('states the discard count completion carries, before the Accept (L-25b)', () => {
         expect(completionDiscardSentence(fixtureCompletion())).toBe(
-            '47 findings and 12 Ideas will be closed without action, the oldest from chapter 2 (L-25b).'
+            '47 findings and 12 internal proposals will be closed without action, the oldest from chapter 2 (L-25b).'
         );
     });
 
@@ -1071,16 +1115,21 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
     it('explains the partly-shut card, and names the sign-off either press performs (T1 / R-T1b)', () => {
         // UNSIGNED (T7). The Start does not wait for the Accept and does not leave the crew behind: the route signs
         // the unsigned phase below the phrase IN THE START'S OWN ACT — `routes.ts:lockAndOpenPhaseOnStart` →
-        // `loop/engine.ts:signOffPhase` runs `lockWrites` + `acceptSummaryLeftovers` (the lock, the emptied tray,
-        // the voided findings, the `wontfix` tasks) and then `killPhaseRuns` ends Phrase ①'s runs — so the sentence
-        // names those writes, and names the two gates that deliberately do NOT gate this press (L-7a's tray,
-        // U-16's Goal). L-33 is unchanged: this press writes the lock Phrase ② is entered with.
+        // `loop/engine.ts:signOffPhase` runs `lockWrites` + `acceptSummaryLeftovers` (the lock, the phase's internal
+        // proposals, the voided findings, the `wontfix` tasks) and then `killPhaseRuns` ends Phrase ①'s runs — so the
+        // sentence names those writes. IDEAS (2026-11-29): it used to name "the two gates that deliberately do NOT
+        // gate this press (L-7a's tray, U-16's Goal)", and neither half survives. The tray word names a panel the
+        // desk no longer draws, and the Accept has no gates left to be different from — `routes.ts` moved the Goal's
+        // answer into the receipt's `signoff_advisories` and stopped reading the tray there at all
+        // (`routes.ts:4092,4180`), so the bar is REPORTED, not enforced. The sentence now names the writes and says
+        // the judgement belongs to the Accept, which is what the block under that button already prints. L-33 is
+        // unchanged: this press writes the lock Phrase ② is entered with.
         expect(plotlinesCustomStartNotice(handoffView({ compiled: false, locked: false }), true)).toBe(
-            'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
+            'There is no compiled Summary to copy yet, so the compiled arm stays shut — the Seed field is open, ' +
                 'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
-                'The Summary is not signed off yet, so this press IS the sign-off: it locks Phase ①, empties its Ideas tray, voids the Summary phrase’s open ' +
+                'The Summary is not signed off yet, so this press IS the sign-off: it locks Phase ①, closes its internal proposals, voids the Summary phrase’s open ' +
                 'findings and closes its open tasks as wontfix, stops every run still working the Summary, and opens Plotlines with it — the Accept’s writes ' +
-                'without the Accept’s two gates, because L-7a’s tray and U-16’s Goal judge whether an artifact may be declared final, and this press is a ' +
+                'without the Accept’s advice lines, because the Goal and the round’s open stages are the Accept’s own bar, and this press is a ' +
                 'different decision (L-33: the lock Plotlines is entered with is the one this press writes; D-76 / D-84).'
         );
         // SIGNED OFF — the write splits from the unsigned arm, and the sentence has to split with it:
@@ -1088,7 +1137,7 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
         // and the pointer is either already in Phase ② (the accept moved it) or moves with this press — which the
         // route's own `phase_opened` reports, so this file does not guess.
         expect(plotlinesCustomStartNotice(handoffView({ compiled: false }), true)).toBe(
-            'There is no compiled Summary to copy yet, so the compiled arm stays shut — “Start from your own brief” is open, ' +
+            'There is no compiled Summary to copy yet, so the compiled arm stays shut — the Seed field is open, ' +
                 'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
                 'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working the Summary — and the ' +
                 'book lands in Plotlines either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84).'
@@ -1524,7 +1573,7 @@ describe('story-contract — the accept\u2019s receipt decides the landing and t
         ).toBe(
             'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary ' +
                 'to start the plotlines Phrase from, so the Summary is locked and Phrase ② is unchanged (R5, D-76). ' +
-                'It voided 3 open findings, closed 1 open task as wontfix and deleted 2 Ideas tray rows. ' +
+                'It voided 3 open findings, closed 1 open task as wontfix and closed 2 internal proposals. ' +
                 '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
         );
     });
@@ -1539,7 +1588,7 @@ describe('story-contract — the accept\u2019s receipt decides the landing and t
         // EVERY COUNT PRESENT: the three sets the accept swept, in the receipt's own numbers — which is the point of
         // printing them, because the confirm line PREDICTS those figures off the phrase read.
         expect(phaseLockReceiptNotice(accept(failed), shut)).toContain(
-            'It voided 3 open findings, closed 1 open task as wontfix and deleted 2 Ideas tray rows.'
+            'It voided 3 open findings, closed 1 open task as wontfix and closed 2 internal proposals.'
         );
         // ONE COUNT ONLY (`deleted_ideas` is the field every leg carries; the leftover pair is absent on a book with
         // nothing to sweep): one clause, joined by nothing.
@@ -1548,14 +1597,14 @@ describe('story-contract — the accept\u2019s receipt decides the landing and t
                 { ...accept(failed), voided_findings: 0, wontfixed_tasks: 0, deleted_ideas: 1 },
                 shut
             )
-        ).toContain('It deleted 1 Ideas tray row.');
+        ).toContain('It closed 1 internal proposal.');
         // NOTHING SWEPT is still a fact, and the sentence says so rather than stopping mid-thought.
         expect(
             phaseLockReceiptNotice(
                 { ...accept(failed), voided_findings: 0, wontfixed_tasks: 0, deleted_ideas: 0 },
                 shut
             )
-        ).toContain('It voided no findings, closed no tasks and left the Ideas tray empty.');
+        ).toContain('It voided no findings, closed no tasks and swept no internal proposals.');
         // THE ABSENT REASON IS THE ROUTE'S SILENCE. `phrase_start_reason` is `''` exactly when the phrase started, so
         // an empty one beside `phrase_started: false` is a body from a build that reports the outcome but not the
         // cause — the desk says it reported no cause, and never guesses one.

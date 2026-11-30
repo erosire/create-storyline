@@ -12,7 +12,7 @@ import { buildRevisionUnits } from './story-contract';
 import type { PhaseLockReceipt } from './story-contract';
 // U-25 — the Seed row's ref, imported rather than spelled, so the test pins the SAME token the rail emits.
 import { phraseSeedRef } from './story-nav';
-import type { Finding, Revision, Verdict } from '../../types';
+import type { Finding, PendingKind, Revision, Verdict } from '../../types';
 // T2 (2026-11-28) — the WORKSPACE knowledge fixtures. The panes read a frame, not the Story payload, so the
 // knowledge tests hand this prop in; `fixtureKnowledgeRequests()` is asserted from the fixture itself (the
 // exact ids and states) rather than from whatever the pane happened to print.
@@ -23,6 +23,7 @@ import {
     fixtureFindings,
     fixtureKnowledgeFrame,
     fixtureKnowledgeRequests,
+    fixturePhraseInstances,
     fixtureReviewRuns,
     fixtureStory,
     fixtureView
@@ -57,8 +58,68 @@ function summaryPhaseView() {
     };
 }
 
+describe('StoryView — the Requirements pane answers for the phrase it is mounted under (W-DESK C1)', () => {
+    /** The criteria rows of the Requirements pane, as the Author reads them: id plus the state glyph, if any. */
+    function criterionRows(container: HTMLElement): Array<{ id: string; state: string | null }> {
+        const pane = container.querySelector('[data-testid="requirements-pane"]') as HTMLElement;
+
+        return Array.from(pane.querySelectorAll<HTMLElement>('.sv-goal-level .sv-criterion')).map((row) => ({
+            id: row.querySelector('.sv-criterion-id')?.textContent ?? '',
+            state: row.querySelector('.sv-criterion-state')?.textContent ?? null
+        }));
+    }
+
+    it('under the Summary of a phase ③ workspace prints no pass mark and no borrowed progress', () => {
+        // `fixtureStory()` sits on phase ③ and the rail opens on the Summary — the exact frame C1 was filed
+        // against. The wire’s `view.goal` answers for `story.phase` only, so nothing in it is the Summary’s verdict.
+        const { container } = renderView();
+
+        expect(criterionRows(container)).toEqual([
+            { id: 'C-14', state: null },
+            { id: 'C-15', state: null }
+        ]);
+        // The pane says so in words instead of quoting phase ③’s number line.
+        expect(container.querySelector('[data-testid="requirements-unjudged"]')?.textContent).toBe(
+            'Not evaluated for this phrase — the server judges the criteria below while the workspace is on the summary phase.'
+        );
+        expect(container.querySelector('[data-testid="requirements-progress"]')).toBeNull();
+        // And phase ③’s strings are nowhere in the Summary’s pane — not the aggregate, not the chapter lines.
+        const pane = container.querySelector('[data-testid="requirements-pane"]') as HTMLElement;
+
+        expect(pane.textContent).not.toContain('4/7 · failing: C-8, C-11');
+        expect(pane.textContent).not.toContain('criteria passed');
+    });
+
+    it('under the phrase the workspace is standing on, prints the server’s pass marks and its own number line', () => {
+        const view = fixtureView();
+        const harness = fixtureActions();
+        const { container, rerender } = render(
+            <StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />
+        );
+
+        expect(container.querySelector('[data-testid="requirements-unjudged"]')).toBeTruthy();
+
+        // Narrative is phase ③'s phrase, and phase ③ is the one the wire has judged — so the same payload is
+        // now this pane's own answer, quoted verbatim (G-2).
+        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'narrative' }} />);
+
+        expect(criterionRows(container)).toEqual([
+            { id: 'C-7', state: '✓' },
+            { id: 'C-8', state: '✗' },
+            { id: 'C-9', state: '✓' },
+            { id: 'C-10', state: '✓' },
+            { id: 'C-11', state: '✗' },
+            { id: 'C-13', state: '✓' }
+        ]);
+        expect(container.querySelector('[data-testid="requirements-progress"]')?.textContent).toBe(
+            '4/7 · failing: C-8, C-11'
+        );
+        expect(container.querySelector('[data-testid="requirements-unjudged"]')).toBeNull();
+    });
+});
+
 describe('StoryView — one selected phrase in the content area', () => {
-    it('opens on the Summary only: no stacked Seed, dial, ideas, chapters, goal or digest', () => {
+    it('opens on the Summary, with that phrase’s Requirements under it, and nothing else', () => {
         const { container } = renderView();
 
         expect(container.querySelector('.sv-summary')).toBeTruthy();
@@ -66,17 +127,98 @@ describe('StoryView — one selected phrase in the content area', () => {
         expect(container.querySelector('.sv-summary-revisions')).toBeTruthy();
         expect(container.querySelector('.sv-ideas')).toBeNull();
         expect(container.querySelector('.sv-chapters')).toBeNull();
-        expect(container.querySelector('.sv-goal')).toBeNull();
+        // WORKSPACE (2026-11-29) — THE REQUIREMENTS PANE IS HERE NOW. The Goal left the rail as a folder and moved
+        // inside the phrase pane it belongs to (`StoryView.tsx:684` — mounted off `activePhraseSpec`, the same gate
+        // the findings list uses), so the Summary's own bar — C-14/C-15 — prints under the Summary. What stays
+        // absent is the rest of the old stack: the digest, the ideas tray and the Seed leaf.
+        expect(container.querySelector('[data-testid="requirements-pane"]')).toBeTruthy();
         expect(container.querySelector('.sv-digest')).toBeNull();
         expect(screen.queryByRole('region', { name: 'Seed' })).toBeNull();
+        expect(screen.queryByRole('region', { name: 'Settings' })).toBeNull();
         expect(screen.queryByRole('navigation', { name: 'Story phases' })).toBeNull();
         // U-1c: the status line is the one piece of context outside the pane.
-        expect((container.querySelector('.sv-story-status-badge') as HTMLElement).textContent).toBe('needs your pick');
+        // IDEAS (2026-11-29) — the fixture Story rides `pending_kind:'idea_selection'`, and that badge used to read
+        // "needs your pick", then "crew picking an Idea": first a demand for a decision the workspace has no screen
+        // for, then a sentence naming a panel that has left it. The full rule is pinned next.
+        expect((container.querySelector('.sv-story-status-badge') as HTMLElement).textContent).toBe('crew working');
         expect(
             screen.getByText('The Critic proposed three directions; the Author has not chosen one (D-28).')
         ).toBeTruthy();
+        // The server's own sentence is still printed verbatim beside the badge (`sv-story-reason`) — the desk
+        // rewords nothing it did not write — even though the desk's OWN badge no longer addresses the Author
+        // about the pick (C6).
+        expect(container.querySelector('.sv-story-reason')?.textContent).toBe(
+            'The Critic proposed three directions; the Author has not chosen one (D-28).'
+        );
         // The fixture Story has a signed Summary, so the review tick is present.
         expect(container.querySelector('.sv-summary-ready')).toBeTruthy();
+    });
+
+    // T10 (2026-11-30) — THE ROUND'S HEADING IS THE PHRASE RULE, end to end. `SummaryPane` is not a frame owner, so
+    // its heading arrives as a prop from `StoryView.tsx:450` — the one place that holds the instance rows — and the
+    // prop's own default is the phrase ID, so neither the caller nor the pane can print a kind word the rail has
+    // stopped printing. Both halves are pinned here because the prop is the seam: the focused row's label reaches the
+    // heading, and with no focused row the heading is `summary`, the word the rail row above it prints.
+    it('titles the Summary round after the focused instance, and after the phrase ID with no focus (T10)', () => {
+        const focused = renderView({
+            view: fixtureView({ phraseInstances: fixturePhraseInstances(), activePhraseId: 'ph_summary_2' }),
+            selection: { panel: 'summary' }
+        });
+
+        expect(focused.container.querySelector('.sv-summary .sv-pane-title')?.textContent).toBe('Summary 2');
+
+        // No focus: the heading is the PHRASE ID, not the catalog's `Summary`.
+        const unfocused = renderView({
+            view: fixtureView({ phraseInstances: fixturePhraseInstances(), activePhraseId: null }),
+            selection: { panel: 'summary' }
+        });
+
+        expect(unfocused.container.querySelector('.sv-summary .sv-pane-title')?.textContent).toBe('summary');
+    });
+
+    // W-DESK C6 (2026-11-29) — THE STATUS LINE SPEAKS ABOUT THE CREW, NOT AT THE AUTHOR, for the one hold that is
+    // not the Author's. `pending_kind:'idea_selection'` used to print "needs your pick" here, on the workspace row
+    // (`StoriesPanel`), and in the header's to-do list ("pick an Idea from the tray"). None of it had anywhere to
+    // go. IDEAS (2026-11-29, second leg) — and the badge stopped naming Ideas out loud too: "crew picking an Idea"
+    // was honest about the crew and still advertised a panel the desk no longer draws, once the queue stopped
+    // receiving idea rows with the server's own change (`server/api/projections.ts:queueItems`, "NO IDEA ITEMS
+    // ANYWHERE IN THE QUEUE"). The word is now the header's own: Working / crew working. Every OTHER wait is the
+    // Author's own work, and keeps its verb: this correction is about the Idea, not about telling the Author they
+    // are never needed.
+    it('names an Idea hold as the crew’s work, and keeps the demand on the waits that are the Author’s', () => {
+        /** The status badge for the fixture book held on one `pending_kind`. */
+        const badgeFor = (pendingKind: PendingKind): string | null => {
+            const view = fixtureView();
+            const { container } = renderView({
+                view: { ...view, story: { ...view.story, status: 'pending', pending_kind: pendingKind } }
+            });
+
+            return container.querySelector('.sv-story-status-badge')?.textContent ?? null;
+        };
+
+        /** The stylesheet tone beside the badge — the colour has to agree with the word it carries. */
+        const toneFor = (pendingKind: PendingKind): string => {
+            const view = fixtureView();
+            const { container } = renderView({
+                view: { ...view, story: { ...view.story, status: 'pending', pending_kind: pendingKind } }
+            });
+
+            return (container.querySelector('.sv-story-status') as HTMLElement).className;
+        };
+
+        expect(badgeFor('idea_selection')).toBe('crew working');
+        expect(badgeFor('phase_signoff')).toBe('needs your signature');
+        expect(badgeFor('finding_approval')).toBe('needs your approval');
+        expect(badgeFor('drained')).toBe('leftovers need you');
+        expect(badgeFor('stalled')).toBe('stuck');
+        // THE RETIRED DEMAND, pinned as an absence: no surface of the workspace tells the Author to pick.
+        expect(badgeFor('idea_selection')).not.toContain('your pick');
+        // AND THE PANEL WORD: the badge carries neither the noun nor the retired crew sentence.
+        expect(badgeFor('idea_selection')).not.toMatch(/idea|tray/i);
+        // THE COLOUR AGREES: a sign-off keeps L-34's calm "the Author owes this" tone, and the hold that asks
+        // nothing takes the neutral activity tone its own words describe.
+        expect(toneFor('phase_signoff')).toContain('sv-status-awaiting');
+        expect(toneFor('idea_selection')).toContain('sv-status-ready');
     });
 
     it('loads the clicked phrase or folder and nothing else', () => {
@@ -109,17 +251,25 @@ describe('StoryView — one selected phrase in the content area', () => {
         expect(screen.getByRole('region', { name: 'Plotlines and chapters' })).toBeTruthy();
         expect(container.querySelectorAll('.sv-chapter-row').length).toBe(4);
 
-        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'goal' }} />);
-        expect(screen.getByRole('region', { name: 'Goal' })).toBeTruthy();
+        // WORKSPACE (2026-11-29) — `settings` is the one destination outside the phrases (`story-nav.STORY_FOLDERS`),
+        // so it is the frame this case clicks: the claim the case exists for — ONE pane per click — is still the
+        // claim, tested against the panel that survived.
+        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'settings' }} />);
+        expect(screen.getByRole('region', { name: 'Settings' })).toBeTruthy();
+        // A Requirement belongs to a phrase, never to the workspace, so the workspace's own frame carries none of
+        // the phrase furniture: no criteria list, no Summary surface, and none of the claims a phrase pane owns.
+        expect(container.querySelector('[data-testid="requirements-pane"]')).toBeNull();
+        expect(container.querySelector('.sv-summary')).toBeNull();
 
-        // T4 (AC1) — `Digest` is the folder this step clicks now: the Findings folder row is off the rail, and the
-        // claim this case exists for — ONE pane per click — is the same claim about any folder. The findings the
-        // old folder printed are pinned where they now live: inside the phrase pane that owns them, below.
-        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'digest' }} />);
-        expect(screen.getByRole('region', { name: 'Digest' })).toBeTruthy();
-        expect(container.querySelector('.sv-goal')).toBeNull();
-        // The claims are not printed by a folder any more: this pane shows none of them.
-        expect(container.querySelector('[data-testid="phrase-findings"]')).toBeNull();
+        // THE RETIRED KEYS RENDER NOTHING. A bookmark or a stale `?panel=` can still name a folder the upgrade
+        // removed (goal, digest, ideas, continuity), and the honest answer is an empty content area carrying the
+        // status line — a pane would claim a surface the desk no longer has.
+        for (const retired of ['goal', 'digest', 'ideas', 'continuity']) {
+            rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: retired }} />);
+
+            expect(container.querySelectorAll('.sv-pane')).toHaveLength(0);
+            expect(container.querySelector('.sv-story-status')).toBeTruthy();
+        }
     });
 
     // T4 (AC1) — THE PANE IS NOW THE PHRASE'S, AND ITS HEADING SAYS SO. A selection carried over from an older
@@ -305,11 +455,11 @@ describe('StoryView — the findings of one phrase, inside that phrase (T4)', ()
         expect(harness.calls.approveFinding).toHaveLength(1);
     });
 
-    it('treats a phrase the Author added as a phrase: its catalog identity, then its own findings', () => {
+    it('renders no pane at all for a custom phrase kind the workspace still carries', () => {
         const view = { ...fixtureView(), findings: [claim('free-1', '', "Nobody's claim about the weather")] };
         const harness = fixtureActions();
 
-        render(
+        const { container } = render(
             <StoryView
                 view={view}
                 actions={harness.actions}
@@ -319,28 +469,20 @@ describe('StoryView — the findings of one phrase, inside that phrase (T4)', ()
             />
         );
 
-        const pane = screen.getByRole('region', { name: 'Phrase — World Bible' });
-
-        // The rail's word for the row (`phraseLabel`, with no circle number for a custom) and the description the
-        // add form captured, in the badge — the pane says what the phrase IS because the loop has not shown it.
-        expect(pane.querySelector('.sv-pane-title')?.textContent).toBe('World Bible');
-        expect(pane.querySelector('.sv-pane-badge')?.textContent).toBe(
-            'What the workspace knows about the world itself — geography, era, rules nothing may break.'
-        );
-        // D7 (2026-11-29) — the sentence the SERVER backs: a custom lane gets no loop pass (its catalog entry owns
-        // no phase), but its definition-declared entries ARE minted at the start and are filled through the group
-        // revise verb (`custom-phrase-routes.test.ts:385-397`). The old copy denied the rows existed.
-        expect(pane.querySelector('.sv-chapters-none')?.textContent).toBe(
-            'No loop pass writes a phrase the Author adds — a lane like this owns no phase, so nothing here fills ' +
-                'itself. Its rows are the ones its definition declares: minted empty when you start the phrase, ' +
-                'and filled by the same revise verb that rewrites a Summary group. Until you do, the findings ' +
-                'under this phrase are the surface that moves.'
-        );
-        // No preset's surface is borrowed: no Summary card, no chapter row, no group tree in the content area.
-        expect(document.querySelector('.sv-summary')).toBeNull();
-        expect(document.querySelector('.sv-chapter-row')).toBeNull();
-        // And its claims list carries the catalog's word too, so the heading and the rail say one name.
-        expect(within(findingsRegion('World Bible')).getAllByText("Nobody's claim about the weather")).toHaveLength(1);
+        // WORKSPACE (2026-11-29) — the desk ships THREE kinds. A workspace that still carries a fourth catalog row
+        // (a book made before the upgrade) has no surface for it: the rail never lists it, and a selection that names
+        // it — an old bookmark, a stale `?panel=` — answers with the workspace frame rather than a pane. A pane
+        // here would claim a phrase whose criteria, roles and Seed rule the desk no longer has, and the finding
+        // under it would be addressed to a lane nothing can move.
+        expect(screen.queryByRole('region', { name: 'Phrase — World Bible' })).toBeNull();
+        expect(screen.queryByRole('region', { name: 'World Bible' })).toBeNull();
+        expect(screen.queryByRole('region', { name: 'Findings — World Bible' })).toBeNull();
+        expect(container.querySelectorAll('.sv-pane')).toHaveLength(0);
+        // No preset's surface is borrowed for the unknown key, either.
+        expect(container.querySelector('.sv-summary')).toBeNull();
+        expect(container.querySelector('.sv-chapter-row')).toBeNull();
+        // The status line is the one thing the frame still owns, exactly as it does for any unaddressable key.
+        expect(container.querySelector('.sv-story-status')).toBeTruthy();
     });
 
     it('shows nothing invented for a custom phrase whose catalog read has not landed', () => {
@@ -432,13 +574,15 @@ describe('StoryView — the Summary review and its tick (U-4, U-13, D-21, D-24)'
         expect(document.querySelector('[data-testid="lock-advice-notice"]')?.textContent).toContain(
             'the Goal has not passed: C-8, C-11 still failing'
         );
-        expect(lock.textContent).toBe('Accept final Summary → Plotlines');
+        expect(lock.textContent).toBe('Accept final Summary');
 
         // "Not final yet" is a queue entry, not a backtrack: no draft is deleted.
         await click(screen.getByRole('button', { name: 'Request another revision round' }));
         expect(harness.calls.requestSummaryRevision).toEqual([['s1']]);
 
-        // The gate clears: Goal passes and the phase's tray is decided.
+        // The gate clears: the Goal passes, and nothing else the crew owes is open. IDEAS (2026-11-29):
+        // this line used to add "and the phase's tray is decided" — the tray is on the view either way now, and
+        // it decides nothing (`story-contract.lockCheck`).
         const cleared = {
             ...view,
             goal: { ...view.goal, failing: [] },
@@ -452,7 +596,7 @@ describe('StoryView — the Summary review and its tick (U-4, U-13, D-21, D-24)'
             ideas: view.ideas.map((idea) => ({ ...idea, state: 'selected' as const }))
         };
         render(<StoryView view={cleared} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
-        const locks = screen.getAllByRole('button', { name: 'Accept final Summary → Plotlines' });
+        const locks = screen.getAllByRole('button', { name: 'Accept final Summary' });
         const enabled = locks[locks.length - 1] as HTMLButtonElement;
         expect(enabled.disabled).toBe(false);
 
@@ -874,7 +1018,7 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
     });
 
     it('warns over a settled round the deep review has not read yet, and stays live (T11/F1, U1)', () => {
-        // Everything the Author controls is done — Goal passing, tray empty, the round settled on its
+        // Everything the Author controls is done — Goal passing, the round settled on its
         // winner — and the review family has dispatched no pass. The desk names the missing evidence; it does
         // not hold the Author's sign-off for it (U1: the owed passes are the crew's bar, L-36's shape).
         // Accept is a phase-① Summary control (U1), so this case reads it on the main Summary item.
@@ -903,7 +1047,7 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
     /**
      * Phase ① the way the screenshot had it: the Summary on record, THREE revisions in the rail, an open
      * critical finding on the winner, and a Goal that has not passed. Every line of the reported block
-     * therefore has content — the `Accept final Summary → Plotlines` control (live, since U1: the desk states
+     * therefore has content — the `Accept final Summary` control (live, since U1: the desk states
      * these waits rather than enforcing them), the failing-Goal bullet, the still-in-this-round bullet, the
      * awaiting-approval bullet, `Request another revision round`, and L-31's "Nothing is locked yet…" sentence
      * — so "the block is not on the Revision" can never be an artifact of a gate that had nothing to say.
@@ -974,7 +1118,7 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
             // The dial is OFF, so a `confirmed` critical sits on the Author's desk (D-34) — the state the
             // screenshot was in.
             story: { ...base.story, auto_approve: [] },
-            // The tray is decided, so the gate's bullets are exactly the three the report showed: the Goal,
+            // The crew's bar is exactly what the gate reports: the Goal,
             // the unsettled round, and the finding.
             ideas: [],
             revisions: [
@@ -1053,7 +1197,7 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
         // The block's words, verbatim, with the gate's three bullets — the content the report named.
         const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
 
-        expect(lock.textContent).toBe('Accept final Summary → Plotlines');
+        expect(lock.textContent).toBe('Accept final Summary');
         // U1 (2026-11-29) — LIVE, with all three bullets outstanding. The report this case is named for was a
         // disabled Accept; the desk no longer disables it, and the same three lines now print as advice under a
         // button the Author can press whenever they like.
@@ -1075,7 +1219,7 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
         // the accept: the lock, the swept leftovers, and the start of Phrase ② from the compiled Summary (D-72). The
         // sentence has to match the label on the button, or the Author reads one act and presses another.
         expect((container.querySelector('.sv-lock-statement') as HTMLElement).textContent).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36), and starts Plotlines from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36), and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
         expect((container.querySelector('.sv-backtrack-none') as HTMLElement).textContent).toBe(
             'Nothing is locked yet, so there is nothing to backtrack to (L-31).'
@@ -1119,7 +1263,7 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
         expect(shut.container.querySelector('[data-testid="phase-lock-receipt"]')?.textContent).toBe(
             'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary ' +
                 'to start the plotlines Phrase from (R5, D-76). It voided 3 open findings, closed 1 open task as wontfix ' +
-                'and deleted 2 Ideas tray rows. ' +
+                'and closed 2 internal proposals. ' +
                 '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
         );
         // It is a statement, not an error strip: the request succeeded, and the lock's own gate block is still the
@@ -1491,14 +1635,25 @@ describe("StoryView — the knowledge request form is the Author's one write (T2
 });
 
 describe('StoryView — the folders keep their own verbs (U-10a, U-14, U-15, D-35)', () => {
-    it('writes an Idea selection with the note that makes it a recorded decision (U-15, D-29)', async () => {
+    it('retires the Ideas tray: the panel that names it renders no list and no Select verb (U-15, D-29)', () => {
         const harness = fixtureActions();
-        render(<StoryView view={fixtureView()} actions={harness.actions} now={NOW} selection={{ panel: 'ideas' }} />);
-
-        await click(
-            within(document.querySelector('.sv-idea-verified') as HTMLElement).getByRole('button', { name: 'Select' })
+        const { container } = render(
+            <StoryView view={fixtureView()} actions={harness.actions} now={NOW} selection={{ panel: 'ideas' }} />
         );
-        expect(harness.calls.selectIdea).toEqual([['s1', 'i-verified', 'selected by the Author']]);
+
+        // The tray was a place to decide what the CREW weighs by itself, so the upgrade removed it. IDEAS
+        // (2026-11-29) closed the last alternative the comment used to name: the rail draws no Idea mark
+        // (`story-nav.storyAttention`) and the queue publishes no idea row
+        // (`server/api/projections.ts:queueItems`), so nothing on the desk offers the decision at all. The retired
+        // key therefore renders no list, no rows, and no `selectIdea` press to make.
+        expect(container.querySelector('.sv-ideas')).toBeNull();
+        expect(container.querySelectorAll('.sv-idea-verified')).toHaveLength(0);
+        expect(screen.queryByRole('button', { name: 'Select' })).toBeNull();
+        // `fixtureActions` opens a call list only when a verb actually fires, so an absent key IS "no press made".
+        expect(harness.calls.selectIdea).toBeUndefined();
+        // The verb itself stays on the actions contract (`state.ts:selectIdea` → `POST /ideas/:id/select`): what the
+        // upgrade removed is the second surface that pressed it, not the route behind it.
+        expect(typeof harness.actions.selectIdea).toBe('function');
     });
 
     it('keeps the auto-approve dial as one write of the whole set (D-35, D-35b)', async () => {
@@ -1529,7 +1684,7 @@ describe('StoryView — the folders keep their own verbs (U-10a, U-14, U-15, D-3
 
         const prompt = document.querySelector('.sv-completion') as HTMLElement;
         expect((prompt.querySelector('.sv-completion-discard') as HTMLElement).textContent).toBe(
-            '47 findings and 12 Ideas will be closed without action, the oldest from chapter 2 (L-25b).'
+            '47 findings and 12 internal proposals will be closed without action, the oldest from chapter 2 (L-25b).'
         );
         expect(within(prompt).getByText('ledger: clean')).toBeTruthy();
 
@@ -1537,19 +1692,19 @@ describe('StoryView — the folders keep their own verbs (U-10a, U-14, U-15, D-3
         expect(harness.calls.acceptCompletion).toEqual([['s1']]);
     });
 
-    it('renders the Digest only under its folder, and as engine-derived (D-12a, D-14)', () => {
-        renderView({ selection: { panel: 'digest' } });
+    it('renders no Digest: the second telling of the phrase panes is retired (D-12a, D-14)', () => {
+        const { container } = renderView({ selection: { panel: 'digest' } });
 
-        const digest = document.querySelector('.sv-digest') as HTMLElement;
-        expect(digest.querySelector('.sv-digest-meta')?.textContent).toContain('rev 7');
-        expect(digest.querySelector('.sv-digest-body')?.textContent).toBe(
-            'Derived from the Summary at rev 9 and the plotlines at rev 3. Nothing has contradicted them.'
-        );
-        expect(digest.textContent).toContain('engine-derived, no agent wrote it (D-12a)');
+        // The Digest restated what the Summary and Plotlines panes already print, so the upgrade removed the panel
+        // rather than keeping a surface whose only content was a summary of other surfaces. Its rows and its
+        // engine-derived provenance line are gone with it — and no pane replaces it, which is what the count says.
+        expect(container.querySelector('.sv-digest')).toBeNull();
+        expect(container.querySelector('.sv-digest-meta')).toBeNull();
+        expect(container.querySelectorAll('.sv-pane')).toHaveLength(0);
     });
 
     it('leaves the employee rail to the shell (U-8)', () => {
-        const { container } = renderView({ selection: { panel: 'goal' } });
+        const { container } = renderView({ selection: { panel: 'summary' } });
 
         expect(container.querySelector('.sv-story-rail')).toBeNull();
         expect(screen.queryByRole('complementary', { name: 'Templates' })).toBeNull();
@@ -1636,11 +1791,20 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
 
         // U-25 — the heading names WHICH phrase's Seed is open, in the same composition the rail's row and
         // `selectionTitle` use.
-        expect(container.querySelector('.sv-pane-title')?.textContent).toBe("Summary · Seed — the Author's idea");
+        // SEED-ONE-PRESS (2026-11-30 / R4) — the Seed row is ONE card now. The premise sheet used to be stacked above
+        // `PhraseSeedPane`, so a Summary Seed row printed two headings about one Seed and the field the Author came for
+        // was under the second one. The leaf's heading is the first; the sheet's own title survives inside the
+        // collapsed "where this Seed came from" line, so the naming rule U-25 pinned still holds end to end.
+        expect(container.querySelector('.sv-pane-title')?.textContent).toBe('summary · Seed');
+        expect(
+            Array.from(container.querySelectorAll<HTMLElement>('.sv-pane-title')).map((node) => node.textContent ?? '')
+        ).toContain("summary · Seed — the Author's idea");
         // P5 — THE BADGE IS THE REQUIREMENT, not decoration: it is the desk's only standing statement that no agent
         // may write this text, on the one pane an agent could be thought to own. Pinned as the literal the pane
         // prints (`story-folders.tsx:55-57`), so rewording it is a decision with a failing test in front of it.
-        expect(container.querySelector('.sv-pane-badge')?.textContent).toBe(
+        // SEED-ONE-PRESS (R4) — the sheet lives inside the leaf's collapsed "where this Seed came from" line, so the
+        // badge is pinned ON THE SHEET rather than as the pane's first badge (the leaf's own state word comes first).
+        expect(container.querySelector('.sv-seed-pane .sv-pane-badge')?.textContent).toBe(
             'Author-written · read-only for every agent, every phrase, forever (P5)'
         );
         // The Summary's own surface is gone: the Seed row opens its pane, not the phrase's overview.

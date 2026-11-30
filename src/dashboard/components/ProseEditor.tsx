@@ -11,7 +11,7 @@
 // U-17's copy requirements are literal, so they are rendered literally:
 //   - Pause & edit states its cost: runs killed, dispatch halted.
 //   - While paused the pane says so at the top: "paused by you · N runs stopped".
-//   - Resume states what the edit will trigger: Digest re-derived, N dependents rechecked
+//   - Resume states what the edit will trigger: workspace memory re-derived, N dependents rechecked
 //     (D-37a) — N comes from the Story's declared dependency set (L-9), which is exactly the set
 //     propagation runs over (L-11a), and falls back to the generic line when the set is empty.
 //
@@ -223,16 +223,24 @@ export function ProseEditor({
                         className="sv-prose-resume"
                         disabled={!onResume}
                         // D-37a: Resume is the hand-back, and the pane states what the hand-back triggers.
+                        //
+                        // CONTINUITY / DIGEST (2026-11-29) — "the Digest" BECOMES "the workspace memory". The write
+                        // is exactly the one D-12a names (the commit re-derives the derived record — it is still on
+                        // the wire, `api.ts:WorkspaceKnowledgeSurface`'s neighbours and `Digest` included); what the
+                        // workspace upgrade removed is the Digest PANEL that word used to name, and a consequence
+                        // sentence naming a destination the rail no longer draws teaches the Author to go looking
+                        // for it. Same for the recheck clause: it is the crew's cross-chapter consistency work, not
+                        // the retired Continuity board.
                         title={
                             dependents.length > 0
-                                ? `Resume re-arms the Story and processes your edit as a commit: the Digest is re-derived from it (D-12a) and ${dependents.length} dependent chapter${dependents.length === 1 ? '' : 's'} (${dependents.join(', ')}) are marked needs_recheck (D-37a, L-11a).`
-                                : 'Resume re-arms the Story and processes your edit as a commit: the Digest is re-derived from it (D-12a) and its dependents are marked needs_recheck (D-37a, L-11a). No dependents are declared for this chapter (L-9).'
+                                ? `Resume re-arms the Story and processes your edit as a commit: the workspace memory is re-derived from it (D-12a) and ${dependents.length} dependent chapter${dependents.length === 1 ? '' : 's'} (${dependents.join(', ')}) are marked needs_recheck (D-37a, L-11a).`
+                                : 'Resume re-arms the Story and processes your edit as a commit: the workspace memory is re-derived from it (D-12a) and its dependents are marked needs_recheck (D-37a, L-11a). No dependents are declared for this chapter (L-9).'
                         }
                         onClick={() => void onResume?.()}
                     >
                         {dependents.length > 0
-                            ? `Resume — the Digest is re-derived and ${dependents.length} dependent chapter${dependents.length === 1 ? '' : 's'} marked for recheck (D-37a)`
-                            : 'Resume — the Digest is re-derived and its dependents are rechecked (D-37a)'}
+                            ? `Resume — the workspace memory is re-derived and ${dependents.length} dependent chapter${dependents.length === 1 ? '' : 's'} marked for recheck (D-37a)`
+                            : 'Resume — the workspace memory is re-derived and its dependents are rechecked (D-37a)'}
                     </button>
                 ) : (
                     <button

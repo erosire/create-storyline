@@ -59,8 +59,10 @@ import type {
     // T2 — the workspace knowledge read and the frame the panes take, both wire shapes (`api.ts`).
     WorkspaceKnowledgeFrame,
     WorkspaceKnowledgeSurface,
-    // T2 — the request body the `fixtureActions` stub records, so the fixture asserts the WIRE body.
-    KnowledgeRequestInput,
+    // T2 — the request PRESS the `fixtureActions` stub records, so the fixture asserts the body the form sent.
+    // C7 (2026-11-29) — the PRESS, not the wire body: the pane sends the question and the shell adds the workspace,
+    // and `api.ts` now keeps those two shapes apart.
+    KnowledgeRequestPress,
     // S2 (2026-11-29) - the rail's TREE rows. The fixture states them as the wire row (`api.ts:PhraseInstanceRow`)
     // because the rail renders `label` VERBATIM: a test that pinned a reshaped object would be pinning the desk's
     // invention rather than the string the projection sends.
@@ -109,6 +111,13 @@ export function fixtureStory(editorGroupLocking = false): Story {
         plotlines_locked: true,
         pending_kind: 'idea_selection',
         status: 'pending',
+        // IDEAS (2026-11-29) — THIS ROW IS DELIBERATELY A LEGACY SHAPE, and the two fields say so together. The
+        // loop stopped producing `idea_selection` when the tray arms left the ladder
+        // (`server/loop/status.ts`'s C4 note), but a book written before that change still carries the value on
+        // its stored row (`shared/types.ts:66-71` keeps the value legal for exactly this read), and its
+        // `status_reason` is the sentence that sweep wrote. So the desk's legacy-tolerance path has a real frame
+        // to render: the badge says crew activity and the server's own reason prints beside it, unchanged
+        // (`story-contract.storyStatusLabel` + `StoryView`'s `.sv-story-reason`).
         status_reason: 'The Critic proposed three directions; the Author has not chosen one (D-28).',
         consistency: 'Seed→Summary 2/2 · Summary→Plotlines 6/7 · Plotlines→Chapters 1/3 · Whole Story 0/3',
         trend: 'flat',
@@ -116,7 +125,9 @@ export function fixtureStory(editorGroupLocking = false): Story {
         auto_approve: ['critical', 'major'],
         author_stop: false,
         progress: 'chapters 2 of 4 drafted · 1 hole in act two · 3 setups unpaid',
-        blocked_on: 'the Ideas tray (3 open)',
+        // `blocked_on` is the SERVER's line, and `status.ts:lockLabel` answers the phase's lock — never an Ideas
+        // tray. The fixture used to spell it "the Ideas tray (3 open)", which no sweep has ever written.
+        blocked_on: 'the chapters',
         digest_rev: 7,
         template_refs: ['t-chapters'],
         // L-9: the declared dependency set — what D-37a's recheck walks when the Author edits.
@@ -436,10 +447,12 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
  * answers a send with is exercised by the request-leg tests (`StorylineApp.knowledge.test.tsx`).
  *
  * D5 (2026-11-29) — `story_id`/`work_item_ref` are EMITTED, never conditionally spread. The mirror says
- * `string | null` (`types.ts:WorkspaceKnowledgeRequest`) because the route writes the binding with a literal
- * `null` when nothing is bound, so the factory's defaults are the nulls rather than absent keys: a fixture
- * that omitted them would be pinning the shape the desk just stopped claiming. Two rows name `s1` (one with
- * the queue row the sweep armed), and the rest answer unbound.
+ * `string | null` (`types.ts:WorkspaceKnowledgeRequest`) because `GET /knowledge/requests` still answers rows
+ * filed before the scope existed, and that column arrives as a literal `null`. C7 (2026-11-29) marks the null
+ * HISTORICAL: since S4 the body's `story_id` is required, so a row the route writes today always names the
+ * workspace the Author pressed in. Either way the factory's defaults are the nulls rather than absent keys — a
+ * fixture that omitted them would be pinning the shape the desk just stopped claiming. Two rows name `s1` (one
+ * with the queue row the sweep armed), and the rest answer unbound.
  */
 export function fixtureKnowledgeRequests(): WorkspaceKnowledgeRequest[] {
     const request = (
@@ -1892,6 +1905,9 @@ export function fixtureActions() {
         // control produced (`setPlotlinesMode: [['s1','groups']]`, `startPhrase: [['s1','plotlines',{source:'compiled'}]]`,
         // `revisePhraseEntry: [['s1','grp-chapter-1',{plotpoints:{…}}]]`) rather than a "was called" boolean.
         setPlotlinesMode: record('setPlotlinesMode'),
+        // SEED-ONE-PRESS (2026-11-30) — the composed Seed verb (premise PATCH + Start), recorded like every other
+        // verb so a leaf test asserts the exact body the one press produced.
+        submitPhraseSeed: record('submitPhraseSeed'),
         startPhrase: record('startPhrase'),
         revisePhraseEntry: record('revisePhraseEntry'),
         // R7 — the Seed proofread, on the stub for the same reason every verb is: a click on "Ask the Editor to
@@ -1907,12 +1923,12 @@ export function fixtureActions() {
             return { ok: true, source_hash: seedHashOf(seed), text: seed, changed: false };
         },
         // T2 (2026-11-28) — the WORKSPACE knowledge request. Recorded like every other verb, so a test asserts the
-        // exact body the form sent (`[['{kind:"locations",subject:"…",brief:"…"}']]` — the WIRE body, no Story id),
-        // and it RESOLVES, because the pane's confirmation line and its cleared fields are driven by the record
-        // the route answers. The answer is the REQUEST in its `pending` state — never an entry: research lands the
-        // entry on the next `GET /knowledge`, and a stub that invented one here would let a test assert an entry
-        // the desk never read.
-        requestKnowledge: async (input: KnowledgeRequestInput): Promise<WorkspaceKnowledgeRequest> => {
+        // exact body the form sent (`[['{kind:"locations",subject:"…",brief:"…"}']]` — the PRESS: kind, subject and
+        // the optional brief, with the workspace added later by the shell binding), and it RESOLVES, because the
+        // pane's confirmation line and its cleared fields are driven by the record the route answers. The answer is
+        // the REQUEST in its `pending` state — never an entry: research lands the entry on the next
+        // `GET /knowledge`, and a stub that invented one here would let a test assert an entry the desk never read.
+        requestKnowledge: async (input: KnowledgeRequestPress): Promise<WorkspaceKnowledgeRequest> => {
             (calls.requestKnowledge ??= []).push([input]);
 
             return {

@@ -13,8 +13,12 @@
 // chips stable across refetches — so a key the server can send that the list omits is grouped, counted and then
 // DROPPED. A Narrative thread would simply vanish from the status line: a missing chip, not a wrong one, and the
 // kind of gap no assertion against the old three-word list could see. `contract.ts:RunPhraseKey` now carries
-// `'narrative'`, so the list carries it too, and the label stays the rail's own (`ALL_STORY_PHRASES` →
-// `Narrative`): the server ships a KEY and never a phrase name (`projections.ts:runPhraseKeyOf`).
+// `'narrative'`, so the list carries it too, and the label stays the rail's own word for that key:
+// `story-nav.phraseTitle`, which since T5 / T7 C2 is the ONE naming rule — a per-instance label when the spec
+// carries one, otherwise the PHRASE ID (`narrative`). A run row ships `phrase_key` and no instance id
+// (`projections.ts:runPhraseKeyOf`), so a chip that printed a kind title would be naming a row the wire never
+// picked, and a chip that printed `Narrative` beside a rail row reading `narrative` would be two words for one
+// phrase. The id is the honest one.
 //
 // The rows are built off `story-fixtures.ts:fixtureRuns()` (one `working` writer `r-5` claiming `w-9`, one
 // `torn_down` editor `r-2` claiming `w-7`, story-fixtures.ts:725-771) so the fixture's own shape — not a row
@@ -52,7 +56,7 @@ function closed(phrase_key: ProjectedRun['phrase_key']): ProjectedRun {
 describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)', () => {
     it('a Phrase-② thread reads in the rail’s own words, with its claim key beside it', () => {
         expect(crewPhraseMarks([live('plotlines')])).toEqual([
-            { key: 'plotlines', text: 'Plotlines', count: 1, claimKeys: ['w-9'] }
+            { key: 'plotlines', text: 'plotlines', count: 1, claimKeys: ['w-9'] }
         ]);
     });
 
@@ -101,7 +105,7 @@ describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)',
         ).toEqual([
             {
                 key: 'plotlines',
-                text: 'Plotlines',
+                text: 'plotlines',
                 count: 2,
                 // The older thread's claim leads, so the tooltip cannot reshuffle between refetches.
                 claimKeys: ['w-7', 'w-9']
@@ -117,8 +121,8 @@ describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)',
                 live('unknown', { id: 'r-8', work_item_ref: 'wi_group_check_4c1d8e2a77b0f5a3' })
             ]).map((mark) => [mark.key, mark.text, mark.count])
         ).toEqual([
-            ['summary', 'Summary', 1],
-            ['plotlines', 'Plotlines', 1],
+            ['summary', 'summary', 1],
+            ['plotlines', 'plotlines', 1],
             ['unknown', 'phrase not named', 1]
         ]);
     });
@@ -128,12 +132,13 @@ describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)',
     // not a wrong one). `RunPhraseKey` carries `'narrative'` now, and the list must carry it with it.
     it('a PHRASE-③ thread reads in the rail’s own words — it is never dropped and never "phrase not named" (T9)', () => {
         expect(crewPhraseMarks([live('narrative')])).toEqual([
-            { key: 'narrative', text: 'Narrative', count: 1, claimKeys: ['w-9'] }
+            { key: 'narrative', text: 'narrative', count: 1, claimKeys: ['w-9'] }
         ]);
         // THE WORDS ARE THE RAIL'S, not the server's: the projection ships the key and no phrase NAME anywhere
         // (`projections.ts` never spells one), so a rail that renumbers cannot leave the crew line printing an old
-        // number. `ALL_STORY_PHRASES` is the one list that decides it.
-        expect(crewPhraseMarks([live('narrative')])[0].text).toBe('Narrative');
+        // number — and with the chip's word being the ID (T5 / T7 C2), it cannot print a kind title the rail row
+        // beside it stopped printing either. `story-nav.phraseTitle` is the one list-behind-the-word.
+        expect(crewPhraseMarks([live('narrative')])[0].text).toBe('narrative');
         // Two prose threads are still ONE chip: the grouping is per phrase, because twelve live prose threads would
         // be twelve chips on a one-line status strip.
         expect(
@@ -148,7 +153,7 @@ describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)',
                     started_at: '2026-11-11T11:30:00.000Z'
                 }
             ])
-        ).toEqual([{ key: 'narrative', text: 'Narrative', count: 2, claimKeys: ['w-7', 'w-9'] }]);
+        ).toEqual([{ key: 'narrative', text: 'narrative', count: 2, claimKeys: ['w-7', 'w-9'] }]);
     });
 
     it('names ALL THREE phrases and the unnamed set, in the rail’s order — Phrase ③ between ② and the unnamed (T9)', () => {
@@ -162,9 +167,9 @@ describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)',
         ]);
 
         expect(marks.map((mark) => [mark.key, mark.text, mark.count])).toEqual([
-            ['summary', 'Summary', 1],
-            ['plotlines', 'Plotlines', 1],
-            ['narrative', 'Narrative', 1],
+            ['summary', 'summary', 1],
+            ['plotlines', 'plotlines', 1],
+            ['narrative', 'narrative', 1],
             ['unknown', 'phrase not named', 1]
         ]);
         // Each chip carries its own thread's claim key — the evidence one hover away, per phrase.
@@ -185,7 +190,7 @@ describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)',
                 live(undefined, { id: 'r-9', work_item_ref: 'wi_review_groups_9c2b7a4d1e8f3056' })
             ])
         ).toEqual([
-            { key: 'narrative', text: 'Narrative', count: 1, claimKeys: ['wi_narrative_chapter_2'] },
+            { key: 'narrative', text: 'narrative', count: 1, claimKeys: ['wi_narrative_chapter_2'] },
             { key: 'unknown', text: 'phrase not named', count: 1, claimKeys: ['wi_review_groups_9c2b7a4d1e8f3056'] }
         ]);
     });
@@ -196,7 +201,7 @@ describe('story-nav.crewPhraseMarks — the desk’s crew-phrase read (C7/R10)',
         expect(crewPhraseMarks([closed('summary'), closed('plotlines')])).toEqual([]);
         // A live row with no claim key still gets its mark; the evidence list is simply empty.
         expect(crewPhraseMarks([live('summary', { work_item_ref: undefined })])).toEqual([
-            { key: 'summary', text: 'Summary', count: 1, claimKeys: [] }
+            { key: 'summary', text: 'summary', count: 1, claimKeys: [] }
         ]);
     });
 });
@@ -214,7 +219,7 @@ describe('story-nav.crewPhraseMarks — the fixture’s prose crew (T13/F4)', ()
         expect(crewPhraseMarks(fixtureNarrativeRuns())).toEqual([
             {
                 key: 'narrative',
-                text: 'Narrative',
+                text: 'narrative',
                 // Only `r-nar-2` is live; `r-nar-1` is history, and history never joins a chip.
                 count: 1,
                 // The claim key is the prose batch family the fixture carries, unchanged.
@@ -236,9 +241,9 @@ describe('story-nav.crewPhraseMarks — the fixture’s prose crew (T13/F4)', ()
         ]);
 
         expect(marks.map((mark) => [mark.key, mark.text, mark.count])).toEqual([
-            ['summary', 'Summary', 1],
-            ['plotlines', 'Plotlines', 1],
-            ['narrative', 'Narrative', 1],
+            ['summary', 'summary', 1],
+            ['plotlines', 'plotlines', 1],
+            ['narrative', 'narrative', 1],
             ['unknown', 'phrase not named', 1]
         ]);
         // The prose chip's evidence is the fixture's claim ref, verbatim — the family the loop mints for a prose

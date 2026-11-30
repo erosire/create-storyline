@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import { StoryView } from './StoryView';
-import { fixtureActions, fixtureIdeas, fixturePhrase, fixtureView } from '../testing/story-fixtures';
+import { fixtureActions, fixtureIdeas, fixturePhrase, fixturePhraseInstances, fixtureView } from '../testing/story-fixtures';
 import { groupedPhraseView, reviewedPhraseView } from '../testing/shell-fakes';
 import { NOW } from '../testing/story-fixtures';
 import type { PhraseView } from '../api';
@@ -23,7 +23,7 @@ import type { StoryViewData } from './story-contract';
 import { phraseSeedRef } from './story-nav';
 
 /**
- * A grouped book in phase ①, Goal passing, Ideas tray empty: the frame in which the phase gate is allowed
+ * A grouped book in phase ①, Goal passing, no open stage of the round: the frame the phase gate is asked in
  * to render, so a test can tell "the gate is gone" from "the gate had no reason to be there".
  */
 function groupedView(phrase: PhraseView = fixturePhrase()) {
@@ -86,7 +86,12 @@ describe('StoryView — a group-managed book gets the grouped Overview, not the 
         // The sampling surface is absent in both shapes it takes: the revision ledger and the dials.
         expect(container.querySelector('.sv-summary-revisions')).toBeNull();
         expect(container.querySelector('.sv-summary-dials')).toBeNull();
-        expect(container.querySelectorAll('input[type="number"]')).toHaveLength(0);
+        // WORKSPACE (2026-11-29) — the number-input sweep used to be a whole-page claim, and the Summary pane now
+        // legitimately holds one: the auto-approve threshold inside that phrase's own Requirements pane (the Goals
+        // folder moved into the phrases). Scoped to the Summary surface, the claim is exactly what it was: the
+        // sampler's dials are not on screen.
+        expect(container.querySelectorAll('.sv-summary input[type="number"]')).toHaveLength(0);
+        expect(container.querySelector('[data-testid="requirements-pane"]')).toBeTruthy();
         // …and the verb the sampler needed is gone from the gate under it (U3).
         expect(screen.queryByRole('button', { name: 'Request another revision round' })).toBeNull();
     });
@@ -223,8 +228,8 @@ describe('StoryView — the Accept control is live on every Summary, and states 
 
     /** The two sentences the gate may print under the control, spelled once so a reword names the case. */
     const CLEAN_STATEMENT =
-        'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-        ', and starts Plotlines from the compiled Summary (D-72).';
+        'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
+        ', and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).';
 
     it('is live over open findings and open tasks, and says what the click does with them (AC1, AC6)', async () => {
         const view = reviewedWith(
@@ -247,15 +252,15 @@ describe('StoryView — the Accept control is live on every Summary, and states 
         // blocking findings, and TWO tasks (the `wontfix` row is settled, so it is not offered as work the
         // accept still closes).
         expect((document.querySelector('.sv-lock-statement') as HTMLElement).textContent).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
                 ', voids 2 open findings on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
-                ' and starts Plotlines from the compiled Summary (D-72).'
+                ' and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
         expect(lock.getAttribute('title')).toBe(
             (document.querySelector('.sv-lock-statement') as HTMLElement).textContent
         );
         // The label is the promise the sentence spells out, and it is still the grouped book's verb.
-        expect(lock.textContent).toBe('Accept final Summary → Plotlines');
+        expect(lock.textContent).toBe('Accept final Summary');
 
         // And the press is the one verb the desk bound: the lock route, no argument, phase from the record
         // (§6.3a) — behind the ask-once confirm (L-32), which prints the SAME sentence it just showed.
@@ -301,9 +306,9 @@ describe('StoryView — the Accept control is live on every Summary, and states 
         expect(container.querySelector('.sv-lock-reasons')).toBeNull();
         // Every clause, spelled once: 2 swept, 1 left, and the two settled rows named by neither.
         expect((container.querySelector('.sv-lock-statement') as HTMLElement).textContent).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
                 ', voids 1 open finding on the Summary phrase, closes 2 open tasks in the queue as wontfix,' +
-                ' leaves 1 blocked task for you, and starts Plotlines from the compiled Summary (D-72).'
+                ' leaves 1 blocked task for you, and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
         // THE OVERSTATEMENT IS GONE by construction: the queue is 3 open rows wide and the read carries 5, and
         // the "closes" clause may not borrow either number.
@@ -351,8 +356,8 @@ describe('StoryView — the Accept control is live on every Summary, and states 
         // archived (U5) — so the control is live and the count is the line's.
         expect(lock.disabled).toBe(false);
         expect(statement).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), deletes this phase\u2019s Ideas tray in the same commit (D-36)' +
-                ', voids 4 open findings on the Summary phrase, and starts Plotlines from the compiled Summary (D-72).'
+            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36)' +
+                ', voids 4 open findings on the Summary phrase, and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
         );
         // THE NUMBER THE OLD COPY PRINTED (the three-state band), and the every-row-in-the-read number it never
         // could: the clause books what the click discards, which is neither.
@@ -385,7 +390,7 @@ describe('StoryView — the Accept control is live on every Summary, and states 
 
         render(<StoryView view={view} actions={fixtureActions().actions} now={NOW} selection={{ panel: 'summary' }} />);
 
-        const lock = screen.getByRole('button', { name: 'Accept final Summary → Plotlines' }) as HTMLButtonElement;
+        const lock = screen.getByRole('button', { name: 'Accept final Summary' }) as HTMLButtonElement;
 
         expect(lock.disabled).toBe(false);
         expect(Array.from(document.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
@@ -415,28 +420,34 @@ describe('StoryView — the Accept control is live on every Summary, and states 
         ]);
     });
 
-    it('warns while the Ideas tray holds an undecided Idea, over a complete selection, and stays live (L-7a, U1)', () => {
-        // The server really refuses here (`routes.ts:POST /stories/:id/lock`), and the tray is PHASE-scoped —
-        // the fixtures' `chapters`-phase Ideas never hold the Summary's gate, so this frame states the case that
-        // does, and proves R2 did not relax the one wait the route enforces. U1 (2026-11-29) moves that wait off
-        // the button and onto the ROUTE: the desk says what is undecided, the Author presses anyway, and a
-        // refusal lands as the server's own sentence under the control (L-13) rather than as a grey rectangle.
+    it('prints no warning for an undecided internal proposal over a complete selection, and stays live (IDEAS, 2026-11-29)', () => {
+        // IDEAS (2026-11-29) — THIS CASE WAS RENDERED PROOF OF THE TRAY LINE. It used to assert the block under the
+        // Accept read exactly "1 Idea still in the tray — each must be selected, discarded, or deferred first
+        // (L-7a)", on the strength of `routes.ts:POST /stories/:id/lock` refusing over an undecided Idea. The route
+        // stopped refusing (C4: `loop/status.ts`'s arms, `engine.ts:lockPhase`'s refusal, and `routes.ts:4180` no
+        // longer reads the tray for the ADVISORY either), so the honest frame is the one where the proposal is on
+        // the view and the block is not on the screen at all: a warning about a decision nobody is asked to make is
+        // the same dead end the tray panel, the rail mark and the queue row were.
         const clean = reviewedWith('ready');
         const [proposal] = fixtureIdeas().filter((idea) => idea.state === 'proposed');
+        const withProposal: StoryViewData = {
+            ...clean,
+            ideas: [{ ...proposal, id: 'i-here', phase: 'summary' as const }]
+        };
 
-        const { container } = render(
-            <StoryView
-                view={{ ...clean, ideas: [{ ...proposal, id: 'i-here', phase: 'summary' as const }] }}
-                actions={fixtureActions().actions}
-                now={NOW}
-            />
-        );
+        const { container } = render(<StoryView view={withProposal} actions={fixtureActions().actions} now={NOW} />);
         const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
 
         expect(lock.disabled).toBe(false);
-        expect(Array.from(container.querySelectorAll('.sv-lock-reasons li')).map((line) => line.textContent)).toEqual([
-            '1 Idea still in the tray — each must be selected, discarded, or deferred first (L-7a)'
-        ]);
+        expect(container.querySelectorAll('.sv-lock-reasons li')).toHaveLength(0);
+        expect(container.querySelector('.sv-lock-reasons')).toBeNull();
+        // THE SCREEN SAID IT ALL, both ways: the same book without the row renders the identical control block, so
+        // the internal proposal contributes no clause that could later be filtered out of view.
+        const without = render(<StoryView view={clean} actions={fixtureActions().actions} now={NOW} />);
+
+        expect(without.container.querySelector('.sv-phase-controls')?.textContent).toBe(
+            container.querySelector('.sv-phase-controls')?.textContent
+        );
     });
 });
 
@@ -544,10 +555,15 @@ describe('StoryView — the rail’s group ref opens that group and closes the O
 });
 
 describe('StoryView — the folders still route as they did (U1), and the Seed routes as a phrase child (U-25)', () => {
-    it('routes a folder selection to its own pane, with no Summary surface beside it', () => {
-        const { container } = renderView({ selection: { panel: 'ideas' } });
+    it('routes the workspace destination to its own pane, with no Summary surface beside it', () => {
+        // WORKSPACE (2026-11-29) — this case used to click the `ideas` folder; the Ideas, Continuity and Digest
+        // folders are gone with the folder rail (the queue is where an Idea gets decided, and the digest and the
+        // ledger had no workspace-scoped meaning). The one destination the rail still carries beside the three
+        // phrases is the workspace's own Settings, and the routing promise is unchanged: one pane per selection,
+        // and none of the Summary surface next to it.
+        const { container } = renderView({ selection: { panel: 'settings' } });
 
-        expect(container.querySelector('.sv-ideas')).toBeTruthy();
+        expect(container.querySelector('.sv-settings')).toBeTruthy();
         expect(screen.queryByTestId('summary-overview')).toBeNull();
         expect(container.querySelector('.sv-summary-revisions')).toBeNull();
     });
@@ -569,5 +585,45 @@ describe('StoryView — the folders still route as they did (U1), and the Seed r
 
         expect(classic.container.querySelector('.sv-seed-pane')).toBeTruthy();
         expect(classic.container.querySelector('.sv-summary')).toBeNull();
+    });
+});
+
+// T11 (2026-11-30) — THE OVERVIEW'S HEADING, PROVEN ON THE MOUNTED SURFACE.
+//
+// The pane-level pin (`SummaryOverviewPane.test.tsx`) cannot see the wiring: what was wrong was that
+// `StoryView.tsx:428` mounted a pane whose heading was a hardcoded `Summary`, so the rail row above read the
+// focused instance and the pane under it read the kind's catalog title. This block presses the same fact from the
+// shell's side, on the frame the rail actually hands down — the phrase instances plus the focus — and it is the
+// counterpart of the T10 block at `StoryView.test.tsx:162` for the sampling round.
+describe('StoryView — the grouped Overview titles itself after the phrase rule, not after the catalog (T11)', () => {
+    /** The grouped book, framed with the rail's instance rows and one focused row. */
+    function framed(activePhraseId: string | null) {
+        return { ...groupedView(), phraseInstances: fixturePhraseInstances(), activePhraseId };
+    }
+
+    /** The Overview's own heading — scoped to the pane, so the handoff card's title is never the match. */
+    const overviewTitle = (container: HTMLElement) =>
+        container.querySelector('[data-testid="summary-overview"] .sv-pane-title')?.textContent;
+
+    it('titles the Overview after the instance the frame focuses', () => {
+        const { container } = renderView({ selection: { panel: 'summary' } }, framed('ph_summary_2'));
+
+        expect(overviewTitle(container)).toBe('Summary 2');
+    });
+
+    it('titles the Overview after the phrase ID with no focused row, never `Summary`', () => {
+        const { container } = renderView({ selection: { panel: 'summary' } }, framed(null));
+
+        expect(overviewTitle(container)).toBe('summary');
+    });
+
+    it('follows the focused ROW across two Summaries of one kind', () => {
+        const first = renderView({ selection: { panel: 'summary' } }, framed('ph_summary_1'));
+
+        expect(overviewTitle(first.container)).toBe('Summary 1');
+
+        const second = renderView({ selection: { panel: 'summary' } }, framed('ph_summary_2'));
+
+        expect(overviewTitle(second.container)).toBe('Summary 2');
     });
 });
