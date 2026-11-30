@@ -13,7 +13,7 @@
 // (`.crew-dialog*`), so it is not tied to the edge of whichever rail happened to open it. It follows the same rules
 // that dialog does: `role="dialog"` + `aria-modal`, the heading is the
 // accessible name (`aria-labelledby`, never a bare `aria-label` on a dialog that has a visible title), Escape closes,
-// the backdrop closes, and Close/Cancel are one word each.
+// and the backdrop closes.
 //
 // IT CLOSES ONLY ON SUCCESS. `state.ts:createStory` makes the new workspace THE active one the moment the row lands,
 // so a dialog that stayed open after a create would be a rail asking for a name it already has. A refused create
@@ -30,7 +30,7 @@ import { useDashboard, useDashboardStore } from '../state';
 export interface NewWorkspaceDialogProps {
     /** Whether the dialog is on screen. Closed means NOT mounted — a hidden form is a form a Submit key can still find. */
     open: boolean;
-    /** Dismissal, from Close, Cancel, Escape or the backdrop. The create itself calls it too, on success. */
+    /** Dismissal, from Escape or the backdrop. The create itself calls it too, on success. */
     onClose: () => void;
 }
 
@@ -106,7 +106,7 @@ export function NewWorkspaceDialog({ open, onClose }: NewWorkspaceDialogProps) {
     if (!open) return null;
 
     return (
-        // The backdrop carries the dismissal (a click outside the panel is the same act as Cancel) and the CENTRING:
+        // The backdrop carries the dismissal (a click outside the panel is the same act as Escape) and the CENTRING:
         // the panel sits in the middle of the viewport, like the desk's other modal (`styles/app.css`
         // `.workspace-dialog__backdrop`), not parked at the edge of the rail that opened it.
         <div
@@ -129,18 +129,7 @@ export function NewWorkspaceDialog({ open, onClose }: NewWorkspaceDialogProps) {
                     <h2 className="workspace-dialog__title" id="new-workspace-title">
                         New workspace
                     </h2>
-                    <button
-                        type="button"
-                        className="button button--ghost"
-                        data-testid="new-workspace-close"
-                        onClick={onClose}
-                    >
-                        Close
-                    </button>
                 </header>
-                {/* THE ONE HINT THAT MATTERS HERE: it answers the question the old form made the Author guess — whether
-                    the box they are not seeing (the Seed) is still owed. It is not, and the words say where it moved. */}
-                <p className="panel__hint">a name is all a workspace needs to exist — its Seed arrives on each phrase's own pane.</p>
                 <form
                     className="workspace-dialog__form"
                     data-testid="new-workspace-form"
@@ -175,14 +164,6 @@ export function NewWorkspaceDialog({ open, onClose }: NewWorkspaceDialogProps) {
                             disabled={trimmed.length === 0 || busy}
                         >
                             Create
-                        </button>
-                        <button
-                            type="button"
-                            className="button button--ghost"
-                            data-testid="new-workspace-cancel"
-                            onClick={onClose}
-                        >
-                            Cancel
                         </button>
                     </div>
                 </form>

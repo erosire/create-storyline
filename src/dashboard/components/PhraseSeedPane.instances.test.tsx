@@ -12,9 +12,8 @@
 //   1. THE OPTIONS ARE EVERY OTHER STARTED ROW IN THE WORKSPACE, whatever its kind, plus the Story's own compiled
 //      result as the default. The desk does not pre-filter by what the route is thought to prefer; the rail's
 //      "+ new phrase" form reads the same rule, so the two surfaces cannot offer different parents for one book.
-//   2. THE RAIL'S PRESS PRESELECTS, AND THE Author's OWN PICK WINS. The rail's "+ from this Seed" arrives as `seedFrom`;
-//      a pick in the select is local and only ever overrides it — a re-render from the rail may not overwrite a choice
-//      the Author just made in this control.
+//   2. THE AUTHOR'S PICK IS THE PANE'S OWN STATE. Choosing a source in the select is local to the pane; a re-render
+//      does not overwrite a choice the Author just made in this control.
 //   3. THE BUTTON LABELS THE SEED. "The compiled Summary" is not one thing on a branched book, so the label names the
 //      instance whose text is about to be copied, and the payload is `{source:'phrase', from_phrase_id}` — the route's
 //      phrase arm, never a body carrying two arms' keys.
@@ -49,7 +48,7 @@ function seedView(over: { started?: boolean; compiled?: boolean } = {}): StoryVi
 function mount(
     view: StoryViewData,
     phrase: StoryPhraseSpec = PLOTLINES,
-    props: { seedFrom?: string; withActions?: boolean } = {}
+    props: { withActions?: boolean } = {}
 ) {
     const { actions, calls } = fixtureActions();
     const rendered = render(
@@ -57,7 +56,6 @@ function mount(
             view={view}
             actions={props.withActions === false ? {} : actions}
             phrase={phrase}
-            {...(props.seedFrom === undefined ? {} : { seedFrom: props.seedFrom })}
         />
     );
 
@@ -115,18 +113,10 @@ describe('PhraseSeedPane — the seed-source picker (AC3 / AC5)', () => {
         );
     });
 
-    it('takes the rail’s press as the preselection and names the Seed on the button', () => {
-        // The rail's "+ from this Seed" press arrives as `seedFrom`; the select shows it, and the label says which
-        // instance's text the press is about to copy.
-        const { find } = mount(seedView(), PLOTLINES, { seedFrom: 'ph_summary_1' });
-
-        expect((find('phrase-seed-source') as HTMLSelectElement).value).toBe('ph_summary_1');
-        expect(find('phrase-seed-compiled').textContent).toBe('Start Plotlines from Summary 1');
-    });
-
     it('starts the next instance with `from_phrase_id`, and leaves the row it copied alone', () => {
-        const { calls, find } = mount(seedView(), PLOTLINES, { seedFrom: 'ph_summary_1' });
+        const { calls, find } = mount(seedView());
 
+        fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
         fireEvent.click(find('phrase-seed-compiled'));
 
         // THE BODY IS THE ROUTE'S PHRASE ARM — one key, no `text`, no invented `vector_hash` (the list of clean
@@ -134,11 +124,14 @@ describe('PhraseSeedPane — the seed-source picker (AC3 / AC5)', () => {
         expect(calls.startPhrase).toEqual([['s1', 'plotlines', { source: 'phrase', from_phrase_id: 'ph_summary_1' }]]);
     });
 
-    it('lets the Author’s own pick override the rail’s preselection, back to the Story’s compiled Overview', () => {
-        const { calls, find } = mount(seedView(), PLOTLINES, { seedFrom: 'ph_summary_1' });
+    it('lets the Author’s own pick return the button to the Story’s compiled Overview', () => {
+        const { calls, find } = mount(seedView());
 
-        // The pick is LOCAL state: the rail's prop keeps saying `ph_summary_1`, and the Author's choice wins anyway —
-        // including the choice of the DEFAULT option, which is the pick a `''` value means.
+        fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
+
+        expect(find('phrase-seed-compiled').textContent).toBe('Start Plotlines from Summary 1');
+
+        // The pick of the DEFAULT option is a pick too: `''` selects the Story's own compiled result again.
         fireEvent.change(find('phrase-seed-source'), { target: { value: '' } });
 
         expect(find('phrase-seed-compiled').textContent).toBe('Start Plotlines from the compiled Summary');
@@ -170,8 +163,9 @@ describe('PhraseSeedPane — the seed-source picker (AC3 / AC5)', () => {
         // A picked instance is the route's PHRASE arm, whose only precondition the candidate list already applied
         // (`startCompiled` says so): the press goes out even though this Story's own Overview was never compiled, and
         // the body names the row it copies rather than the flag the compiled arm reads.
-        const withPick = mount(seedView({ compiled: false }), PLOTLINES, { seedFrom: 'ph_summary_1' });
+        const withPick = mount(seedView({ compiled: false }));
 
+        fireEvent.change(withPick.find('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
         fireEvent.click(withPick.find('phrase-seed-compiled'));
 
         expect(withPick.calls.startPhrase).toEqual([
@@ -221,7 +215,7 @@ describe('PhraseSeedPane — the seed-source picker (AC3 / AC5)', () => {
 
     it('renders no picker where the shell wires no start verb', () => {
         // U-16 again: a control whose route the host has not bound is not a control.
-        const { absent } = mount(seedView(), PLOTLINES, { seedFrom: 'ph_summary_1', withActions: false });
+        const { absent } = mount(seedView(), PLOTLINES, { withActions: false });
 
         expect(absent('phrase-seed-source')).toBe(true);
     });

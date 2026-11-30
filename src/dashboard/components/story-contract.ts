@@ -582,17 +582,18 @@ export interface StoryActions {
      */
     sendDirective?: (storyId: string, text: string) => Promise<unknown> | unknown;
     /**
-     * T2 (2026-11-28) — the Author asks for KNOWLEDGE (`POST /knowledge/requests`). The knowledge panes' one write.
+     * T2 (2026-11-28) — the Author asks for KNOWLEDGE (`POST /knowledge/requests`). The knowledge panes' one write;
+     * since WORKSPACE REQUEST (2026-11-30) the press is the shell bar's, not a form inside the pane.
      *
-     * IT IS NOT A STORY VERB, and the press proves it: the pane sends the QUESTION — kind, subject, brief — and no
-     * workspace id. The route has no Story in its path; the workspace belongs to the shell the pane is mounted in,
+     * IT IS NOT A STORY VERB, and the press proves it: the request carries the QUESTION — kind, subject, brief — and
+     * no workspace id. The route has no Story in its path; the workspace belongs to the shell the pane is mounted in,
      * and `shell-binding.ts:requestKnowledge` is what puts `story_id` in the body from the workspace its rail is
      * standing in (`api.ts:KnowledgeRequestPress` is the press, `api.ts:KnowledgeRequestInput` the body that goes
      * out). The scope is not optional on the wire — S4 (2026-11-29) made it required and deleted the server's
      * "lowest open Story" fallback — so the desk resolving it is what makes the press answerable at all.
      *
-     * The result is the REQUEST RECORD with its status; an entry appears on the next `GET /knowledge`, and the pane
-     * shows the status until then rather than pretending otherwise.
+     * The result is the REQUEST RECORD with its status; an entry appears on the next `GET /knowledge`, and the
+     * requests list shows the status until then rather than pretending otherwise.
      */
     requestKnowledge?: (input: KnowledgeRequestPress) => Promise<unknown> | unknown;
     /**
@@ -1748,9 +1749,9 @@ export const isPhraseInstanceSeedable = (row: PhraseInstanceRow): boolean =>
  *
  * WHY A CONSTANT HERE AND NOT A BRANCH IN EACH SURFACE. A workspace created before the upgrade can still carry a
  * fourth kind — the old custom lane — in its catalog rows AND in its instance rows, and the desk's answer is the
- * same everywhere: the row is kept on the wire, and it is not offered as surface. Four places have to agree on
- * that (the rail's tree, the rail's spawn target, the Seed-source picker, and the start form's kind list), and a
- * fifth copy of the list is how four of them start disagreeing about one book.
+ * same everywhere: the row is kept on the wire, and it is not offered as surface. Three places have to agree on
+ * that (the rail's tree, the Seed-source picker, and the start form's kind list), and a
+ * fourth copy of the list is how three of them start disagreeing about one book.
  *
  * WHY IT LIVES IN THIS MODULE. `story-nav.ts` imports from here and never the other way round (a one-way edge, see
  * the header), so both the rail and the contract can read the same trio without a cycle — and the two catalog-key
@@ -2085,7 +2086,7 @@ export function narrativeOpenRefusal(view: StoryViewData, hasAction: boolean): s
     switch (narrativeOpenState(view)) {
         // S2 — `'started'` IS NOT A REFUSAL. It says the Story has a Narrative instance whose entries are the
         // surface; it does not say the Author may not start ANOTHER one from a signed-off Plotlines instance, which
-        // is the press the seed-source picker exists for. Refusing here was the desk hiding a spawn control the
+        // is the press the seed-source picker exists for. Refusing here was the desk hiding a start control the
         // server accepts, on the strength of a kind-level flag that stopped meaning "one per Story".
         case 'started':
             return hasAction

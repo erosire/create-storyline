@@ -6,9 +6,9 @@
 // as fiction all get the same row. The kind says which sheet the subject belongs on, never whether it is
 // true, and the pane never filters the rows by the open Story because the rows are shared across Stories.
 //
-// WHY THIS FILE IS THIS SMALL. The entries, the Editor directive, the request form and the requests list
-// all come from `knowledge-pane.tsx`, which is where the three subdirectories' parity is actually
-// guaranteed (the user's rule: "keep things consistent"). This file owns one decision: the category.
+// WHY THIS FILE IS THIS SMALL. The entries, the Editor directive and the requests list all come from
+// `knowledge-pane.tsx`, which is where the three subdirectories' parity is actually guaranteed (the
+// user's rule: "keep things consistent"). This file owns one decision: the category.
 import type { WorkspaceKnowledgeFrame } from '../api';
 import type { StoryActions } from './story-contract';
 import { KnowledgePane } from './knowledge-pane';

@@ -126,7 +126,7 @@ function summaryRead(state: 'ready' | 'chosen', overview: string) {
  * Mounts the pane for one phrase, returning the recording action stub the click assertions read.
  *
  * T5 / T7 C2 — THE `phrase` ARGUMENT IS THE WHOLE NAMING QUESTION. The pane prints no word of its own about the
- * phrase: the heading, the sentences and the "+ from this Seed" line all read the spec it is handed, which since C2
+ * phrase: the heading, the sentences and the downstream line all read the spec it is handed, which since C2
  * is "the trimmed per-instance label, else the phrase ID". The default below is therefore a KIND spec (`ALL_STORY_PHRASES`),
  * so every case that does not pass one is pinning the UNNAMED arm (`plotlines`, `chapters`); the instance arm — an
  * instance the Author named, arriving as `phraseInstanceSpec(row)` from `StoryView`'s selection — is pinned beside it.
@@ -152,9 +152,9 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
     // T5 / T7 C2 — THE LABELED ARM, MOUNTED. The review's defect was that a labeled instance reached this pane as a
     // KIND spec, so the rail could read `Summary 1` while the pane under it read `Plotlines`. `StoryView` now hands
     // the pane `story-nav.phraseSurfaceSpec`'s result — the row the selection addresses — so the test that matches
-    // the desk is the one that hands the pane the row too: one label, printed in the heading, the accessible name,
-    // the copied-Seed sentence and the downstream press, and no kind word anywhere on the pane.
-    it('prints the label of the instance it was handed — heading, prose and press, one string (C2)', () => {
+    // the desk is the one that hands the pane the row too: one label, printed in the heading, the accessible name and
+    // the copied-Seed sentence, and no kind word anywhere on the pane.
+    it('prints the label of the instance it was handed — heading and prose, one string (C2)', () => {
         const row = { ...PHRASE_INSTANCE_ROWS[1], label: 'the salt road' };
         const { container } = mount(
             seedView({ compiled: true, started: true, detail: phraseDetailView('s1') }),
@@ -169,14 +169,12 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
         expect(screen.getByTestId('phrase-seed-chars').textContent).toBe(
             `the salt road started on its own Seed: these 71 characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`
         );
-        // THE DOWNSTREAM PRESS NAMES THE ROW THE AUTHOR NAMED, not the kind the row belongs to.
-        expect(screen.getByTestId('phrase-seed-downstream').textContent).toContain('on the the salt road row');
         // AND NO SECOND WORD FOR ONE ROW: the kind title is nowhere on this pane, because a pane and the rail row
         // above it that disagree about a phrase are two objects pretending to be one.
         expect(container.textContent).not.toContain('Plotlines');
     });
 
-    it('names an UNLABELED instance by its phrase key, in the same four places (C2)', () => {
+    it('names an UNLABELED instance by its phrase key, in the same two places (C2)', () => {
         // The projection's unlabeled state is `label: 'summary'` — the row's own id (`api.ts:PhraseInstanceRow.label`)
         // — and the rule has no exception for a pane: `plotlines · Seed` here is the same string the rail row prints.
         const row = { ...PHRASE_INSTANCE_ROWS[1], label: 'plotlines' };
@@ -189,7 +187,6 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
         expect(screen.getByTestId('phrase-seed-chars').textContent).toBe(
             `plotlines started on its own Seed: these 71 characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`
         );
-        expect(screen.getByTestId('phrase-seed-downstream').textContent).toContain('on the plotlines row');
     });
 
     it('titles two instances of one kind by their OWN labels, never by the shared kind word (C2)', () => {
@@ -229,7 +226,7 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
         // STORY, which the rail contradicts on this very row: every Start mints an INSTANCE of the kind, and D-72
         // guards one instance's copied text. So the pane names the rule and the way forward in the same breath.
         expect(screen.getByTestId('phrase-seed-oneway').textContent).toBe(
-            `Read-only, and there is nothing here to re-seed it: this instance’s Seed is copied once at Start and never rewritten (D-72). A new Seed is a new INSTANCE — press “+ from this Seed” on the rail — never a rewrite of this row and never a new Story.`
+            `Read-only, and there is nothing here to re-seed it: this instance’s Seed is copied once at Start and never rewritten (D-72). A new Seed is a new INSTANCE — press the + in the Phrases heading — never a rewrite of this row and never a new Story.`
         );
     });
 
@@ -304,7 +301,7 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
         expect(screen.getByTestId('phrase-seed-note').textContent).toBe(
             // R4 — "the start is not repeatable" was the second false claim: it is true of an instance and false of
             // the kind, and the rail offers another instance on the row this pane describes.
-            `chapters starts on a Seed you provide: write one below, or take it from any other phrase in this workspace. Nothing is copied into this kind by itself — a phrase starts only once a Seed exists, and each instance starts once (D-72); the rail’s “+ from this Seed” mints another.`
+            `chapters starts on a Seed you provide: write one below, or take it from any other phrase in this workspace. Nothing is copied into this kind by itself — a phrase starts only once a Seed exists, and each instance starts once (D-72); the + in the Phrases heading starts another.`
         );
         expect(screen.queryByTestId('phrase-seed-unavailable')).toBeNull();
         expect(container.textContent).not.toContain(SEED_IDEA);
@@ -574,7 +571,7 @@ describe('PhraseSeedPane — an unstarted phrase is offered both Starts (U-25 / 
         expect(screen.getByTestId('phrase-seed-note').textContent).toBe(
             // WORKSPACE (2026-11-29) — the sentence names ALL the ways a Seed arrives now, not only the compiled one:
             // the default press copies the compiled Overview, and the picker beside it copies any other phrase's text.
-            `plotlines has no Seed yet. Starting it copies a Seed into the phrase as that phrase’s own Seed — by default the compiled Summary Overview, and by your choice the text of ANY other phrase in this workspace, or one you write below. The text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. Each instance starts once (D-72) — the rail’s “+ from this Seed” mints another.`
+            `plotlines has no Seed yet. Starting it copies a Seed into the phrase as that phrase’s own Seed — by default the compiled Summary Overview, and by your choice the text of ANY other phrase in this workspace, or one you write below. The text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. Each instance starts once (D-72) — the + in the Phrases heading starts another.`
         );
         // The Seed does not exist yet, so there is nothing to print — and no Author text to mistake for it.
         expect(screen.queryByTestId('phrase-seed-head')).toBeNull();
@@ -937,7 +934,7 @@ describe('PhraseSeedPane — the Summary Seed leaf on a name-only workspace (SEE
         );
         // A Summary copies nothing by itself, so the supply sentence sits beside the field that answers it.
         expect(screen.getByTestId('phrase-seed-note').textContent).toBe(
-            'summary starts on a Seed you provide: write one below, or take it from any other phrase in this workspace. Nothing is copied into this kind by itself — a phrase starts only once a Seed exists, and each instance starts once (D-72); the rail’s “+ from this Seed” mints another.'
+            'summary starts on a Seed you provide: write one below, or take it from any other phrase in this workspace. Nothing is copied into this kind by itself — a phrase starts only once a Seed exists, and each instance starts once (D-72); the + in the Phrases heading starts another.'
         );
         // THE PREMISE, stated before the press: on this book the press writes it (R2's route pair), and the Author
         // hears that here rather than reading it off a receipt afterwards.

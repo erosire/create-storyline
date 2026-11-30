@@ -390,11 +390,6 @@ export function StoryView({
                             view={view}
                             actions={actions}
                             phrase={seedPhrase}
-                            // S2 (2026-11-29) — the rail row that opened this Seed may have PICKED a Seed source
-                            // (its "+ from this Seed" press, `story-nav.railSpawnTarget`). It rides the selection,
-                            // not the frame, so the pane sees exactly the press that focused it - and only as a
-                            // default: the Author can still change the select.
-                            seedFrom={active.seedFrom}
                         />
                     </>
                 )}

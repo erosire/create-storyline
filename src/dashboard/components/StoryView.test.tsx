@@ -1459,10 +1459,11 @@ describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
             );
 
             expect(screen.getByRole('region', { name: KNOWLEDGE_TITLES[panel] })).toBeTruthy();
-            // One renderer (`knowledge-pane.tsx`), so the DOM shape is literally the same for all three.
-            for (const testid of ['knowledge-request-form', 'knowledge-request-submit', 'knowledge-requests']) {
-                expect(screen.getByTestId(testid)).toBeTruthy();
-            }
+            // One renderer (`knowledge-pane.tsx`), so the DOM shape is literally the same for all three. The
+            // Researcher request is the shell bar's press now, so the pane keeps the requests list (and no
+            // longer carries the old in-pane "Ask the Researcher" form).
+            expect(screen.getByTestId('knowledge-requests')).toBeTruthy();
+            expect(screen.queryByTestId('knowledge-request-form')).toBeNull();
             // An update button, because every fixture category has rows; the Start button is the empty state's.
             expect(screen.getByTestId('knowledge-update')).toBeTruthy();
             expect(screen.queryByTestId('knowledge-start')).toBeNull();
@@ -1472,86 +1473,7 @@ describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
     });
 });
 
-describe("StoryView — the knowledge request form is the Author's one write (T2: R6)", () => {
-    /** Types a subject/brief and presses submit, returning the harness so the caller asserts the CALL. */
-    function ask(panel: 'characters' | 'locations' | 'items', subject: string, brief?: string) {
-        const harness = fixtureActions();
-        const view = render(
-            <StoryView
-                view={fixtureView()}
-                actions={harness.actions}
-                now={NOW}
-                selection={{ panel }}
-                knowledge={fixtureKnowledgeFrame()}
-            />
-        );
-
-        fireEvent.change(screen.getByTestId('knowledge-request-subject'), { target: { value: subject } });
-        if (brief !== undefined) {
-            fireEvent.change(screen.getByTestId('knowledge-request-brief'), { target: { value: brief } });
-        }
-
-        const submit = screen.getByTestId('knowledge-request-submit');
-
-        return { ...harness, ...view, ask: () => click(submit), subject };
-    }
-
-    it('sends the wire body {kind, subject, brief} — no Story id — and confirms the REQUEST, not an entry', async () => {
-        const harness = ask('items', 'the tide bell at the harbour mouth', 'what the third act turns on');
-
-        expect(screen.getByTestId('knowledge-request-submit').hasAttribute('disabled')).toBe(false);
-        await harness.ask();
-
-        // EXACTLY the pinned body. `POST /v1/storyline/knowledge/requests` is workspace-scoped, so a body
-        // carrying a story id (or a `cast`-shaped payload) is a wire regression, not a cosmetic one.
-        expect(harness.calls.requestKnowledge).toEqual([
-            [{ kind: 'items', subject: 'the tide bell at the harbour mouth', brief: 'what the third act turns on' }]
-        ]);
-        // The confirmation names the request and its state, because research has not answered yet.
-        expect(screen.getByTestId('knowledge-request-sent').textContent).toContain(
-            'the tide bell at the harbour mouth'
-        );
-        expect(screen.getByTestId('knowledge-request-sent').textContent).toContain('pending');
-        // And the form is ready for the next ask.
-        expect((screen.getByTestId('knowledge-request-subject') as HTMLInputElement).value).toBe('');
-    });
-
-    it('omits `brief` from the body when the Author left it blank, and keeps submit disabled with no subject', async () => {
-        const harness = ask('locations', 'the sealed stack');
-
-        await harness.ask();
-        expect(harness.calls.requestKnowledge).toEqual([[{ kind: 'locations', subject: 'the sealed stack' }]]);
-
-        // A blank subject is the only gate: the kind always has a value and the brief is optional.
-        fireEvent.change(screen.getByTestId('knowledge-request-subject'), { target: { value: '   ' } });
-        expect(screen.getByTestId('knowledge-request-submit').hasAttribute('disabled')).toBe(true);
-    });
-
-    // The kind selector DEFAULTS to the subdirectory the Author is standing in — that is the whole reason the
-    // form lives in the pane rather than on a rail row of its own.
-    it('defaults the kind to the pane, and still offers the other two', () => {
-        for (const panel of ['characters', 'locations', 'items'] as const) {
-            const { unmount } = render(
-                <StoryView
-                    view={fixtureView()}
-                    actions={fixtureActions().actions}
-                    now={NOW}
-                    selection={{ panel }}
-                    knowledge={fixtureKnowledgeFrame()}
-                />
-            );
-
-            expect((screen.getByTestId('knowledge-request-kind') as HTMLSelectElement).value).toBe(panel);
-            expect(
-                Array.from((screen.getByTestId('knowledge-request-kind') as HTMLSelectElement).options).map(
-                    (row) => row.value
-                )
-            ).toEqual(['characters', 'locations', 'items']);
-
-            unmount();
-        }
-    });
-
+describe('StoryView — the workspace knowledge requests list (T2: R6)', () => {
     it('lists every research request with its state, across kinds, and says so when there are none', () => {
         render(
             <StoryView

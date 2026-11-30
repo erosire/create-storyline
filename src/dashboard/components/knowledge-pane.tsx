@@ -1,12 +1,17 @@
 // The KNOWLEDGE section's shared pane: the three workspace subdirectories (Characters, Locations,
-// Items) in ONE renderer, plus the request form and the requests list every subdirectory carries.
+// Items) in ONE renderer, plus the requests list every subdirectory carries.
 //
 // WHY ONE RENDERER AND THREE PANES. The user's rule for this section is consistency — "whatever the
-// Characters sheet can do, the others do too" — and three hand-written panes is how one pane quietly
-// keeps the request form while another loses it. So the pane body, the entry card, the request form and
-// the requests list all live here, and `CharactersPane`/`LocationsPane`/`ItemsPane` pass a CATEGORY plus
-// their own words. A new kind the server adds joins the rail through
-// `WORKSPACE_KNOWLEDGE_CATEGORIES` (the wire mirror) and gets this same surface for free.
+// Characters sheet can do, the others do too" — and three hand-written panes are how one pane quietly
+// keeps an affordance while another loses it. So the pane body, the entry card and the requests list all
+// live here, and `CharactersPane`/`LocationsPane`/`ItemsPane` pass a CATEGORY plus their own words. A new
+// kind the server adds joins the rail through `WORKSPACE_KNOWLEDGE_CATEGORIES` (the wire mirror) and gets
+// this same surface for free.
+//
+// THE RESEARCHER REQUEST LIVES IN THE SHELL'S BAR, NOT IN THIS PANE (2026-11-30). The pane used to carry
+// its own "Ask the Researcher" form; the Author now types the name or description into the directive bar
+// at the foot of the content column, whose label names the request ("Character Request") and whose press
+// files it with the Researcher. This pane keeps only the record of those requests.
 //
 // WHY THIS READS A WORKSPACE FRAME AND NOT THE STORY. The rows used to be `view.cast`, a slice of the
 // Story payload, and the pane's whole vocabulary followed ("the cast the STORY is written against"). The
@@ -19,18 +24,17 @@
 // as a bare `storyId`.
 //
 // WHAT THE PANE NEVER DOES: EDIT A ROW. Its two ways of asking (the Editor directive, and the Researcher
-// request) are both writes somebody else performs, which is the rule the cast sheet already lived by and
-// the reason the request record — not an entry — is what the form gets back.
-import { useState } from 'react';
+// request the shell's bar files) are both writes somebody else performs, which is the rule the cast sheet
+// already lived by and the reason the request record — not an entry — is what a press gets back.
 import type {
     WorkspaceKnowledgeCategory,
     WorkspaceKnowledgeEntry,
     WorkspaceKnowledgeRequest,
     WorkspaceKnowledgeRequestState
 } from '../../types';
-import type { KnowledgeRequestPress, WorkspaceKnowledgeFrame } from '../api';
+import type { WorkspaceKnowledgeFrame } from '../api';
 import type { StoryActions } from './story-contract';
-import { knowledgeCategoryTitle, knowledgeEntries, STORY_KNOWLEDGE } from './story-nav';
+import { knowledgeCategoryTitle, knowledgeEntries } from './story-nav';
 
 /**
  * The words each subdirectory shows, in one table so the three panes cannot drift.
@@ -44,17 +48,17 @@ const KNOWLEDGE_COPY: Record<WorkspaceKnowledgeCategory, { start: string; update
     characters: {
         start: 'Build the workspace Characters: for each major figure, record name, want, need, arc, voice, and the state they carry now (D-9).',
         update: 'Update the workspace Characters from the current Summary: keep every established want, need and arc that still holds, and revise the state each figure carries where the story has moved.',
-        empty: 'Characters are the people the books are written against — invented, adapted, or a portrait of someone alive written as fiction. Ask the Researcher for one, or the Editor to build the set.'
+        empty: 'Characters are the people the books are written against — invented, adapted, or a portrait of someone alive written as fiction. Type a name or description into Character Request below, or ask the Editor to build the set.'
     },
     locations: {
         start: 'Build the workspace Locations: for each place the books move through, record what happens there, how it reads and what it forbids.',
         update: 'Update the workspace Locations from the current Summary: keep every established geography and constraint that still holds, and revise what the places do where the story has moved.',
-        empty: 'Locations are the places the books move through — real, invented, or a room that exists only as a metaphor. Ask the Researcher for one, or the Editor to build the set.'
+        empty: 'Locations are the places the books move through — real, invented, or a room that exists only as a metaphor. Type a name or description into Location Request below, or ask the Editor to build the set.'
     },
     items: {
         start: 'Build the workspace Items: for each object the books turn on, record what it is, who holds it, and what it can and cannot do.',
         update: 'Update the workspace Items from the current Summary: keep every established provenance and limit that still holds, and revise who holds what where the story has moved.',
-        empty: 'Items are the objects the books turn on — a citation, a key, a weapon that fires once. Ask the Researcher for one, or the Editor to build the set.'
+        empty: 'Items are the objects the books turn on — a citation, a key, a weapon that fires once. Type a name or description into Item Request below, or ask the Editor to build the set.'
     }
 };
 
@@ -79,173 +83,13 @@ function KnowledgeEntryCard({ entry }: { entry: WorkspaceKnowledgeEntry }) {
             <p className="kn-card-detail">{entry.detail || 'Nothing recorded for this entry yet.'}</p>
 
             {/* The request that produced the row, when research answered one — the row's own proof that the
-                form's press went somewhere, read off the entry rather than from local form state. */}
+                bar's press went somewhere, read off the entry rather than from local form state. */}
             {entry.request_id ? (
                 <p className="kn-card-request" data-testid={`knowledge-entry-request-${entry.id}`}>
                     {`from the request ${entry.request_id}`}
                 </p>
             ) : null}
         </article>
-    );
-}
-
-/**
- * The Author's one write into the surface: a request for knowledge the Researcher has not been asked for.
- *
- * WHY THE FORM IS IN THE PANE AND NOT ON ITS OWN RAIL ROW. The rail's Knowledge section is exactly three
- * subdirectories; the request is not a fourth kind of knowledge, it is a question about one of them, and
- * a form that sat outside the pane the Author is reading would make them choose the category twice. The
- * selector therefore DEFAULTS to the pane's kind and still offers the other two — asking about a location
- * while standing in Characters is one switch, not a trip through the rail.
- *
- * WHY THE ANSWER IS A REQUEST. `POST /knowledge/requests` returns the request row with its status; the
- * entry appears on the next `GET /knowledge` when research lands. The form therefore confirms the
- * REQUEST ("asked, pending") and never pretends an entry exists — the pane's own list of requests is what
- * tracks it from then on.
- */
-export function KnowledgeRequestForm({
-    actions,
-    kind,
-    knowledge
-}: {
-    actions: StoryActions;
-    /** The kind the selector opens on — the subdirectory the Author is standing in. */
-    kind: WorkspaceKnowledgeCategory;
-    /** Read only for the busy line below: a request already researching the same subject is worth naming. */
-    knowledge?: WorkspaceKnowledgeFrame;
-}) {
-    const [subject, setSubject] = useState('');
-    const [brief, setBrief] = useState('');
-    const [selected, setSelected] = useState<WorkspaceKnowledgeCategory>(kind);
-    const [busy, setBusy] = useState(false);
-    /** The request this press answered, kept so the confirmation survives the re-render the verb causes. */
-    const [sent, setSent] = useState<WorkspaceKnowledgeRequest | null>(null);
-
-    const canAsk = subject.trim().length > 0 && !busy && Boolean(actions.requestKnowledge);
-
-    const ask = async (): Promise<void> => {
-        if (!canAsk) return;
-
-        // THE PRESS, NOT THE BODY: the pane names the question and the kind, and the workspace is the shell's scope
-        // (`shell-binding.ts:requestKnowledge` puts `story_id` in the body from the workspace its rail is standing
-        // in). `api.ts:KnowledgeRequestPress` is that shape; the wire's `KnowledgeRequestInput` needs the id, and
-        // this pane has no honest way to name one.
-        const input: KnowledgeRequestPress = {
-            kind: selected,
-            subject: subject.trim(),
-            ...(brief.trim().length > 0 ? { brief: brief.trim() } : {})
-        };
-
-        setBusy(true);
-
-        // `null` is the store's word for "the route refused" (L-13's sentence is already in the shell's
-        // error line), so the confirmation is only kept when a request row actually came back. The body is
-        // cleared on a landed press and left intact otherwise, so the Author never retypes into a refusal.
-        const created = await Promise.resolve(actions.requestKnowledge?.(input)).catch(() => null);
-
-        if (created) {
-            setSubject('');
-            setBrief('');
-            setSent(created as WorkspaceKnowledgeRequest);
-        }
-
-        setBusy(false);
-    };
-
-    return (
-        <form
-            className="kn-request-form"
-            data-testid="knowledge-request-form"
-            onSubmit={(event) => {
-                event.preventDefault();
-                void ask();
-            }}
-        >
-            <h4 className="kn-request-form-title">Ask the Researcher</h4>
-            <p className="kn-request-form-hint">
-                Knowledge belongs to the workspace, not to this Story — the entry lands once, readable from
-                every book, and stays when a book is deleted.
-            </p>
-
-            <label className="field kn-request-field">
-                <span className="field__label">Kind</span>
-                <select
-                    className="field__input"
-                    data-testid="knowledge-request-kind"
-                    value={selected}
-                    onChange={(event) => setSelected(event.target.value as WorkspaceKnowledgeCategory)}
-                >
-                    {STORY_KNOWLEDGE.map((entry) => (
-                        <option key={entry.key} value={entry.key}>
-                            {entry.title}
-                        </option>
-                    ))}
-                </select>
-            </label>
-
-            <label className="field kn-request-field">
-                <span className="field__label">Subject</span>
-                <input
-                    className="field__input"
-                    data-testid="knowledge-request-subject"
-                    value={subject}
-                    placeholder="e.g. the tide bell at the harbour mouth"
-                    onChange={(event) => setSubject(event.target.value)}
-                />
-                <span className="field__hint" data-testid="knowledge-request-subject-note">
-                    {subject.trim().length === 0
-                        ? 'Name the thing to research — a person, a place, or an object.'
-                        : `The Researcher will look for "${subject.trim()}".`}
-                </span>
-            </label>
-
-            <label className="field kn-request-field">
-                <span className="field__label">Brief (optional)</span>
-                <textarea
-                    className="field__input"
-                    data-testid="knowledge-request-brief"
-                    value={brief}
-                    rows={2}
-                    placeholder="what the answer has to be good for"
-                    onChange={(event) => setBrief(event.target.value)}
-                />
-            </label>
-
-            <div className="field__row">
-                <button
-                    type="submit"
-                    className="button button--primary"
-                    data-testid="knowledge-request-submit"
-                    disabled={!canAsk}
-                    title={
-                        actions.requestKnowledge
-                            ? subject.trim().length === 0
-                                ? 'Name the subject first.'
-                                : 'Send the request to the Researcher.'
-                            : 'The knowledge request route has not landed yet.'
-                    }
-                >
-                    Request knowledge
-                </button>
-            </div>
-
-            {sent ? (
-                <p className="kn-request-sent" data-testid="knowledge-request-sent">
-                    {`Asked the Researcher about "${sent.subject}" — ${sent.status}. It shows below until research answers.`}
-                </p>
-            ) : null}
-
-            {/* One honest line about what a duplicate press would cost. The desk cannot dedupe (the server owns
-                `fingerprint`, §3.2's pattern), so it says what it sees rather than blocking the press. */}
-            {knowledge &&
-            knowledge.requests.some(
-                (row) => row.kind === selected && row.subject.trim().toLowerCase() === subject.trim().toLowerCase()
-            ) ? (
-                <p className="kn-request-duplicate" data-testid="knowledge-request-duplicate">
-                    a request for that subject is already on the list.
-                </p>
-            ) : null}
-        </form>
     );
 }
 
@@ -258,8 +102,9 @@ function requestStateLabel(state: WorkspaceKnowledgeRequestState): string {
  * Every research request and where it stands.
  *
  * WHY EVERY KIND, NOT JUST THIS PANE'S. The list is the record of what the workspace has ASKED, and the
- * form above can request any kind from any pane; filtering it to the pane's kind would hide a request the
- * Author just pressed the moment they switched subdirectories. Each row carries its kind chip instead.
+ * bar at the foot of the column can file a request for any kind from any pane; filtering it to the pane's
+ * kind would hide a request the Author just pressed the moment they switched subdirectories. Each row
+ * carries its kind chip instead.
  */
 export function KnowledgeRequestList({ requests }: { requests: WorkspaceKnowledgeRequest[] }) {
     return (
@@ -307,7 +152,7 @@ export function KnowledgeRequestList({ requests }: { requests: WorkspaceKnowledg
 }
 
 export interface KnowledgePaneProps {
-    /** The subdirectory this pane renders — and the kind the request form opens on. */
+    /** The subdirectory this pane renders. */
     category: WorkspaceKnowledgeCategory;
     /**
      * The workspace knowledge frame. `undefined` (or `entries: null`) is the read being in flight or
@@ -325,8 +170,8 @@ export interface KnowledgePaneProps {
 }
 
 /**
- * One knowledge subdirectory: its entries, the Editor directive beside them, and the Researcher request
- * form and requests list under both.
+ * One knowledge subdirectory: its entries, the Editor directive beside them, and the requests list under
+ * both. The Researcher request itself is the shell bar's press (see the file header).
  *
  * THE THREE STATES ARE NOT INTERCHANGEABLE, and this is the pane's only subtle rule:
  *   1. `entries: null` (or no frame at all) — the read has not landed or refused. The pane prints a pending
@@ -456,11 +301,6 @@ export function KnowledgePane({ category, knowledge, actions, storyId, selectedR
                     </footer>
                 </>
             )}
-
-            {/* The request affordance is OUTSIDE the three states above on purpose: an Author with entries on
-                screen is exactly the Author who notices a gap, and a form that only appears when the category
-                is empty would hide the one verb that fills it. */}
-            <KnowledgeRequestForm actions={actions} kind={category} knowledge={knowledge} />
 
             <KnowledgeRequestList requests={knowledge?.requests ?? []} />
         </section>

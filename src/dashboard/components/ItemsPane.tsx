@@ -7,8 +7,8 @@
 // Researcher rather than by this pane.
 //
 // WHY THIS FILE IS THIS SMALL. Everything the Author can do here lives in `knowledge-pane.tsx` (the entry
-// cards, the Editor directive, the request form, the requests list), so a fourth kind the server adds is a
-// category in the wire mirror plus a copy row — not a fourth pane to keep in sync.
+// cards, the Editor directive, the requests list; the Researcher request is the shell bar's), so a fourth
+// kind the server adds is a category in the wire mirror plus a copy row — not a fourth pane to keep in sync.
 import type { WorkspaceKnowledgeFrame } from '../api';
 import type { StoryActions } from './story-contract';
 import { KnowledgePane } from './knowledge-pane';

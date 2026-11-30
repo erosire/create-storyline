@@ -91,7 +91,7 @@ import {
     // panes list them, including a payload with no catalog `order`.
     phraseInstancesInOrder,
     // C3 (2026-11-29) — the three kinds the desk exposes, imported rather than re-listed here so the rail's tree,
-    // the rail's spawn target, the Seed picker and the start form cannot drift into four different answers.
+    // the Seed picker and the start form cannot drift into three different answers.
     isPresetPhraseKind,
     PRESET_PHRASE_KEYS,
     phraseReadLanded,
@@ -183,24 +183,16 @@ export type StoryPanelKey = StoryPhraseKey | StoryFolderKey | StoryKnowledgeKey;
  * What the content area is showing. `ref` names one entry inside a phrase (the phrase's Seed, a cast member, a
  * plotline, a chapter); absent means the phrase's own overview. A folder never carries a ref.
  *
- * S2 (2026-11-29) — TWO INSTANCE FIELDS, and both are needed because the rail now points at ROWS.
- *
- * `phrase` is the instance this selection ADDRESSES: the rail's row id, which is what the frame's `?phrase=` carries
- * and what every write body the pane sends addresses. It is not folded into `ref` because `ref` already means "a row
- * INSIDE the phrase" (a group, a chapter entry), and one token carrying two addresses is how a selection resolves to
- * the wrong record. Absent means the server's default instance — the frame every book had before instances existed.
- *
- * `seedFrom` is a one-shot: the instance whose Seed a NEW phrase being started should come from. The rail's
- * "start a phrase from this Seed" press writes it on the child phrase's Seed selection, and the Seed pane reads it
- * once to preselect its seed-source picker. It is deliberately NOT part of identity (see the note on the identity
- * helpers below): two presses of the same row's spawn button are the same destination with a different Seed picked,
- * and treating the field as identity would re-mount a pane the Author is still typing in.
+ * S2 (2026-11-29) — `phrase` is the instance this selection ADDRESSES: the rail's row id, which is what the frame's
+ * `?phrase=` carries and what every write body the pane sends addresses. It is not folded into `ref` because `ref`
+ * already means "a row INSIDE the phrase" (a group, a chapter entry), and one token carrying two addresses is how a
+ * selection resolves to the wrong record. Absent means the server's default instance — the frame every book had
+ * before instances existed.
  */
 export interface StorySelection {
     panel: StoryPanelKey;
     ref?: string;
     phrase?: string;
-    seedFrom?: string;
 }
 
 export const DEFAULT_STORY_SELECTION: StorySelection = { panel: 'summary' };
@@ -407,9 +399,38 @@ const KNOWLEDGE_TITLES: Record<WorkspaceKnowledgeCategory, string> = {
     items: 'Items'
 };
 
-/** The rail's label for one knowledge kind, used by the panes, the request form and the titles below. */
+/** The rail's label for one knowledge kind, used by the panes, the requests list and the titles below. */
 export function knowledgeCategoryTitle(kind: WorkspaceKnowledgeCategory): string {
     return KNOWLEDGE_TITLES[kind];
+}
+
+/**
+ * The shell bar's words for a knowledge pane's one input (WORKSPACE REQUEST, 2026-11-30).
+ *
+ * The Author used to fill an "Ask the Researcher" form inside the pane. The bar at the foot of the content
+ * column is the one input now: its label names the request for the subdirectory the Author is standing in,
+ * and its placeholder says that a bare name or description is enough — the Researcher resolves the proper
+ * name and the notes. The label is SINGULAR ("Character Request") because a request is about one subject,
+ * while the pane's title stays the plural subdirectory ("Characters").
+ */
+const KNOWLEDGE_REQUEST_COPY: Record<WorkspaceKnowledgeCategory, { label: string; placeholder: string }> = {
+    characters: {
+        label: 'Character Request',
+        placeholder: 'Name or describe a character…'
+    },
+    locations: {
+        label: 'Location Request',
+        placeholder: 'Name or describe a location…'
+    },
+    items: {
+        label: 'Item Request',
+        placeholder: 'Name or describe an item…'
+    }
+};
+
+/** The label and placeholder the directive bar prints while a knowledge pane is open. */
+export function knowledgeRequestCopy(kind: WorkspaceKnowledgeCategory): { label: string; placeholder: string } {
+    return KNOWLEDGE_REQUEST_COPY[kind];
 }
 
 /**
@@ -691,36 +712,6 @@ export function flattenPhraseTree(tree: StoryPhraseNode[]): StoryPhraseFlatRow[]
     walk(tree, 0);
 
     return rows;
-}
-
-/**
- * The kind the rail's "start a child from this Seed" press opens: the NEXT kind in catalog order, or the same kind
- * when the row is already the last one (the Author starting a second Narrative has no downstream phrase to open).
- *
- * WHY CATALOG ORDER AND NOT A HARDCODED summary→plotlines→narrative chain: the same reason the picker's candidates
- * use it — the order is the server's data, and a kind the server adds gets the rule with no desk branch (P15).
- *
- * C3 (2026-11-29) — THE CHAIN RUNS OVER THE THREE KINDS ONLY. A pre-upgrade catalog still lists a fourth, enabled
- * custom row between two presets, and "the next enabled row" would then open a phrase the desk shows no pane for:
- * a spawn press that lands on a blank surface is worse than one that stays put. So the walk takes the catalog's
- * ORDER but only ever steps onto a preset key, and with no preset in the read at all it falls back to the desk's
- * own trio rather than to nothing.
- */
-export function railSpawnTarget(
-    spec: StoryPhraseSpec,
-    catalog: PhraseCatalogEntry[] | null | undefined
-): StoryPhraseKey {
-    const listed = (catalog ?? [])
-        .filter((row) => row.enabled !== false && isPresetPhraseKind(row.key))
-        .sort((left, right) => left.order - right.order)
-        .map((row) => row.key);
-    const order = listed.length > 0 ? listed : [...PRESET_PHRASE_KEYS];
-    const own = order.indexOf(spec.key);
-
-    // A kind the chain does not contain (a custom row a persisted selection still names) spawns another of itself.
-    if (own === -1) return spec.key;
-
-    return order[own + 1] ?? spec.key;
 }
 
 /**
@@ -2394,6 +2385,13 @@ export interface DirectiveFocus {
     placeholder: string;
     refs: string[];
     /**
+     * WORKSPACE REQUEST (2026-11-30) — when this is set, the bar's one input is NOT a directive to the
+     * Editor: it is a request for this knowledge kind, and the press files it with the Researcher
+     * (`POST /knowledge/requests`). The pane used to carry its own "Ask the Researcher" form; the bar is
+     * that form now, and this field is how the bar knows to route the line there rather than to the Editor.
+     */
+    knowledge?: WorkspaceKnowledgeCategory;
+    /**
      * SEED-ONE-PRESS (2026-11-30) — THE SEED THIS BAR IS STANDING ON HAS NOT BEEN WRITTEN YET. R4's defect was an
      * affordance problem, not a wording one: with a phrase's Seed leaf open and no Seed in it, the bottom composer
      * looked like the input for that Seed (a textarea, labelled "... → Seed → Editor") while the press that actually
@@ -2512,33 +2510,24 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
         };
     }
 
-    // T2 (2026-11-28) — A KNOWLEDGE SUBDIRECTORY ADDRESSES ITS OWN ROW, the workspace twin of the group and entry
-    // branches above. Three things this branch has to get right, and the cast branch it replaces got differently:
-    //   - THE SENTENCE SAYS WORKSPACE, NOT STORY. The rows are shared by every Story, so "the cast sheet" (one
-    //     book's sheet) would be a false claim even though the Author pressed the button from inside a Story;
-    //   - THE NAME COMES FROM THE FRAME. `view.cast` is gone with the collection, so an open entry titles itself off
-    //     the same `GET /knowledge` rows the pane lists — and with the read not landed the bar keeps the category
-    //     name rather than inventing a row (the same shape an unfetched phrase read leaves the group branch in);
-    //   - THE REF IS THE WORKSPACE ROW'S ID, because that is the artifact the Author is looking at. It is sent only
-    //     when a row is actually open; an overview directive carries no refs, exactly as the folder branches do.
+    // WORKSPACE REQUEST (2026-11-30) — A KNOWLEDGE SUBDIRECTORY'S BAR ASKS THE RESEARCHER, NOT THE EDITOR.
+    // The pane used to carry an "Ask the Researcher" form with a kind selector, a subject and a brief; that
+    // form is gone, and this branch is why. The bar's label is the REQUEST for the kind the Author is
+    // standing in ("Character Request"), the line they type is its subject (a name or description — the
+    // Researcher resolves the proper name and the notes), and `knowledge` tells the bar's press to file it
+    // through `POST /knowledge/requests` instead of `POST /stories/:id/directives`. No refs: a request names
+    // a subject to research, not an artifact row to rewrite.
     const knowledgeSpec = knowledgeSpecFor(selection.panel);
 
     if (knowledgeSpec !== undefined) {
-        const entry = knowledgeEntryById(view.knowledge, knowledgeSpec.key, selection.ref);
-        const title = knowledgeSpec.title;
+        const request = knowledgeRequestCopy(knowledgeSpec.key);
 
         return {
-            label: entry ? `${title} → ${entry.title} → Editor` : `${title} → Editor`,
-            target: entry
-                ? `${entry.title}, in the workspace’s ${title.toLowerCase()} knowledge`
-                : `the workspace’s ${title.toLowerCase()} knowledge`,
-            placeholder:
-                knowledgeSpec.key === 'characters'
-                    ? 'e.g. give Hale a want that fights her need'
-                    : knowledgeSpec.key === 'locations'
-                      ? 'e.g. make the sealed stack unmappable from outside'
-                      : 'e.g. let the refusal citation be forged once',
-            refs: entry ? [entry.id] : []
+            label: request.label,
+            target: `the workspace’s ${knowledgeSpec.title.toLowerCase()} knowledge`,
+            placeholder: request.placeholder,
+            refs: [],
+            knowledge: knowledgeSpec.key
         };
     }
 

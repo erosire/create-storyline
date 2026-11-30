@@ -233,9 +233,8 @@ describe('StorylineApp — the rail’s group row and the pane’s group row are
         await mountGrouped();
 
         // The rail's one phrase, then its five groups — the server's rows, in the server's order.
-        // S2 (2026-11-29) — the row is the INSTANCE the projection named ("Summary 1"), and the row's own
-        // "+ from this Seed" button says "start a phrase from Summary 1", so a role query on the words matches two
-        // elements. The row is addressed by its NAME node instead (`testing/rail-queries.ts`).
+        // S2 (2026-11-29) — the row is the INSTANCE the projection named ("Summary 1"), addressed by its NAME node
+        // (`testing/rail-queries.ts`), the one spelling every branch reads.
         expect(railPhraseRow(screen.getByTestId('story-outline'), 'Summary 1')).toBeTruthy();
         for (const [title, ref] of [
             ['Premise', 'summary-group:grp-premise'],

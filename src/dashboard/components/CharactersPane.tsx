@@ -9,10 +9,9 @@
 // pane's tests, and the rule the pane was always built on: it may ASK (an Editor directive, a Researcher
 // request) and it never edits a row itself.
 //
-// WHY THIS FILE IS THREE LINES OF LOGIC. The pane body, the entry card, the request form and the requests
-// list are shared with Locations and Items (`knowledge-pane.tsx`), so the three subdirectories cannot grow
-// three different sets of affordances. This file carries the CATEGORY and nothing else; the words for it
-// are in the shared copy table.
+// WHY THIS FILE IS THREE LINES OF LOGIC. The pane body, the entry card and the requests list are shared with
+// Locations and Items (`knowledge-pane.tsx`), so the three subdirectories cannot grow three different sets of
+// affordances. This file carries the CATEGORY and nothing else; the words for it are in the shared copy table.
 import type { WorkspaceKnowledgeFrame } from '../api';
 import type { StoryActions } from './story-contract';
 import { KnowledgePane } from './knowledge-pane';

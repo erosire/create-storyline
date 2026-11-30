@@ -724,67 +724,52 @@ describe('story-nav — a directive about a group addresses the group (U5)', () 
     });
 });
 
-// T2 (2026-11-28) — R1's write half: a directive pressed from a KNOWLEDGE pane. This is the one route in the
-// section that IS story-scoped (`POST /stories/:id/directives`), which is exactly why the sentence has to say
-// WORKSPACE: the rows the Author is pointing at belong to no book, and a label reading "the story's cast"
-// would be the claim the collection retirement just made false.
-describe('story-nav — a directive about a knowledge entry addresses the workspace row (T2, R1)', () => {
+// WORKSPACE REQUEST (2026-11-30) — a knowledge subdirectory's one input is a request to the Researcher. The
+// pane's own "Ask the Researcher" form is gone: the bar is that form now, its label names the kind in the
+// singular, and `knowledge` tells the bar's press to file the line through `POST /knowledge/requests`.
+describe('story-nav — a knowledge subdirectory bar files a Researcher request (T2, R1)', () => {
     /** The bar's frame: a Story PLUS the workspace frame — the two arrive from different routes. */
     function barFrame(knowledge?: ReturnType<typeof fixtureKnowledgeFrame>) {
         return { ...midReview(), knowledge };
     }
 
-    it('names the subdirectory and the entry, and refs the workspace row id alone', () => {
-        expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'characters', ref: 'kn-char-hale' })).toEqual(
-            {
-                label: 'Characters → Hale → Editor',
-                target: 'Hale, in the workspace’s characters knowledge',
-                placeholder: 'e.g. give Hale a want that fights her need',
-                refs: ['kn-char-hale']
-            }
-        );
+    it('names each kind’s request, in the singular, and carries the kind the press files', () => {
+        expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'characters' })).toEqual({
+            label: 'Character Request',
+            target: 'the workspace’s characters knowledge',
+            placeholder: 'Name or describe a character…',
+            refs: [],
+            knowledge: 'characters'
+        });
         // Locations and Items answer with their OWN words — the three kinds are one branch, and a kind that
         // fell through to the Characters sentence is the drift R9 exists to catch.
-        expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'locations', ref: 'kn-loc-road' })).toEqual({
-            label: 'Locations → The salt road → Editor',
-            target: 'The salt road, in the workspace’s locations knowledge',
-            placeholder: 'e.g. make the sealed stack unmappable from outside',
-            refs: ['kn-loc-road']
-        });
-        expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items', ref: 'kn-item-bell' })).toEqual({
-            label: 'Items → The harbour tide bell → Editor',
-            target: 'The harbour tide bell, in the workspace’s items knowledge',
-            placeholder: 'e.g. let the refusal citation be forged once',
-            refs: ['kn-item-bell']
-        });
-    });
-
-    it('addresses the workspace category from the subdirectory header, with no refs', () => {
         expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'locations' })).toEqual({
-            label: 'Locations → Editor',
+            label: 'Location Request',
             target: 'the workspace’s locations knowledge',
-            placeholder: 'e.g. make the sealed stack unmappable from outside',
-            refs: []
+            placeholder: 'Name or describe a location…',
+            refs: [],
+            knowledge: 'locations'
+        });
+        expect(directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items' })).toEqual({
+            label: 'Item Request',
+            target: 'the workspace’s items knowledge',
+            placeholder: 'Name or describe an item…',
+            refs: [],
+            knowledge: 'items'
         });
     });
 
-    // An unread frame keeps the CATEGORY name rather than inventing a row: the ref is empty, so the directive
-    // asks about the subdirectory as a whole instead of aiming at an entry the desk has not fetched.
-    it('keeps the category sentence while the read is out, and drops a ref the landed frame cannot name', () => {
-        for (const frame of [undefined, fixtureKnowledgeFrame({ entries: null })]) {
+    // A request names a SUBJECT to research, not an artifact row to rewrite: the bar's line is the same
+    // request whether the rail is on the subdirectory header, on one entry, or on a read that never landed.
+    it('keeps one request sentence with no refs, whatever entry or read state the rail is on', () => {
+        const header = directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items' });
+
+        for (const frame of [fixtureKnowledgeFrame(), undefined, fixtureKnowledgeFrame({ entries: null })]) {
             const focus = directiveFocus(barFrame(frame), { panel: 'items', ref: 'kn-item-bell' });
 
-            expect(focus.label).toBe('Items → Editor');
+            expect(focus).toEqual(header);
             expect(focus.refs).toEqual([]);
         }
-
-        expect(
-            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'items', ref: 'kn-item-retired' }).refs
-        ).toEqual([]);
-        // A row of ANOTHER kind is not this pane's row, and the bar does not silently borrow it.
-        expect(
-            directiveFocus(barFrame(fixtureKnowledgeFrame()), { panel: 'characters', ref: 'kn-item-bell' }).refs
-        ).toEqual([]);
     });
 });
 

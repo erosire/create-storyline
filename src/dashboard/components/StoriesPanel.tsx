@@ -147,7 +147,7 @@ export function StoriesPanel() {
     const { stories, storiesHasMore, activeStoryId, selectedAgent } = useDashboard();
     // WORKSPACE CREATE (2026-11-30) — the dialog's open state lives HERE, with the press that opens it, the same way
     // the rail's start form lives with its `+` (`StoryOutline`). The dialog closes itself on a successful create; this
-    // is the only place that can dismiss it afterwards, and the only place a Cancel can be heard.
+    // is the only place that can dismiss it afterwards.
     const [createOpen, setCreateOpen] = useState(false);
     const ordered = sortStories(stories);
 

@@ -160,15 +160,9 @@ export interface PhraseSeedPaneProps {
     actions?: StoryActions;
     /** The phrase the rail opened, so the heading and the wording name it. */
     phrase: StoryPhraseSpec;
-    /**
-     * S2 (2026-11-29) - the instance the rail's "+ from this Seed" press picked as this phrase's Seed source
-     * (`story-nav.StorySelection.seedFrom`). It is the picker's DEFAULT, nothing more: the Author's own pick in the
-     * select wins over it, and an absent value means the compiled arm.
-     */
-    seedFrom?: string;
 }
 
-export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseSeedPaneProps) {
+export function PhraseSeedPane({ view, actions = {}, phrase }: PhraseSeedPaneProps) {
     // SEED-ONE-PRESS (2026-11-30) — the three pieces of local state a WRITE IN PROGRESS needs, and nothing else. The
     // `armed` flag this pane used to keep is gone: it existed to hide the Seed field behind a preliminary click, and
     // hiding the one control the Author came here for is the defect the request named.
@@ -181,14 +175,10 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
     const [seed, setSeed] = useState('');
     const [pending, setPending] = useState(false);
     const [refused, setRefused] = useState(false);
-    // S2 - the Author's OWN pick of a Seed source, kept apart from the rail's preselection on purpose. The preselection
-    // arrives as a prop and changes when a different rail row is pressed; the pick is local and only ever wins. Keeping
-    // them in one value would mean a re-render from the rail overwrote a choice the Author just made in this select.
-    // `null` means "the Author has not touched this control", which is the ONLY state in which the rail's preselection
-    // applies. An empty string is a PICK — the picker's first option, "this Story's own compiled result" — and folding
-    // the two into `''` would make that option unreachable whenever the rail preselected a row: the Author's explicit
-    // choice would silently keep the preselected Seed.
-    const [sourcePick, setSourcePick] = useState<string | null>(null);
+    // The Author's pick of a Seed source. Local state: choosing an option updates it, and `''` is the picker's first
+    // option, "this Story's own compiled result" (or the field's own text), so the value needs no separate "untouched"
+    // state.
+    const [sourcePick, setSourcePick] = useState('');
 
     // S2 - THE SEED-SOURCE PICKER'S OPTIONS.
     //
@@ -202,7 +192,7 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
     // The row under the cursor is excluded (`phrase.id`): a phrase seeds ANOTHER phrase, never itself, and without
     // this a re-start of that row could pick itself as its own parent.
     const seedCandidates = phraseSeedCandidates(view.phraseInstances, phrase.id);
-    const pickedSource = seedCandidates.find((row) => row.id === (sourcePick ?? seedFrom ?? ''));
+    const pickedSource = seedCandidates.find((row) => row.id === sourcePick);
 
     // WHICH PHRASES HAVE A COPIED SEED ON THE WIRE. It used to be Phrase ② alone, and the sentence this guard
     // protects said so; T6 adds PHRASE ③, whose Start copies the Summary-plus-contracts package its Plotlines
@@ -306,7 +296,7 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
     const title = phraseSeedTitle(phrase);
     // THE COMPILED/PICKED PRESS'S OWN VERB. Note which verb these gates read: `actions.startPhrase`, never the composed
     // `submitPhraseSeed`. The press whose Seed is text that already EXISTS mints an instance and writes no premise,
-    // and R3's no-implicit-PATCH rule is exactly about that press — the rail's "+ from this Seed" and this button are
+    // and R3's no-implicit-PATCH rule is exactly about that press — the start form's phrase arm and this button are
     // the same act, and neither may acquire a Story write as a side effect.
     const refusal = copyable
         ? isNarrative
@@ -344,9 +334,8 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
     // control that lies (U-16), so the picker keeps its own verb gate.
     const showPicker = actions.startPhrase !== undefined && seedCandidates.length > 0;
     const showAlternatives = showCompiledArm || showPicker;
-    // It opens on its own when the rail's "+ from this Seed" press is what brought the Author here
-    // (`seedFrom` -> `pickedSource`): hiding the press the Author just chose behind a summary line would be a worse
-    // desk than the one that offered it flat.
+    // It opens on its own once a Seed source is picked (`pickedSource`): hiding the press the Author just chose
+    // behind a summary line would be a worse desk than the one that offered it flat.
     const alternativesOpen = pickedSource !== undefined;
     const altLabel = summaryDone
         ? `Start another ${phrase.title} instance from a Seed that already exists`
@@ -381,10 +370,10 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
     // the rail offers the second instance on the very row this pane describes.
     const statementNote = isNarrative
         ? narrativeOpenStatement(view)
-        : `${phraseLabel(phrase)} has no Seed yet. Starting it copies a Seed into the phrase as that phrase’s own Seed — by default the compiled Summary Overview, and by your choice the text of ANY other phrase in this workspace, or one you write below. The text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. Each instance starts once (D-72) — the rail’s “+ from this Seed” mints another.`;
+        : `${phraseLabel(phrase)} has no Seed yet. Starting it copies a Seed into the phrase as that phrase’s own Seed — by default the compiled Summary Overview, and by your choice the text of ANY other phrase in this workspace, or one you write below. The text the Editor structures into chapters, and the one text every chapter entry, revision and claim key is written against from here on. Each instance starts once (D-72) — the + in the Phrases heading starts another.`;
     // THE SENTENCE FOR A KIND THAT COPIES NOTHING BY ITSELF (the Summary, a chapters row, a custom phrase): the
     // Seed is supplied here, and the pane says so where the field is.
-    const supplyNote = `${phraseLabel(phrase)} starts on a Seed you provide: write one below, or take it from any other phrase in this workspace. Nothing is copied into this kind by itself — a phrase starts only once a Seed exists, and each instance starts once (D-72); the rail’s “+ from this Seed” mints another.`;
+    const supplyNote = `${phraseLabel(phrase)} starts on a Seed you provide: write one below, or take it from any other phrase in this workspace. Nothing is copied into this kind by itself — a phrase starts only once a Seed exists, and each instance starts once (D-72); the + in the Phrases heading starts another.`;
     // THE ONE REFUSAL LINE (U-16): the picked arm's reason when a row is picked, the compiled arm's otherwise. Two
     // elements with this testid would be two answers for one gate, so the pane picks the one that owns the press.
     const altRefusal = pickedSource === undefined ? refusal : startRefusal;
@@ -572,8 +561,8 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
     // THE ALTERNATIVES, collapsed (SEED-ONE-PRESS, R1). The two copy-a-Seed presses and the Seed-source picker keep
     // their bodies, their refusals and their picker state; only their POSITION changes. The leaf's primary path is
     // the field, and a press that needs a decision before it can work (which Seed? another instance's?) is an
-    // alternative. The area opens by itself when the rail's "+ from this Seed" press is what brought the Author
-    // here, because that press is already the Author's choice.
+    // alternative. The area opens by itself once a Seed source is picked, because that pick is already the Author's
+    // choice.
     const altArea = !showAlternatives ? null : (
         <details
             className="sv-phrase-seed-alt"
@@ -588,9 +577,8 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
                     {statementNote}
                 </p>
             ) : null}
-            {/* THE SEED-SOURCE PICKER, moved with the press it feeds. The rail's "+ from this Seed" preselection and
-                the Author's own pick keep their precedence (`sourcePick ?? seedFrom` — a pick, including the pick of
-                the first option, always beats the prop). */}
+            {/* THE SEED-SOURCE PICKER, moved with the press it feeds. The Author's own pick is the whole state
+                (`sourcePick`), including the pick of the first option. */}
             {showPicker ? (
                 <div className="sv-field-row" data-testid="phrase-seed-source-row">
                     <label className="sv-field-label" htmlFor={`${phrase.id}-seed-source`}>
@@ -600,7 +588,7 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
                         id={`${phrase.id}-seed-source`}
                         className="sv-summary-field"
                         data-testid="phrase-seed-source"
-                        value={sourcePick ?? seedFrom ?? ''}
+                        value={sourcePick}
                         onChange={(event) => setSourcePick(event.target.value)}
                     >
                         <option value="">{defaultOptionLabel}</option>
@@ -630,7 +618,7 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
                 <div className="sv-reviewed-actions">
                     {/* THE COMPILED/PICKED PRESS. Its gate is still `actions.startPhrase` alone (never the composed
                         verb): this press writes no premise, and R3's no-implicit-PATCH rule is about exactly this
-                        press, the same act as the rail's "+ from this Seed". */}
+                        press, the same act as the start form's phrase arm. */}
                     <button
                         type="button"
                         className={pickedSource !== undefined && canStartFromSource ? 'sv-btn sv-btn--primary' : 'sv-btn'}
@@ -859,27 +847,27 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
                         sentence, and on a tree it is only half of it: this phrase cannot be re-seeded, but its text is
                         exactly what another phrase seeds from — "from Summary 1, Summary 2, users can sample out
                         Plotline 1, Plotline 2". Saying so here is what stops a read-only pane from reading as a dead
-                        end; it names the press rather than growing a second start control here (the rail row owns it,
-                        and this pane has no kind list to start a phrase from).
+                        end; it names the picker rather than growing a second start control here (the rail's + owns
+                        the start form, and this pane has no kind list to start a phrase from).
                         WORKSPACE (2026-11-29) — the `isPhraseInstanceSeedable` test is gone: a started phrase has text,
                         and text is the whole gate. Naming only "its compiled result" told an Author who typed their own
                         brief that nothing downstream could take it. */}
                     {started ? (
                         <p className="sv-group-notice" data-testid="phrase-seed-downstream">
-                            {`Its text is a Seed any other phrase can start from: press "+ from this Seed" on the ${phraseLabel(phrase)} row, or pick it from a phrase that has not started yet.`}
+                            {`Its text is a Seed any other phrase can start from: pick it from a phrase that has not started yet.`}
                         </p>
                     ) : null}
                     {/* D-72 as a sentence, not a dead button: the phrase cannot be re-seeded, so the pane states the
                         rule where the Author would otherwise look for the control (U-16).
                         SEED-ONE-PRESS (2026-11-30) — THE SENTENCE IS NOW TRUE. It used to read "a new Seed means a new
                         Story rather than a new start", which the Author had every right to distrust: S2 made every
-                        Start press mint an INSTANCE of the kind, and the rail offers that press on this very row. What
+                        Start press mint an INSTANCE of the kind, and the + in the Phrases heading is that press. What
                         D-72 actually guards is one instance's copied text — copied once, never rewritten — and saying
                         THAT is both the rule and the way forward (R4). */}
                     <p className="sv-group-notice" data-testid="phrase-seed-oneway">
                         Read-only, and there is nothing here to re-seed it: this instance’s Seed is copied once at
-                        Start and never rewritten (D-72). A new Seed is a new INSTANCE — press “+ from this Seed” on
-                        the rail — never a rewrite of this row and never a new Story.
+                        Start and never rewritten (D-72). A new Seed is a new INSTANCE — press the + in the Phrases
+                        heading — never a rewrite of this row and never a new Story.
                     </p>
                 </>
             ) : summaryDone ? (
@@ -899,7 +887,7 @@ export function PhraseSeedPane({ view, actions = {}, phrase, seedFrom }: PhraseS
                         workspace, and a pane that says "read-only" without saying where the text goes next is the dead
                         end U-25's reviewers kept hitting. */}
                     <p className="sv-group-notice" data-testid="phrase-seed-downstream">
-                        {`Its text is a Seed any other phrase can start from: press "+ from this Seed" on the ${phraseLabel(phrase)} row, or pick it from a phrase that has not started yet.`}
+                        {`Its text is a Seed any other phrase can start from: pick it from a phrase that has not started yet.`}
                     </p>
                     {originArea}
                     {altArea}

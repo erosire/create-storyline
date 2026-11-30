@@ -12,8 +12,9 @@
 // INSTANCE row, never the kind (`api.ts:patchPhraseLabel`): an affordance addressed by `key` would name whichever row
 // the kind resolved to, which is the D-71 defect class — the rail lit on one row while the write landed on another.
 // So the control, the field, and the payload all carry the row's id, and a blank save is the CLEAR (`''`), after
-// which the row shows its id again. The field pre-fills BLANK for a row whose projected label is its key, because
-// prefiling `summary` and pressing Save would invent a name the Author never typed.
+// which the row shows its id again. The press opens the editor as the desk's centred popup rather than an inline
+// field under the row, so a half-typed name cannot reflow the tree. The field pre-fills BLANK for a row whose
+// projected label is its key, because prefiling `summary` and pressing Save would invent a name the Author never typed.
 //
 // R4 — KNOWLEDGE READS AS CHILDREN OF KNOWLEDGE. Characters, Locations and Items are the Knowledge section's
 // subdirectories, and the rail drew them level with the section's own heading, so the nesting was a guess. The list
@@ -105,7 +106,14 @@ describe('the rail names each instance by its own row (T4 R3)', () => {
 
         // EXACT, top to bottom. The ordinals come off the wire (`PhraseInstanceRow.label`), untouched: the rail adds
         // no index, no `Phrase N`, and no rebuilt `<Title> <instance>` string.
-        expect(railRowLabels(rail)).toEqual(['Summary 1', 'Plotlines 1', 'Plotlines 2', 'Summary 2', 'Plotlines 3', 'narrative']);
+        expect(railRowLabels(rail)).toEqual([
+            'Summary 1',
+            'Plotlines 1',
+            'Plotlines 2',
+            'Summary 2',
+            'Plotlines 3',
+            'narrative'
+        ]);
         expect(document.querySelectorAll('.outline-index')).toHaveLength(0);
     });
 
@@ -151,9 +159,9 @@ describe('the rail names each instance by its own row (T4 R3)', () => {
         const input = find('outline-rename-input-ph_plotlines_2') as HTMLInputElement;
 
         expect(input.value).toBe('Plotlines 2');
-        expect(find('outline-rename-note-ph_plotlines_2').textContent).toBe(
-            'blank shows the phrase id (“plotlines”); a name is this row’s alone, never its kind’s.'
-        );
+        // The hint/placeholder copy was removed with the popup's one-field ask; the id still rides every test id.
+        expect(absent('outline-rename-note-ph_plotlines_2')).toBe(true);
+        expect(input.getAttribute('placeholder')).toBeNull();
 
         fireEvent.change(input, { target: { value: 'Plotlines the second' } });
         fireEvent.click(find('outline-rename-save-ph_plotlines_2'));
@@ -165,6 +173,51 @@ describe('the rail names each instance by its own row (T4 R3)', () => {
         expect(absent('outline-rename-form-ph_plotlines_2')).toBe(true);
         // And nothing was navigated: naming a row is not visiting it.
         expect(rail.querySelector('.outline-item--phrase[data-active="true"]')).toBeNull();
+    });
+
+    it('opens the label editor as a centred popup, not an inline field under the row', () => {
+        const { find, absent } = mount();
+
+        fireEvent.click(find('outline-rename-ph_summary_1'));
+
+        const dialog = find('outline-rename-dialog-ph_summary_1');
+
+        // The desk's dialog contract: an accessible modal named by its own visible heading.
+        expect(dialog.getAttribute('role')).toBe('dialog');
+        expect(dialog.getAttribute('aria-modal')).toBe('true');
+        expect(dialog.getAttribute('aria-labelledby')).toBe('outline-rename-title-ph_summary_1');
+        expect(dialog.textContent).toContain('Change Label');
+        expect(dialog.contains(find('outline-rename-form-ph_summary_1'))).toBe(true);
+        // One verb, right-aligned; the backdrop and Escape are the dismissal, so there is no second button.
+        expect(find('outline-rename-save-ph_summary_1')).toBeTruthy();
+        expect(dialog.querySelector('[data-testid="outline-rename-cancel-ph_summary_1"]')).toBeNull();
+
+        // A click INSIDE the panel is not a dismissal…
+        fireEvent.click(dialog);
+
+        expect(absent('outline-rename-dialog-ph_summary_1')).toBe(false);
+
+        // …and the backdrop is: a click outside the popup is leaving the ask.
+        fireEvent.click(find('outline-rename-backdrop-ph_summary_1'));
+
+        expect(absent('outline-rename-dialog-ph_summary_1')).toBe(true);
+    });
+
+    it('draws the popup centred on the screen, over a fixed backdrop', () => {
+        const css = readFileSync(`${import.meta.dirname}/../styles/app.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        const match = css.match(/\.outline-rename-backdrop\s*\{([^}]*)\}/);
+        const rule = (match?.[1] ?? '').replace(/\s+/g, ' ').trim();
+
+        // `center` on both axes is the whole requirement: the editor is a popup over the desk, not a rail line.
+        expect(rule).toContain('place-items: center;');
+        expect(rule).toContain('position: fixed;');
+        expect(rule).toContain('inset: 0;');
+
+        // Save keeps the dialog's right edge: the actions row is the panel's last line, with nothing beside it.
+        const actions = css.match(/\.outline-rename-actions\s*\{([^}]*)\}/);
+        const actionsRule = (actions?.[1] ?? '').replace(/\s+/g, ' ').trim();
+
+        expect(actionsRule).toContain('justify-content: flex-end;');
     });
 
     it('saves a BLANK as the clear, which is the route’s other answer and not a refusal', () => {
@@ -199,11 +252,9 @@ describe('the rail names each instance by its own row (T4 R3)', () => {
         fireEvent.click(find('outline-rename-ph_summary_9'));
 
         // The field is empty rather than holding `summary`: pre-filling the fallback would turn a Save into a NAME,
-        // and the row would stop being unlabeled by an accident of focus.
+        // and the row would stop being unlabeled by an accident of focus. There is no placeholder copy to imply one.
         expect((find('outline-rename-input-ph_summary_9') as HTMLInputElement).value).toBe('');
-        expect(find('outline-rename-input-ph_summary_9').getAttribute('placeholder')).toBe(
-            'the name this row shows — blank shows “summary”'
-        );
+        expect(find('outline-rename-input-ph_summary_9').getAttribute('placeholder')).toBeNull();
     });
 
     it('cancels a rename without a payload, and Escape is the cancel', () => {
@@ -217,9 +268,10 @@ describe('the rail names each instance by its own row (T4 R3)', () => {
         expect(renames).toEqual([]);
         expect(absent('outline-rename-form-ph_plotlines_1')).toBe(true);
 
+        // There is no Cancel press to fall back on: the backdrop and Escape are the whole dismissal.
         fireEvent.click(find('outline-rename-ph_plotlines_1'));
-        fireEvent.click(find('outline-rename-cancel-ph_plotlines_1'));
 
+        expect(absent('outline-rename-cancel-ph_plotlines_1')).toBe(true);
         expect(renames).toEqual([]);
     });
 
@@ -259,6 +311,35 @@ describe('the phrase list is grown from its own heading (T4 R2)', () => {
         expect(rail.querySelector('[data-testid="outline-start-instance-form"]')).not.toBeNull();
     });
 
+    it('opens the start ask as a dialog, and dismisses it on Escape and the backdrop without starting', () => {
+        const { find, starts, absent } = mount();
+
+        fireEvent.click(find('outline-start-instance'));
+
+        const dialog = find('outline-start-instance-dialog');
+
+        // The desk's modal contract: `role="dialog"` + `aria-modal`, named by its visible heading (never a bare
+        // `aria-label`), and the panel sits over the whole desk rather than growing inside the rail.
+        expect(dialog.getAttribute('role')).toBe('dialog');
+        expect(dialog.getAttribute('aria-modal')).toBe('true');
+        expect(dialog.getAttribute('aria-labelledby')).toBe('outline-start-instance-title');
+        expect(dialog.textContent).toContain('New phrase');
+        expect(find('outline-start-instance-form').closest('[role="dialog"]')).toBe(dialog);
+
+        // Escape is a dismissal, not a Start: an abandoned ask sends nothing.
+        fireEvent.keyDown(dialog, { key: 'Escape' });
+
+        expect(absent('outline-start-instance-dialog')).toBe(true);
+        expect(starts).toEqual([]);
+
+        // A click outside the panel is the same act.
+        fireEvent.click(find('outline-start-instance'));
+        fireEvent.click(find('outline-start-instance-backdrop'));
+
+        expect(absent('outline-start-instance-dialog')).toBe(true);
+        expect(starts).toEqual([]);
+    });
+
     it('renders no `+` where the host wires no start verb', () => {
         const { absent } = mount({ noStart: true });
 
@@ -268,13 +349,18 @@ describe('the phrase list is grown from its own heading (T4 R2)', () => {
     it('carries the optional name on the start body, and sends NO `label` key when the box is blank', () => {
         const { find, starts, absent } = mount();
 
-        // The form is rail furniture: it opens under the tree it grows, and a start that lands closes it (`reset()` +
-        // `onClose()`), so the second press re-opens it. That is also what the Author does.
+        // The dialog is a modal over the desk, and a start that lands closes it (`reset()` + `onClose()`), so the
+        // second press re-opens it. That is also what the Author does.
         const openForm = (): void => {
             fireEvent.click(find('outline-start-instance'));
         };
 
         openForm();
+
+        // A BRAND-NEW phrase asks for its own text only: no seed-source picker, and no Cancel press (Escape and the
+        // backdrop dismiss the dialog).
+        expect(absent('outline-instance-parent')).toBe(true);
+        expect(absent('outline-instance-cancel')).toBe(true);
 
         const label = find('outline-instance-label') as HTMLInputElement;
 
@@ -303,6 +389,15 @@ describe('the phrase list is grown from its own heading (T4 R2)', () => {
             'summary',
             { source: 'custom', text: 'the bell stays under the water', label: 'Summary the ninth' }
         ]);
+    });
+
+    it('places the dialog’s one verb at its right edge', () => {
+        const css = readFileSync(`${import.meta.dirname}/../styles/app.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        const match = css.match(/\.outline-add-actions\s*\{([^}]*)\}/);
+        const rule = (match?.[1] ?? '').replace(/\s+/g, ' ').trim();
+
+        // Start is the only press left in the dialog (Escape/the backdrop dismiss it), and it sits on the right.
+        expect(rule).toContain('justify-content: flex-end;');
     });
 });
 

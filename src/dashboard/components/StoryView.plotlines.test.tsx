@@ -202,9 +202,8 @@ describe('StoryView — the headings the rail’s numbering has to agree with (T
 
     // T2 (2026-11-28) — retitled, not weakened: Characters is a workspace KNOWLEDGE subdirectory now, and the
     // claim this test exists to kill is unchanged — a phrase number beside it says the loop signs off a
-    // Characters phase, which it never did. The heading query is now role-scoped because the pane's OWN request
-    // form has a kind `<select>` whose first option is also the word "Characters"; the old `getByText` was not
-    // ambiguous while the pane had no form, and a second "Characters" on screen is the form doing its job.
+    // Characters phase, which it never did. The heading query is role-scoped so a card or any other surface
+    // carrying the word "Characters" is never the match.
     it('gives the Characters knowledge pane no phrase number at all', () => {
         const { container } = renderView({ panel: 'characters' });
 
@@ -218,11 +217,11 @@ describe('StoryView — the headings the rail’s numbering has to agree with (T
         // and still not a signed phrase (WORKSPACE, 2026-11-29 — the badge used to say "workspace knowledge", which
         // after the upgrade is ambiguous in the wrong direction: it could be read as the desk's shared shelf).
         expect(container.querySelector('.sv-pane-badge')?.textContent).toContain("this workspace's knowledge");
-        // And the kind selector offers all three subdirectories, defaulted to this one — R9's affordance
-        // parity starts here, in the pane the Author is standing in.
-        expect((container.querySelector('[data-testid="knowledge-request-kind"]') as HTMLSelectElement).value).toBe(
-            'characters'
-        );
+        // The Researcher request is the shell bar's press now: the pane keeps the requests list and carries no
+        // in-pane "Ask the Researcher" form with a kind selector.
+        expect(container.querySelector('[data-testid="knowledge-requests"]')).toBeTruthy();
+        expect(container.querySelector('[data-testid="knowledge-request-form"]')).toBeNull();
+        expect(container.querySelector('[data-testid="knowledge-request-kind"]')).toBeNull();
     });
 
     it('opens the chapter entries from the rail without renumbering the Summary above them', () => {

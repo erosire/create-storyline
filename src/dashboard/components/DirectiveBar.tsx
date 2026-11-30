@@ -4,6 +4,12 @@
 // Editor. On a Story the Editor reviews it and sets the tasks the loop runs; on the home desk the
 // same line opens a Story and sends it to that Story's Editor.
 //
+// EXCEPT ON A KNOWLEDGE PANE (WORKSPACE REQUEST, 2026-11-30): there the line is the SUBJECT of a
+// knowledge request (`POST /knowledge/requests`) filed with the Researcher, and the label names it
+// ("Character Request", "Location Request", "Item Request"). The pane used to carry its own "Ask the
+// Researcher" form; this bar is that form now, so the Author types a name or description and the
+// Researcher resolves the proper name and the research notes.
+//
 // IT SPEAKS FOR THE PANE (U-4 / U-9): on a Story the label and artifact refs follow the rail's
 // selection, so "make it colder" while looking at chapter 4 reaches the Editor as a direction
 // about chapter 4. On the home desk the label is the action: `Create New Story` on the create tab.
@@ -133,7 +139,9 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
     const placeholder = activeStoryId
         ? seedPending
             ? seedPlaceholder
-            : 'Tell the Editor what to change…'
+            : focus?.knowledge !== undefined
+              ? focus.placeholder
+              : 'Tell the Editor what to change…'
         : 'Describe the Story you want…';
 
     const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -161,7 +169,15 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
         setText('');
 
         let landed: boolean;
-        if (activeStoryId) {
+        if (focus?.knowledge !== undefined) {
+            // WORKSPACE REQUEST (2026-11-30) — ON A KNOWLEDGE PANE THE LINE IS A SUBJECT, NOT A DIRECTIVE. The
+            // pane's own "Ask the Researcher" form is gone: the bar's label ("Character Request") and this
+            // press are that form, and the kind is the subdirectory the Author is standing in. The store stamps
+            // the workspace on screen (`state.ts:requestKnowledge`), so the press is workspace-scoped even
+            // though this bar usually writes to the open Story.
+            landed =
+                (await store.requestKnowledge({ kind: focus.knowledge, subject: line }).catch(() => null)) !== null;
+        } else if (activeStoryId) {
             landed = (await store.sendDirective(activeStoryId, line, focus?.refs ?? [])) !== null;
         } else {
             // The prompt path is the same API the form uses: the Story is opened from the line,
@@ -239,7 +255,11 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
                     type="submit"
                     className="directive-bar__send"
                     data-testid="directive-send"
-                    aria-label="Send the directive to the Editor"
+                    aria-label={
+                        focus?.knowledge !== undefined
+                            ? `Send the ${label} to the Researcher`
+                            : 'Send the directive to the Editor'
+                    }
                     disabled={busy || seedPending || text.trim().length === 0}
                 >
                     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">

@@ -203,6 +203,70 @@ describe('DirectiveBar — one line of Author intent (U-9 / D-19)', () => {
     });
 });
 
+describe('DirectiveBar — a knowledge pane asks the Researcher (WORKSPACE REQUEST, 2026-11-30)', () => {
+    it('labels the one input as the kind’s request, and files the line as a {kind, subject} knowledge request', async () => {
+        const { client } = await renderShell(
+            <DirectiveBar selection={{ panel: 'characters' }} />,
+            rows(),
+            [],
+            {},
+            'story_3'
+        );
+
+        const input = screen.getByTestId('directive-input');
+        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Character Request');
+        expect(input.getAttribute('placeholder')).toBe('Name or describe a character…');
+        // The verb is the Researcher's, not the Editor's — a reader of the send control can tell.
+        expect(screen.getByTestId('directive-send').getAttribute('aria-label')).toBe(
+            'Send the Character Request to the Researcher'
+        );
+
+        await type(input, '  Hale, the archivist  ');
+        await click(screen.getByTestId('directive-send'));
+
+        // The line is the SUBJECT alone; the kind is the subdirectory, and the store stamps the workspace on
+        // screen. No Editor directive is sent from a knowledge pane.
+        expect(client.createKnowledgeRequest).toHaveBeenCalledTimes(1);
+        expect(client.createKnowledgeRequest).toHaveBeenCalledWith({
+            story_id: 'story_3',
+            kind: 'characters',
+            subject: 'Hale, the archivist'
+        });
+        expect(client.sendDirective).not.toHaveBeenCalled();
+        // One line in, one line gone, same as a directive.
+        expect((screen.getByTestId('directive-input') as HTMLTextAreaElement).value).toBe('');
+    });
+
+    it('follows the rail into Locations and Items with each kind’s own request', async () => {
+        for (const [panel, label, placeholder] of [
+            ['locations', 'Location Request', 'Name or describe a location…'],
+            ['items', 'Item Request', 'Name or describe an item…']
+        ] as const) {
+            const { client, unmount } = await renderShell(
+                <DirectiveBar selection={{ panel }} />,
+                rows(),
+                [],
+                {},
+                'story_3'
+            );
+
+            expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe(label);
+            expect(screen.getByTestId('directive-input').getAttribute('placeholder')).toBe(placeholder);
+
+            await type(screen.getByTestId('directive-input'), `something in the ${panel}`);
+            await click(screen.getByTestId('directive-send'));
+
+            expect(client.createKnowledgeRequest).toHaveBeenCalledWith({
+                story_id: 'story_3',
+                kind: panel,
+                subject: `something in the ${panel}`
+            });
+
+            unmount();
+        }
+    });
+});
+
 // ---------------------------------------------------------------------------
 // SEED-ONE-PRESS (2026-11-30 / R4) — the composer steps aside when the Seed is the sentence.
 // The defect was the affordance, not the wording: on a phrase's Seed row with nothing written in

@@ -4,9 +4,8 @@
  * WHY THESE LIVE IN `testing/` AND NOT IN EACH FILE. U2 replaced the fixed `Phrase 1 / 2 / 3` rail with one row per
  * phrase INSTANCE (`Summary 1`, `Plotlines 3`), which broke two habits every rail test used to rely on:
  *
- *   1. **A role query on the words.** A row is named `Summary 1`, and the row's own spawn button is named
- *      "start a phrase from Summary 1" — so `getByRole('button', { name: /Summary/ })` is two elements, and the
- *      message Testing Library prints says nothing about which habit moved. The row's NAME NODE
+ *   1. **A role query on the words.** A row is named `Summary 1`, and a role query on the words can match more than
+ *      one element — the row and a descendant that repeats the name. The row's NAME NODE
  *      (`.outline-name`) is the one place the label is printed alone, so that is what these helpers match on.
  *   2. **A child list addressed by kind.** The children `<ul>` used to be `#outline-children-<key>`, which was
  *      unique only while a kind had one row. Three Plotlines instances would render three identical ids, so the

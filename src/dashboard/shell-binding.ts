@@ -571,7 +571,7 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
      * own default. A call naming no phrase is Phrase ② — the phrase this desk's start route has always answered.
      *
      * It is a helper rather than two copies because the two bindings MUST resolve one press to one key: a Seed pane
-     * whose submit resolved `summary` while the rail's spawn press resolved `plotlines` from the same arguments is the
+     * whose submit resolved `summary` while the start form's press resolved `plotlines` from the same arguments is the
      * mis-slot class R5 removed, and the day a fourth phrase lands is the day two copies disagree.
      */
     const phraseStartCall = (

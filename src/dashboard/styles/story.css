@@ -4076,62 +4076,6 @@
     font-size: 0.69rem;
 }
 
-/* ---- the request form: the Author's one write into the workspace knowledge surface */
-
-.kn-request-form {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    margin-top: 1rem;
-    padding: 0.85rem 0.9rem 1rem;
-    border: 1px dashed var(--line);
-    border-radius: var(--radius-sm);
-    background: var(--surface-soft, var(--surface));
-}
-
-.kn-request-form-title {
-    margin: 0;
-    color: var(--text-strong);
-    font-size: 0.84rem;
-}
-
-.kn-request-form-hint {
-    max-width: 40rem;
-    margin: 0;
-    color: var(--muted);
-    font-size: 0.7rem;
-    line-height: 1.5;
-}
-
-.kn-request-field {
-    max-width: 34rem;
-}
-
-.kn-request-field--brief {
-    max-width: 46rem;
-}
-
-.kn-request-form .field__row {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    margin-top: 0.15rem;
-}
-
-/* The confirmation is deliberately calmer than the error family: the press landed, and the sentence is
-   "asked, pending" — not "done". */
-.kn-request-sent {
-    margin: 0;
-    color: var(--muted);
-    font-size: 0.7rem;
-}
-
-.kn-request-duplicate {
-    margin: 0;
-    color: var(--warning, var(--muted));
-    font-size: 0.7rem;
-}
-
 /* ---- the requests list: what the workspace has asked, in every kind, newest first (server order) */
 
 .kn-requests {

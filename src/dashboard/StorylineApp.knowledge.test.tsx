@@ -11,10 +11,11 @@
 //      pane that paints one of them: same-surface fakes hide a shared frame, and a shared frame is the leak the
 //      upgrade exists to close. So the fake server below answers `story_1` with the fixture surface and every
 //      other workspace with its own single row, and the switch test pins which ids reach the screen.
-//   3. DOES THE REQUEST AFFORDANCE WORK END TO END? The pane calls an action, the binding fills in the workspace
-//      the rail stands on (`shell-binding.ts:scopeOf`, into the BODY's top-level `story_id`), the store POSTs and
-//      re-reads THAT workspace, and the row the Author sees afterwards is the REQUEST WITH ITS STATUS — not an
-//      entry the desk invented. That chain crosses four files, and every one of them can drop a link silently.
+//   3. DOES THE REQUEST AFFORDANCE WORK END TO END? The bar at the foot of the column calls the store, the store
+//      stamps the workspace the rail is standing in (`state.ts:requestKnowledge`, into the BODY's top-level
+//      `story_id`), the store POSTs and re-reads THAT workspace, and the row the Author sees afterwards is the
+//      REQUEST WITH ITS STATUS — not an entry the desk invented. That chain crosses several files, and every one
+//      of them can drop a link silently.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, type RenderResult } from '@testing-library/react';
 
@@ -221,10 +222,17 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
         expect(store.getSnapshot().workspaceKnowledge.story_1.entries).toEqual(fixtureKnowledgeEntries());
     });
 
-    // R9 — THE CONSISTENCY PROMISE, AT THE RAIL AND IN THE DOM. All three rows exist, all three panes carry the
-    // same affordances, and each subdirectory defaults its request form to its own kind.
-    it('gives every subdirectory the same affordances and defaults the request to its own kind', async () => {
+    // R9 — THE CONSISTENCY PROMISE, AT THE RAIL, IN THE DOM AND IN THE BAR. All three rows exist, all three
+    // panes carry the same affordances, and the bar at the foot of the column names the request for the
+    // subdirectory the Author is standing in.
+    it('gives every subdirectory the same affordances and points the bar at its own kind', async () => {
         const { container } = await mountDesk();
+
+        const REQUESTS = {
+            characters: { label: 'Character Request', placeholder: 'Name or describe a character…' },
+            locations: { label: 'Location Request', placeholder: 'Name or describe a location…' },
+            items: { label: 'Item Request', placeholder: 'Name or describe an item…' }
+        } as const;
 
         for (const key of ['characters', 'locations', 'items'] as const) {
             await openSubdirectory(container, key);
@@ -233,18 +241,18 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
                 name: key === 'characters' ? 'Characters' : key === 'locations' ? 'Locations' : 'Items'
             });
 
-            for (const testid of [
-                'knowledge-request-form',
-                'knowledge-request-kind',
-                'knowledge-request-subject',
-                'knowledge-request-brief',
-                'knowledge-request-submit',
-                'knowledge-requests'
-            ]) {
-                expect(pane.querySelector(`[data-testid="${testid}"]`)).toBeTruthy();
-            }
+            // The pane keeps the requests list and drops the old in-pane "Ask the Researcher" form.
+            expect(pane.querySelector('[data-testid="knowledge-requests"]')).toBeTruthy();
+            expect(pane.querySelector('[data-testid="knowledge-request-form"]')).toBeNull();
 
-            expect((pane.querySelector('[data-testid="knowledge-request-kind"]') as HTMLSelectElement).value).toBe(key);
+            // The bar is the request now: its label names the kind, its placeholder says a name or
+            // description is enough, and the kind itself comes from the rail rather than a selector.
+            expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe(
+                REQUESTS[key].label
+            );
+            expect(screen.getByTestId('directive-input').getAttribute('placeholder')).toBe(
+                REQUESTS[key].placeholder
+            );
 
             // Each subdirectory can also ask the EDITOR to build or refresh it — the same two directive
             // affordances, from the pane's own footer, with the rows on screen.
@@ -424,28 +432,25 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
         vi.unstubAllGlobals();
     });
 
-    /** Types a subject and brief in the open subdirectory and presses submit. */
-    async function pressRequest(container: HTMLElement, subject: string, brief?: string): Promise<void> {
-        fireEvent.change(screen.getByTestId('knowledge-request-subject'), { target: { value: subject } });
-
-        if (brief !== undefined) {
-            fireEvent.change(screen.getByTestId('knowledge-request-brief'), { target: { value: brief } });
-        }
-
-        await click(screen.getByTestId('knowledge-request-submit'));
+    /** Types a subject into the bar at the foot of the column and presses send. */
+    async function pressRequest(subject: string): Promise<void> {
+        fireEvent.change(screen.getByTestId('directive-input'), { target: { value: subject } });
+        await click(screen.getByTestId('directive-send'));
     }
 
-    it('posts {story_id, kind, subject, brief} for the open workspace, and shows the REQUEST with its status', async () => {
+    it('posts {story_id, kind, subject} from the bar for the open workspace, and shows the REQUEST with its status', async () => {
         const { client, container } = await mountDesk();
 
         await openSubdirectory(container, 'items');
-        await pressRequest(container, 'the drowned gauge station', 'whether the flood year is on the record');
+        // The bar names the request for the pane the Author is standing in; no form, no kind selector.
+        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Item Request');
+        await pressRequest('the drowned gauge station');
 
         // THE BODY, EXACTLY. The route is `POST /v1/storyline/knowledge/requests`, whose path carries no book;
-        // the kind came from the selector defaulted to the pane, and the workspace the Author is standing in is
+        // the kind is the subdirectory the rail is standing in, and the workspace the Author is standing in is
         // the FIRST key of the payload. C7 (2026-11-29) — that field is not a courtesy: the wire REQUIRES it (S4),
         // so a body without it is a 400 that files nothing, and an id other than the rail's would shelve the answer
-        // in another workspace's knowledge.
+        // in another workspace's knowledge. The line is the subject alone; there is no brief field any more.
         expect(
             (client.createKnowledgeRequest as unknown as { mock: { calls: KnowledgeRequestInput[][] } }).mock.calls
         ).toEqual([
@@ -453,8 +458,7 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
                 {
                     story_id: 'story_2',
                     kind: 'items',
-                    subject: 'the drowned gauge station',
-                    brief: 'whether the flood year is on the record'
+                    subject: 'the drowned gauge station'
                 }
             ]
         ]);
@@ -463,8 +467,6 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
 
         // What the Author sees after the press is the REQUEST, in the status the route answered, because
         // research has not landed an entry yet. The row is in the list the store re-read.
-        expect(screen.getByTestId('knowledge-request-sent').textContent).toContain('the drowned gauge station');
-        expect(screen.getByTestId('knowledge-request-sent').textContent).toContain('pending');
         const row = screen.getByTestId('knowledge-request-kreq_new') as HTMLElement;
 
         expect(row.dataset.kind).toBe('items');
@@ -522,22 +524,26 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
         ).toEqual(['kn-items-other']);
     });
 
-    it('omits a blank brief and switches kind from the selector when the Author asks across subdirectories', async () => {
+    it('files each subdirectory’s line under that subdirectory’s kind', async () => {
         const { client, container } = await mountDesk();
 
-        await openSubdirectory(container, 'locations');
-        fireEvent.change(screen.getByTestId('knowledge-request-kind'), { target: { value: 'characters' } });
-        await pressRequest(container, '  the harbourmaster’s brother  ');
+        for (const kind of ['characters', 'locations', 'items'] as const) {
+            await openSubdirectory(container, kind);
+            await pressRequest(`${kind} subject`);
+        }
 
-        // The subject is trimmed on the way out (the binding does it), an all-blank brief is ABSENT from
-        // the body rather than an empty string the route has to tolerate, and the scope is still the open
-        // workspace the rail is standing on.
+        // The line is the subject on its way out — the bar trims it, and the kind follows the subdirectory
+        // the Author is standing in; the selector that used to carry this choice is gone.
         expect(
             (client.createKnowledgeRequest as unknown as { mock: { calls: KnowledgeRequestInput[][] } }).mock.calls
-        ).toEqual([[{ story_id: 'story_2', kind: 'characters', subject: 'the harbourmaster’s brother' }]]);
+        ).toEqual([
+            [{ story_id: 'story_2', kind: 'characters', subject: 'characters subject' }],
+            [{ story_id: 'story_2', kind: 'locations', subject: 'locations subject' }],
+            [{ story_id: 'story_2', kind: 'items', subject: 'items subject' }]
+        ]);
     });
 
-    it('keeps the form armed and names the refusal when the route refuses the press', async () => {
+    it('keeps the line in the bar and names the refusal when the route refuses the press', async () => {
         const { client, container } = await mountDesk({
             createKnowledgeRequest: vi.fn(async () => {
                 throw new Error('a request for that subject is already open');
@@ -545,14 +551,12 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
         });
 
         await openSubdirectory(container, 'items');
-        await pressRequest(container, 'the harbour tide bell');
+        await pressRequest('the harbour tide bell');
 
         // L-13: the refusal is the server's sentence, on the shell's error line — and the subject the Author
-        // typed is still in the box, because a press that failed must not cost them their typing.
-        expect((screen.getByTestId('knowledge-request-subject') as HTMLInputElement).value).toBe(
-            'the harbour tide bell'
-        );
-        expect(screen.queryByTestId('knowledge-request-sent')).toBeNull();
+        // typed is still in the bar, because a press that failed must not cost them their typing.
+        expect((screen.getByTestId('directive-input') as HTMLTextAreaElement).value).toBe('the harbour tide bell');
+        expect(screen.queryByTestId('knowledge-request-kreq_new')).toBeNull();
         expect(client.sendDirective).not.toHaveBeenCalled();
     });
 

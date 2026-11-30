@@ -30,7 +30,6 @@ import {
     phraseSeedTitle,
     railPhraseSpecs,
     railPhraseTree,
-    railSpawnTarget,
     // T5 / T7 C2 — the SAME authority under the prose surfaces' name (`phraseTitle` = label, else id), pinned beside
     // `phraseLabel` in the test below, plus the row lookup that carries a label into a pane at all.
     phraseSurfaceSpec,
@@ -280,41 +279,6 @@ describe('story-nav — the rail is a tree of phrase instances (S2)', () => {
             seedSource: 'custom',
             custom: true
         });
-    });
-
-    it('opens the NEXT kind in catalog order from a row’s "+ from this Seed" press', () => {
-        // No hardcoded summary→plotlines→narrative chain: the target is whatever row sits next in the catalog, so a kind
-        // the server adds gets the rule with no desk branch (P15). The LAST enabled kind targets itself — a second
-        // Narrative has nothing downstream of it.
-        expect(railSpawnTarget(phraseInstanceSpec(ROWS[0]), PHRASE_CATALOG_ROWS)).toBe('plotlines');
-        expect(railSpawnTarget(phraseInstanceSpec(ROWS[1]), PHRASE_CATALOG_ROWS)).toBe('narrative');
-        // The catalog's custom row is the last enabled kind (`world-bible`, order 4), so the press targets its own kind.
-        expect(railSpawnTarget(customPhraseSpec(PHRASE_CUSTOM_ROW), PHRASE_CATALOG_ROWS)).toBe('world-bible');
-    });
-
-    // C3 (2026-11-29) — THE SPAWN CHAIN RUNS OVER THE THREE KINDS ONLY. A workspace made before the kinds were fixed
-    // still answers a fourth, enabled row, and the old rule ("the next enabled row in the catalog") would put a
-    // press onto exactly the kind that has no rail row, no pane and no Requirements.
-    it('never spawns onto a legacy custom kind, even one the catalog orders between two presets', () => {
-        /** The same catalog with the legacy lane filed between ① and ② — the order a pre-upgrade workspace answers. */
-        const legacyCatalog = [
-            PHRASE_CATALOG_ROWS[0]!,
-            { ...PHRASE_CUSTOM_ROW, order: 2 },
-            { ...PHRASE_CATALOG_ROWS[1]!, order: 3 },
-            { ...PHRASE_CATALOG_ROWS[2]!, order: 4 }
-        ];
-
-        // From Summary the press goes to Plotlines, NOT to `world-bible` — the row that used to be next.
-        expect(railSpawnTarget(phraseInstanceSpec(ROWS[0]), legacyCatalog)).toBe('plotlines');
-        expect(railSpawnTarget(phraseInstanceSpec(ROWS[1]), legacyCatalog)).toBe('narrative');
-        // Narrative is the last PRESET, so a second Narrative spawns another Narrative, whatever the custom row's
-        // `order` says it follows.
-        expect(railSpawnTarget({ key: 'narrative', number: 3, title: 'Narrative' }, legacyCatalog)).toBe('narrative');
-        // A custom spec — a selection a persisted URL still names — spawns another of itself: the one answer that
-        // cannot land on a surface the desk does not show.
-        expect(railSpawnTarget(customPhraseSpec(PHRASE_CUSTOM_ROW), legacyCatalog)).toBe('world-bible');
-        // And with the catalog unread, the chain is the desk’s own trio rather than nothing.
-        expect(railSpawnTarget({ key: 'summary', number: 1, title: 'Summary' }, null)).toBe('plotlines');
     });
 
     it('draws no rail row for a legacy custom kind, and loses no row that hung off one (C3)', () => {

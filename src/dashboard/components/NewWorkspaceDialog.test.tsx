@@ -12,7 +12,7 @@
 // claim about CSS and nothing else in a jsdom render can say it.
 //
 // The remaining pins are the dialog contract this desk already ships for its other modal (`TopBar`'s crew status):
-// the heading is the accessible name, Escape closes, the backdrop closes, a click INSIDE does not, and a cancelled
+// the heading is the accessible name, Escape closes, the backdrop closes, a click INSIDE does not, and a dismissed
 // ask drops its draft while a REFUSED one keeps both the draft and the server's sentence.
 import { readFileSync } from 'node:fs';
 import { useState } from 'react';
@@ -87,8 +87,6 @@ describe('NewWorkspaceDialog — a name is the whole ask (T4 R1)', () => {
         expect(dialog.textContent).toContain('New workspace');
         // An Author who pressed a button to get here should be typing, not clicking a second time.
         expect(screen.getByTestId('new-workspace-name')).toBe(document.activeElement);
-        // The line that answers the question the old form made the Author guess: the Seed is not owed here.
-        expect(screen.getByText("a name is all a workspace needs to exist — its Seed arrives on each phrase's own pane.")).toBeTruthy();
     });
 
     it('keeps Create shut while the name is blank, and Enter in the field sends nothing', async () => {
@@ -144,7 +142,7 @@ describe('NewWorkspaceDialog — a name is the whole ask (T4 R1)', () => {
         expect(screen.getByTestId('new-workspace-name')).toHaveProperty('value', 'The Second Death');
     });
 
-    it('closes on Escape, on the backdrop, on Close and on Cancel — and creates on none of them', async () => {
+    it('closes on Escape and on the backdrop — and creates on neither', async () => {
         const { client, closes } = await mount();
 
         // The parent re-arms the dialog between dismissals (`test-open-dialog`), so each dismissal is observed from
@@ -160,27 +158,16 @@ describe('NewWorkspaceDialog — a name is the whole ask (T4 R1)', () => {
 
         expect(closes).toHaveLength(0);
 
-        await click(screen.getByTestId('new-workspace-cancel'));
-
-        expect(createCalls(client)).toEqual([]);
-        expect(closes).toHaveLength(1);
-        expect(screen.queryByTestId('new-workspace-dialog')).toBeNull();
-
-        // The backdrop is the same act as Cancel: a click outside the panel is leaving the ask.
-        await reopen();
+        // The backdrop is a dismissal: a click outside the panel is leaving the ask.
         await click(screen.getByTestId('new-workspace-backdrop'));
 
-        expect(closes).toHaveLength(2);
+        expect(closes).toHaveLength(1);
+        expect(screen.queryByTestId('new-workspace-dialog')).toBeNull();
 
         await reopen();
         await fireEvent.keyDown(window, { key: 'Escape' });
 
-        expect(closes).toHaveLength(3);
-
-        await reopen();
-        await click(screen.getByTestId('new-workspace-close'));
-
-        expect(closes).toHaveLength(4);
+        expect(closes).toHaveLength(2);
         expect(createCalls(client)).toEqual([]);
     });
 
@@ -188,7 +175,7 @@ describe('NewWorkspaceDialog — a name is the whole ask (T4 R1)', () => {
         const { closes } = await mount();
 
         await type(screen.getByTestId('new-workspace-name'), 'the one I did not want');
-        await click(screen.getByTestId('new-workspace-cancel'));
+        await fireEvent.keyDown(window, { key: 'Escape' });
 
         expect(closes).toHaveLength(1);
 

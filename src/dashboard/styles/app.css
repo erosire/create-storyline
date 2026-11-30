@@ -341,6 +341,7 @@
 
 .workspace-dialog__actions {
     display: flex;
+    justify-content: flex-end;
     gap: 6px;
 }
 
@@ -1693,7 +1694,7 @@
 }
 
 /* The plus is a rail control, so it wears the rail's ghost palette and its 10px measure — the same quiet register as
-   `.outline-add-toggle` and `.outline-spawn`. It is NOT hover-gated: it is the only way in to a new phrase, and a
+   `.outline-add-toggle` and `.outline-rename`. It is NOT hover-gated: it is the only way in to a new phrase, and a
    control that hides until the mouse arrives is a control that does not exist. The visual is one character; the words
    ride `aria-label`/`title` on the button, because a bare plus is something a screen reader reads as punctuation. */
 .outline-heading-add {
@@ -2159,46 +2160,15 @@
     border-left: 1px solid var(--line-strong);
 }
 
-/* THE SPAWN AFFORDANCE — "+ from this Seed", one per instance row. Unlike `.outline-remove` it is NOT hover-gated:
-   the press is the entry point to the flow the tree exists for, and a control the Author cannot find without moving the
-   mouse is a control that does not exist. It is a sibling of the header button (a nested button is not markup), so it
-   sits over the row's right-edge whitespace like its destructive neighbour; when a row carries BOTH (a started custom
-   phrase), remove steps aside rather than covering it. */
-.outline-spawn {
-    position: absolute;
-    top: 5px;
-    right: 6px;
-    padding: 1px 6px;
-    border: 1px dashed var(--line-strong);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--muted);
-    font: inherit;
-    font-size: 10px;
-    cursor: pointer;
-}
-
-.outline-spawn:hover,
-.outline-spawn:focus-visible {
-    color: var(--text-strong);
-    border-color: var(--accent);
-}
-
-.outline-phase--instance:has(.outline-remove) .outline-remove {
-    right: 112px;
-}
-
-/* THE RENAME TRIGGER — "label", one per STARTED instance row (WORKSPACE LABEL, 2026-11-30). Like `.outline-spawn`
-   it is a sibling of the header button rather than a child (a nested button is not markup, and the header's click is
-   fold-plus-navigate, which a rename must not steal), so it takes the row's right gutter too. The gutter is shared in
-   a fixed order from the region's edge — spawn at 6px, rename at 112px — and a row that carries the custom delete as
-   well pushes that one further left again, so no two presses ever sit on top of each other. It is NOT hover-gated:
-   naming the row is the authorship act the request asks for, and an affordance the Author has to hunt for with the
-   mouse is a control they never learn exists. Quiet by palette, loud on hover/focus, like every other rail press. */
+/* THE RENAME TRIGGER — "label", one per STARTED instance row (WORKSPACE LABEL, 2026-11-30). It is a sibling of the
+   header button rather than a child (a nested button is not markup, and the header's click is fold-plus-navigate,
+   which a rename must not steal), so it takes the row's right gutter. It is NOT hover-gated: naming the row is the
+   authorship act the request asks for, and an affordance the Author has to hunt for with the mouse is a control they
+   never learn exists. Quiet by palette, loud on hover/focus, like every other rail press. */
 .outline-rename {
     position: absolute;
     top: 6px;
-    right: 112px;
+    right: 6px;
     padding: 1px 6px;
     border: 1px dashed var(--line-strong);
     border-radius: var(--radius-sm);
@@ -2218,31 +2188,120 @@
     border-color: var(--accent);
 }
 
-/* A row with all three presses (a started CUSTOM phrase: spawn, label, delete) — the delete takes the slot left of
-   the label rather than covering it. `:has` twice is deliberate: this is the one row shape where the label control
-   exists next to a destructive one, and the stylesheet states it as the row shape it is. */
+/* A row with BOTH presses (a started CUSTOM phrase: label, delete) — the delete takes the slot left of the label
+   rather than covering it. `:has` twice is deliberate: this is the one row shape where the label control exists next
+   to a destructive one, and the stylesheet states it as the row shape it is. */
 .outline-phase:has(.outline-rename):has(.outline-remove) .outline-remove {
-    right: 176px;
+    right: 50px;
 }
 
-/* The rename field: the same rail furniture as the start form, one measure tighter — it is one line of text about the
-   row directly above it, and it renders INLINE under that row (`.outline-phase` is a column, so the form is the row's
-   second line). Not a modal: the desk's only modal is `TopBar`'s crew status, and a dialog to change six characters
-   costs more context than the name is worth. */
+/* THE LABEL POPUP (2026-11-30) — pressing `label` on a started row opens the rename ask over the desk, not under the
+   row: the dimmed backdrop and centred panel are the desk's one shape for a modal (`workspace-dialog__backdrop`,
+   `crew-dialog__backdrop`), and keeping the field off the rail means a half-typed name cannot reflow the tree. Escape
+   and a click outside are Cancel; the panel itself stops the backdrop's click. */
+.outline-rename-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    background: rgb(6 8 10 / 72%);
+}
+
+.outline-rename-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(340px, 100%);
+    padding: 14px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    color: var(--text);
+}
+
+.outline-rename-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.outline-rename-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-strong);
+}
+
 .outline-rename-form {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin: 2px 8px 4px;
-    padding: 6px 7px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
+    gap: 8px;
+}
+
+/* One verb, right-aligned: the dialog dismisses from the backdrop or Escape, so the only press left is Save. */
+.outline-rename-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+/* THE START PHRASE DIALOG (2026-11-30) — pressing `+` in the `Phrases` heading opens the ask over the desk rather
+   than growing a form under the tree: the dimmed backdrop and centred panel are the desk's one shape for a modal
+   (`workspace-dialog__backdrop`, `outline-rename-backdrop`), and keeping the fields off the rail means choosing a kind
+   and pasting a Seed cannot reflow the tree. Escape and a click outside are Cancel; the panel stops the backdrop's
+   click. */
+.outline-start-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    background: rgb(6 8 10 / 72%);
+}
+
+.outline-start-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(360px, 100%);
+    padding: 14px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    color: var(--text);
+}
+
+.outline-start-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.outline-start-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-strong);
+}
+
+.outline-start-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 
 /* The line under a rail field, stating what an EMPTY box means. It is the difference between "you forgot this" and
    "this one is allowed to be blank", and the rail says it in words rather than leaving the Author to guess — the
-   start form's derived-Seed note and the rename field's "blank shows the phrase id" note share the voice. */
+   start form's derived-Seed note is the one that still rides a field. */
 .outline-add-note {
     color: var(--dim);
     font-size: 10px;
@@ -2251,7 +2310,7 @@
 
 /* The `+ new phrase` instance form reuses the kind form's field classes; a textarea is the one control they never
    styled, and it needs the rail's measure rather than an input's single line. */
-.outline-add-form textarea.outline-add-input {
+.outline-start-form textarea.outline-add-input {
     resize: vertical;
     min-height: 56px;
     font-family: inherit;
@@ -2279,18 +2338,7 @@
     background: var(--surface-2);
 }
 
-/* The open form: three quiet fields stacked in the rail's own measure — it is rail furniture, not a modal. */
-.outline-add-form {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    margin: 6px 0;
-    padding: 7px 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-}
-
+/* The open form: three quiet fields (kind, optional name, Seed) stacked in the dialog's own measure. */
 .outline-add-field {
     display: flex;
     flex-direction: column;
@@ -2316,6 +2364,7 @@
 
 .outline-add-actions {
     display: flex;
+    justify-content: flex-end;
     gap: 6px;
 }
 

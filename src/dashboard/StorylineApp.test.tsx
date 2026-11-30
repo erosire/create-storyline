@@ -225,7 +225,7 @@ describe('StorylineApp — the four regions (§10.1)', () => {
         // The left rail is navigation: opening a phrase changes the centre, so the employee's
         // thread surface must stop being selected in the same click.
         // S2 (2026-11-29) — the rail's row for the Summary is the instance the server projected
-        // ("Summary 1"), and the row is addressed by its NAME node because its spawn button shares the words.
+        // ("Summary 1"), addressed by its NAME node (`testing/rail-queries.ts`).
         await click(railPhraseRow(screen.getByTestId('story-outline'), 'Summary 1'));
 
         expect(store.getSnapshot().selectedAgent).toBeNull();
