@@ -1253,11 +1253,40 @@
     flex-wrap: wrap;
     gap: 0.35rem;
     align-items: baseline;
-    padding: 0.3rem 0.4rem;
+    padding: 0;
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
     background: var(--surface-2);
     font-size: 0.7rem;
+}
+
+/* U1 (2026-12-01) — the row is the button that opens the finding dialog. It keeps the row's one-line reading order
+   (claim type, cost, title, counts, chips) and adds no chrome of its own; the border and background belong to the
+   `li` so the whole row is the target, and the padding moves onto the button so a click anywhere in the box opens
+   the claim. */
+.sv-group-finding-open {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: baseline;
+    width: 100%;
+    margin: 0;
+    padding: 0.3rem 0.4rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sv-group-finding-open:hover .sv-group-finding-title {
+    color: var(--accent);
+}
+
+.sv-group-finding-open:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 .sv-group-finding-title {
@@ -1271,9 +1300,8 @@
     font-size: 0.65rem;
 }
 
-/* U1 (2026-11-29) — the Author's Approve/Discard pair on a PENDING finding row in an entry pane. It is an inline
-   pair on the row's own line (the row is one sentence about one claim), so the buttons keep the desk's ghost
-   treatment and only the spacing is theirs. */
+/* U1 (2026-11-29; dialog 2026-12-01) — the Author's Approve/Discard pair on a PENDING finding. The pair lives in
+   the claim's dialog now, so it is a row of buttons under the claim rather than a tail on the one-line reading. */
 .sv-group-finding-actions {
     display: inline-flex;
     gap: 0.25rem;
@@ -1283,6 +1311,97 @@
 .sv-group-finding-actions .button {
     padding: 0 0.35rem;
     font-size: 0.65rem;
+}
+
+/* U1 (2026-12-01) — the finding's own dialog: one claim, read at full size, with the Author's verdict pair. It is
+   the desk's modal shape (a dimmed backdrop that closes on a click outside, a centred panel, Escape, a named Close),
+   and its own width because a finding's title is a sentence rather than a name. */
+.sv-finding-dialog__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    background: rgb(6 8 10 / 72%);
+}
+
+.sv-finding-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    width: min(560px, 100%);
+    max-height: min(80vh, 720px);
+    overflow-y: auto;
+    padding: 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    color: var(--text);
+}
+
+.sv-finding-dialog__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.sv-finding-dialog__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: baseline;
+    margin: 0;
+    font-size: 0.7rem;
+}
+
+.sv-finding-dialog__title {
+    margin: 0.3rem 0 0;
+    color: var(--text-strong);
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.sv-finding-dialog__fields {
+    display: grid;
+    gap: 0.4rem;
+    margin: 0;
+}
+
+.sv-finding-dialog__field {
+    display: flex;
+    gap: 0.6rem;
+    align-items: baseline;
+    padding-top: 0.4rem;
+    border-top: 1px solid var(--line);
+}
+
+.sv-finding-dialog__field dt {
+    flex: 0 0 8rem;
+    color: var(--dim);
+    font-size: 0.65rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.sv-finding-dialog__field dd {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.75rem;
+    line-height: 1.45;
+}
+
+.sv-finding-dialog__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
+}
+
+.sv-finding-dialog__actions .button {
+    padding: 4px 12px;
+    font-size: 0.7rem;
 }
 
 /* The final marker: a finding the crew accepted on the Author's behalf (D-35). It replaces the pair, so it takes
@@ -3935,10 +4054,12 @@
 
    T2 (2026-11-28) — THE `kn-*` FAMILY REPLACES THE `char-*` ONE. The cast sheet was one story-scoped
    pane with a fixed field grid (name/gender/want/need/arc/voice/state), and every rule below belongs to
-   the workspace pane that replaced it: entries are one subject + prose, so the grid is gone, and the two
-   new blocks are the request form and the requests list. All four subdirectories share these rules
-   (`components/knowledge-pane.tsx` is the only renderer), which is what keeps Characters/Locations/Items
-   visually identical — the category only changes `sv-knowledge--<kind>` for a hook, never the layout. */
+   the workspace pane that replaced it: entries are one subject + prose, so the grid is gone. All four
+   subdirectories share these rules (`components/knowledge-pane.tsx` is the only renderer), which is what keeps
+   Characters/Locations/Items visually identical — the category only changes `sv-knowledge--<kind>` for a hook,
+   never the layout. T6 (2026-12-01) moved the cross-kind requests list to its own Knowledge destination; the
+   `kn-request*` and `kn-dialogue*` rules below still live here because that pane and the entry card are the
+   same renderer family, not a second stylesheet. */
 
 .kn-pending {
     margin: 0.2rem 0 0;
@@ -4159,6 +4280,127 @@
 .kn-request-entry {
     color: var(--dim);
     font-size: 0.64rem;
+}
+
+/* T6 (2026-12-01) — THE BRIEF on a request row. The list is a destination of its own now, so the Author reads it to
+   remember what they ASKED, not just the subject they typed: the brief is the sentence under the subject, quiet enough
+   that the kind/subject/state scanning order is unchanged. */
+.kn-request-brief {
+    color: var(--muted);
+    font-size: 0.68rem;
+    overflow-wrap: anywhere;
+}
+
+/* ---- sample dialogue (T6, 2026-12-01)
+
+   The character card's `voice` + `dialogue_sample_1..3`, rendered as what they are rather than three more JSON rows.
+   The block is one recessed card inside the entry card: a left accent rule marks it as the spoken half of the record,
+   the voice line states the style once, and each line carries its own number, its quote and its evidence word. The
+   evidence colours are the rail's own tones (`--finished` for sourced, `--dim` for derived) so the label survives
+   greyscale as a WORD first — `derived` is a fact about the row, not a warning. */
+.kn-dialogue {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.7rem;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--line);
+    border-left: 2px solid var(--accent);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+}
+
+.kn-dialogue-title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 0.74rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.kn-dialogue-count {
+    color: var(--dim);
+    font-size: 0.64rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.kn-dialogue-voice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.4rem;
+    color: var(--muted);
+    font-size: 0.73rem;
+    line-height: 1.5;
+}
+
+.kn-dialogue-voice-key {
+    color: var(--dim);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.kn-dialogue-voice-value {
+    color: var(--text);
+}
+
+.kn-dialogue-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* One line: number, quote, evidence word. The sources list, when present, takes its own full-width row under them. */
+.kn-dialogue-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.45rem;
+    padding: 0.25rem 0 0.25rem 0.5rem;
+    border-left: 1px solid var(--line-strong);
+}
+
+.kn-dialogue-order {
+    min-width: 1ch;
+    color: var(--accent);
+    font-family: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Menlo, Consolas, monospace;
+    font-size: 0.64rem;
+    font-weight: 700;
+}
+
+.kn-dialogue-text {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 0.78rem;
+    font-style: italic;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+
+.kn-dialogue-evidence {
+    color: var(--dim);
+    font-size: 0.6rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.kn-dialogue-evidence[data-state='sourced'] {
+    color: var(--finished);
+}
+
+.kn-dialogue-line > .kn-sources,
+.kn-dialogue-voice > .kn-sources {
+    flex-basis: 100%;
 }
 
 /* ---- plotlines */

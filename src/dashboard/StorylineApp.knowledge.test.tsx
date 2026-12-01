@@ -150,6 +150,11 @@ async function openSubdirectory(
     await click(container.querySelector(`[data-testid="outline-knowledge-${key}"]`) as HTMLElement);
 }
 
+/** Clicks the cross-kind Research Requests destination under Knowledge (T6, 2026-12-01). */
+async function openResearchRequests(container: HTMLElement): Promise<void> {
+    await click(container.querySelector('[data-testid="outline-knowledge-research-requests"]') as HTMLElement);
+}
+
 describe('the desk — the Knowledge section opens the workspace subdirectories (T2, R1)', () => {
     it('renames the section and opens the Locations rows from its own rail row', async () => {
         const { container } = await mountDesk();
@@ -172,6 +177,84 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
         // The badge says what the rows are now: THIS workspace's, read per workspace, and gone when the workspace
         // goes. (The old copy promised the opposite — "shared by every Story and it outlives them".)
         expect(pane.querySelector('.sv-pane-badge')?.textContent).toContain("this workspace's knowledge");
+    });
+
+    // T6 (2026-12-01) — R1 AT THE SHELL: the row exists under Knowledge, a press SELECTS it (`outline-item--active`
+    // plus `aria-current="page"`) and opens the standalone pane, which lists the workspace's requests in every kind
+    // and state. The shelf panes no longer carry the list — the row above is the only way in.
+    it('selects the Research Requests row under Knowledge and opens the cross-kind list', async () => {
+        const { container, store } = await mountDesk();
+
+        const railRow = container.querySelector(
+            '[data-testid="outline-knowledge-research-requests"]'
+        ) as HTMLElement;
+
+        expect(railRow.closest('[data-testid="outline-knowledge"]')).not.toBeNull();
+        expect(railRow.querySelector('.outline-name')?.textContent).toBe('Research Requests');
+        expect(railRow.getAttribute('aria-current')).toBeNull();
+
+        await openResearchRequests(container);
+
+        const selected = container.querySelector(
+            '[data-testid="outline-knowledge-research-requests"]'
+        ) as HTMLElement;
+
+        expect(selected.className).toContain('outline-item--active');
+        expect(selected.getAttribute('aria-current')).toBe('page');
+        expect(store.getSnapshot().activeStoryId).toBe('story_2');
+        // `story_2` filed nothing, so the pane's honest empty state is what the Author reads — and the rail row stays
+        // selected while it does.
+        expect(screen.getByRole('region', { name: 'Research Requests' })).toBeTruthy();
+        expect(container.querySelector('[data-testid="knowledge-requests-empty"]')).toBeTruthy();
+
+        // `story_1`'s frame carries the fixture queue; switching books resets the selection, so the destination is
+        // clicked again. Every row, kind and status is the fixture's, in the fixture's order.
+        await act(async () => {
+            await store.openStory('story_1');
+        });
+        await openResearchRequests(container);
+
+        const pane = screen.getByRole('region', { name: 'Research Requests' });
+
+        expect(
+            Array.from(pane.querySelectorAll('.kn-request')).map((row) => ({
+                id: row.getAttribute('data-testid'),
+                kind: row.getAttribute('data-kind'),
+                status: row.querySelector('.kn-request-state')?.getAttribute('data-state')
+            }))
+        ).toEqual(
+            fixtureKnowledgeRequests().map((request) => ({
+                id: `knowledge-request-${request.id}`,
+                kind: request.kind,
+                status: request.status
+            }))
+        );
+    });
+
+    // T6 (2026-12-01) — THE BAR ON THIS VIEW IS A TRUTHFUL EDITOR FOCUS, not a request for one shelf. The queue spans
+    // all four kinds, so there is no valid `kind` to file under; the line therefore goes to the Story's Editor and no
+    // knowledge request is ever posted from this destination.
+    it('sends the bar’s line to the Editor from the requests view, never as a knowledge request', async () => {
+        const { client, container } = await mountDesk();
+
+        await openResearchRequests(container);
+
+        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe(
+            'Research Requests → Editor'
+        );
+        // DirectiveBar prints its generic Editor prompt for every non-knowledge focus; the label is what names this
+        // destination. Pinned so a later change to the focus object cannot silently claim a shelf here.
+        expect(screen.getByTestId('directive-input').getAttribute('placeholder')).toBe(
+            'Tell the Editor what to change…'
+        );
+
+        fireEvent.change(screen.getByTestId('directive-input'), {
+            target: { value: 'research the tide survey' }
+        });
+        await click(screen.getByTestId('directive-send'));
+
+        expect(client.createKnowledgeRequest).not.toHaveBeenCalled();
+        expect(callsOf(client, 'sendDirective')).toEqual([['story_2', 'research the tide survey', []]]);
     });
 
     // THE PER-WORKSPACE PROOF (D4). Both workspaces were opened before the desk mounted and each answered with
@@ -252,8 +335,9 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
                 name: key === 'characters' ? 'Characters' : key === 'locations' ? 'Locations' : key === 'items' ? 'Items' : 'Skills'
             });
 
-            // The pane keeps the requests list and drops the old in-pane "Ask the Researcher" form.
-            expect(pane.querySelector('[data-testid="knowledge-requests"]')).toBeTruthy();
+            // The pane keeps no request list of its own any more (T6, 2026-12-01): the cross-kind queue lives at its
+            // own Knowledge destination, and the shelf keeps its entries, its two directives and the bar's request.
+            expect(pane.querySelector('[data-testid="knowledge-requests"]')).toBeNull();
             expect(pane.querySelector('[data-testid="knowledge-request-form"]')).toBeNull();
 
             // The bar is the request now: its label names the kind, its placeholder says a name or
@@ -428,7 +512,11 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
         expect(urls).toContain(`${API_ROOT}/knowledge/requests?story_id=story_2`);
         expect(urls).not.toContain(`${API_ROOT}/knowledge/requests`);
 
-        await openSubdirectory(container, 'items');
+        await openResearchRequests(container);
+
+        // The rail's destination is the pane: its heading is the rail row's title, and the rows under it are the
+        // wire's own — one researching row, quoted note included.
+        expect(screen.getByRole('region', { name: 'Research Requests' })).toBeTruthy();
 
         const row = screen.getByTestId('knowledge-request-kreq_wire') as HTMLElement;
 
@@ -480,15 +568,20 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
         expect(client.sendDirective).not.toHaveBeenCalled();
 
         // What the Author sees after the press is the REQUEST, in the status the route answered, because
-        // research has not landed an entry yet. The row is in the list the store re-read.
+        // research has not landed an entry yet. T6 (2026-12-01) — the row is in the CROSS-KIND destination now, so
+        // the test walks the same path the Author does: the shelf files it, the Research Requests row lists it.
+        await openResearchRequests(container);
+
         const row = screen.getByTestId('knowledge-request-kreq_new') as HTMLElement;
 
         expect(row.dataset.kind).toBe('items');
         expect(row.querySelector('.kn-request-state')?.getAttribute('data-state')).toBe('pending');
         expect(row.textContent).toContain('the drowned gauge station');
-        // And the entries did NOT change: the desk invented no row to make the press feel finished. These are
-        // `story_2`'s rows — one Item, the id no fixture carries — which is the same per-workspace proof again,
-        // read off the pane the press happened in.
+
+        // And the shelf the request was filed from did NOT gain a row: the desk invented nothing to make the press
+        // feel finished. `story_2`'s Items shelf is still the one row the fake workspace answers.
+        await openSubdirectory(container, 'items');
+
         expect(
             Array.from(container.querySelectorAll('.kn-card')).map((card) => (card as HTMLElement).dataset.knowledgeId)
         ).toEqual(['kn-items-other']);
@@ -521,7 +614,9 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
 
         const { container } = await mountDesk({ listKnowledgeRequests: async () => [closed] });
 
-        await openSubdirectory(container, 'items');
+        // T6 (2026-12-01) — the fulfilled row is read at the cross-kind destination now; the shelf no longer repeats
+        // the queue. The link is still the join the Author follows to check the answer.
+        await openResearchRequests(container);
 
         const row = screen.getByTestId('knowledge-request-kreq_gauge') as HTMLElement;
 
@@ -535,7 +630,10 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
             'The flood year is on the harbour record, 1888.'
         );
         expect(screen.getByTestId('knowledge-request-entry-kreq_gauge').textContent).toBe('→ kn-item-gauge — unavailable');
-        // And the entries are still the workspace's own: a closed request does not write a row into the desk.
+
+        // And a closed request writes no row into the desk: the workspace's Items shelf is still its own one row.
+        await openSubdirectory(container, 'items');
+
         expect(
             Array.from(container.querySelectorAll('.kn-card')).map((card) => (card as HTMLElement).dataset.knowledgeId)
         ).toEqual(['kn-items-other']);
@@ -574,6 +672,10 @@ describe("the desk — requesting knowledge is the Author's write (T2, R6)", () 
         // L-13: the refusal is the server's sentence, on the shell's error line — and the subject the Author
         // typed is still in the bar, because a press that failed must not cost them their typing.
         expect((screen.getByTestId('directive-input') as HTMLTextAreaElement).value).toBe('the harbour tide bell');
+        // T6 — the queue is read at its own destination, so the absence of the row is checked THERE: a refused press
+        // files nothing, and no optimistic row appears on the list the Author would visit next.
+        await openResearchRequests(container);
+
         expect(screen.queryByTestId('knowledge-request-kreq_new')).toBeNull();
         expect(client.sendDirective).not.toHaveBeenCalled();
     });

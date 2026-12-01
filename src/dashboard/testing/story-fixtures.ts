@@ -735,11 +735,22 @@ export function fixtureKnowledgeRequests(): WorkspaceKnowledgeRequest[] {
 /**
  * The FRAME the panes, the rail and the title helper read: the entries, the requests, no error.
  *
- * A pane test that wants a different frame state passes its own object (`{entries:null, requests:[]}` is the
- * unread read, and `{entries, requests, error:'…'}` is the refusal), exactly as `shell-fakes` does for reads.
+ * A pane test that wants a different frame state passes its own object: `entries:null` is an entries read that has
+ * not landed, and since T6 correction (2026-12-01) the REQUESTS read has its own state — `requestsLanded` and
+ * `requestsError`. `fixtureKnowledgeFrame({entries:null})` therefore still carries the landed request list (a legal
+ * frame: the two routes are independent), while `{requests: [], requestsLanded: false}` is a requests read still in
+ * flight and `{requestsLanded: false, requestsError: '…'}` is a refused one. The defaults below are the both-landed
+ * frame every pane test usually wants.
  */
 export function fixtureKnowledgeFrame(overrides: Partial<WorkspaceKnowledgeFrame> = {}): WorkspaceKnowledgeFrame {
-    return { entries: fixtureKnowledgeEntries(), requests: fixtureKnowledgeRequests(), error: null, ...overrides };
+    return {
+        entries: fixtureKnowledgeEntries(),
+        requests: fixtureKnowledgeRequests(),
+        error: null,
+        requestsLanded: true,
+        requestsError: null,
+        ...overrides
+    };
 }
 
 /** §4.6 — the continuity facts the Continuity folder renders (C-5/C-6 are server checks). */

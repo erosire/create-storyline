@@ -17,7 +17,12 @@
 // UNREAD IS NOT MISSING. While `entries === null` the desk has not fetched the frame, so a target it
 // cannot see is UNKNOWN, not absent. The `unread` state exists exactly so a link is never painted
 // "unavailable" before the read landed.
-import type { WorkspaceKnowledgeCategory, WorkspaceKnowledgeEntry, WorkspaceKnowledgeLink } from '../types';
+import type {
+    WorkspaceKnowledgeCategory,
+    WorkspaceKnowledgeEntry,
+    WorkspaceKnowledgeField,
+    WorkspaceKnowledgeLink
+} from '../types';
 import { WORKSPACE_KNOWLEDGE_CATEGORIES } from '../types';
 import type { WorkspaceKnowledgeFrame } from './api';
 import { knowledgeEntries } from './components/story-nav';
@@ -156,3 +161,99 @@ export function orderedKnowledgeFields(
 
 /** Re-export the wire link type for callers that build cards from a link alone (no second import). */
 export type KnowledgeLinkRow = WorkspaceKnowledgeLink;
+
+// ---------------------------------------------------------------------------
+// T6 (2026-12-01) — THE SAMPLE DIALOGUE FIELDS
+//
+// THE CONTRACT AGREED WITH THE WIRE WAVE IS THE EXISTING `fields` ARRAY, no schema change: `dialogue_sample_1`,
+// `dialogue_sample_2`, `dialogue_sample_3` are ordinary fields whose values are strings, and `voice` is an ordinary
+// field beside them. The desk therefore reads them here — one parser, one sort — rather than letting the card decide
+// what a sample is. The SERVER's convention is the authority: `packages/underload/storyline/src/server/knowledge/
+// dialogue-fields.ts` defines exactly three slots and compares keys case-insensitively. A `dialogue_sample_4` or a
+// `dialogue_sample_extra` is therefore NOT a sample (it stays a normal field, because promoting a key the loop never
+// reads would invent a second contract), and `Voice` resolves to the same field the server reads.
+// ---------------------------------------------------------------------------
+
+/** The number of sample slots the server's convention defines (`dialogue_sample_1..3`). */
+export const DIALOGUE_SAMPLE_SLOTS = 3;
+
+/**
+ * The suffix of a `dialogue_sample_<n>` key, when the suffix is one of the AGREED SLOTS (`1..3`);
+ * `undefined` otherwise.
+ *
+ * THE SERVER'S CONVENTION IS THE CONTRACT (`packages/underload/storyline/src/server/knowledge/dialogue-fields.ts`):
+ * `DIALOGUE_SAMPLE_KEYS` is exactly `dialogue_sample_1..3`, and its `isDialogueSampleKey` compares case-insensitively.
+ * So `Dialogue_Sample_2` IS a sample, while `dialogue_sample_4` is NOT — the runtime would leave it to the generic
+ * field list, and a desk that promoted it to a special sample line would render UI the loop never reads. That is the
+ * second-schema mistake this parser exists to avoid.
+ */
+export function dialogueSampleNumber(key: string): number | undefined {
+    // EXACT SLOT SPELLINGS, case-insensitively — the same comparison the server's `isDialogueSampleKey` makes
+    // against `DIALOGUE_SAMPLE_KEYS`. A numeric parse would accept `dialogue_sample_01` (or `_0001`), which the
+    // server's exact list does NOT, and the desk would then promote a field the loop treats as ordinary data.
+    const normalized = String(key).trim().toLowerCase();
+
+    for (let index = 1; index <= DIALOGUE_SAMPLE_SLOTS; index += 1) {
+        if (normalized === `dialogue_sample_${index}`) return index;
+    }
+
+    return undefined;
+}
+
+/** True for the sample fields the dialogue block owns (and the generic field list must not repeat). */
+export function isDialogueSampleKey(key: string): boolean {
+    return dialogueSampleNumber(key) !== undefined;
+}
+
+/** One sample line: the wire field it came from, the number its key spells, and where it sat in the wire array. */
+export interface KnowledgeDialogueSample {
+    field: WorkspaceKnowledgeField;
+    /** The N in `dialogue_sample_N` — the number the block prints, never the list position. */
+    index: number;
+    /**
+     * The field's ORIGINAL position in `entry.fields` (0-based).
+     *
+     * React keys and test ids use this, not `index`: a row can carry `dialogue_sample_1` twice (two wire fields with
+     * one key), and two lines numbered 1 must still be two identifiable DOM nodes. The display number stays `index`.
+     */
+    position: number;
+}
+
+/**
+ * The entry's dialogue samples in NUMERIC order, ties in wire order.
+ *
+ * The wire order is preserved for duplicate keys (`dialogue_sample_1` twice) because a duplicate is a server row the
+ * desk must not silently merge — the same rule `orderedKnowledgeFields` applies to ordinary fields. An absent or
+ * non-array `fields` is "no samples", not a crash: a mixed server can answer a row from an older build.
+ */
+export function dialogueSampleFields(entry: WorkspaceKnowledgeEntry): KnowledgeDialogueSample[] {
+    const fields = Array.isArray(entry.fields) ? entry.fields : [];
+    const samples: KnowledgeDialogueSample[] = [];
+
+    fields.forEach((field, position) => {
+        const index = dialogueSampleNumber(field.key);
+
+        if (index === undefined) return;
+
+        samples.push({ field, index, position });
+    });
+
+    // `Array.prototype.sort` is stable in every runtime this desk targets (ES2019+), so equal indexes keep the wire's
+    // order and a refetch cannot reshuffle two samples that share a key.
+    return samples.sort((left, right) => left.index - right.index);
+}
+
+/**
+ * The entry's `voice` field, when it carries one — the STYLE the samples are written in.
+ *
+ * THE LOOKUP IS CASE-INSENSITIVE, matching the server: `dialogue-fields.ts` lowercases every key before it resolves
+ * `CHARACTER_VOICE_FIELD` in both the Story-directory renderer and the prompt compiler, so `Voice` is the same field
+ * the loop reads. It is deliberately NOT folded into {@link dialogueSampleFields}: voice is not a line and has no
+ * number. It prints inside the dialogue block only when samples exist (the block's whole job is "this is how they
+ * talk"), and a voice-only character from before the samples keeps it as an ordinary field.
+ */
+export function dialogueVoiceField(entry: WorkspaceKnowledgeEntry): WorkspaceKnowledgeField | undefined {
+    const fields = Array.isArray(entry.fields) ? entry.fields : [];
+
+    return fields.find((field) => String(field.key).trim().toLowerCase() === 'voice');
+}

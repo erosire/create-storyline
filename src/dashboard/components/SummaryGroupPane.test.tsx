@@ -10,9 +10,10 @@
 //   U2/U6 — the pane is addressed by the group's UUID; a ref that names no live group falls back to a
 //        line that says so, never to a blank pane that looks like an unwritten group.
 //   U7 — every control has an honest accessible name, and the row text a reader hears is spaced.
-//   U1 (2026-11-29) — the pane's finding rows are ANSWER FIELDS: every PENDING row carries the Author's
-//        Approve/Discard pair, and a row the crew accepted on the Author's behalf (`approved_by:'auto'`, D-35)
-//        carries no control at all plus the sentence saying it cannot be undone.
+//   U1 (2026-11-29; dialog 2026-12-01) — the pane's finding rows are ANSWER FIELDS: clicking a row opens
+//        its dialog, every PENDING row carries the Author's Approve/Discard pair there, and a row the crew
+//        accepted on the Author's behalf (`approved_by:'auto'`, D-35) carries no control at all plus the
+//        sentence saying it cannot be undone.
 //   D-67 — the `Clean` stamp sits on the ONE revision a cross-group pass closed on, and a written group with
 //        no score names the wait rather than printing `0%` (the Reader reads the clean vector, not the newest
 //        draft, so an unscored section is the normal mid-review shape).
@@ -22,7 +23,7 @@
 // under review, Theme is held by the Writer, Tone and Ending are named only by the unscoped finding,
 // and Ending has never been written.
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 import { SummaryGroupPane } from './SummaryGroupPane';
 import { fixtureActions, fixtureFindings, fixturePhrase, fixtureView } from '../testing/story-fixtures';
@@ -298,19 +299,22 @@ describe('SummaryGroupPane — the findings a group owes, and the groups they sp
 
         // The whole row, in reading order, with real word boundaries between its spans: the claim type (T3),
         // the cost, the sentence the Reviewer wrote, how often it had to be raised, the other group it aims at,
-        // the group whose text has not answered it yet (R3), and — U1 (2026-11-29) — the Author's verdict pair,
-        // because this row is `confirmed`, i.e. still PENDING, and the pane that lists a pending claim is the
-        // pane that answers it.
+        // and the group whose text has not answered it yet (R3). The verdict pair is no longer inline — U1's
+        // presentation (2026-12-01) moved it into the row's dialog — so the row reads as a claim and stops.
         expect(row.textContent).toBe(
-            'Issue critical the promise names a cost the premise never sets up raised 3× also Theme still missing on Theme Approve Discard'
+            'Issue critical the promise names a cost the premise never sets up raised 3× also Theme still missing on Theme'
         );
         expect((container.querySelector('[data-testid="finding-f-cross-groups"]') as HTMLElement).textContent).toBe(
             'also Theme'
         );
         expect(row.querySelectorAll('.sv-group-finding-chip')).toHaveLength(1);
-        // The pair is the pinned verb pair, addressed per row (the ids are namespaced `entry-finding-*` so the
-        // phrase's own findings panel can carry the same claim without a query landing on two controls).
-        expect(row.querySelectorAll('.sv-group-finding-actions button')).toHaveLength(2);
+        // The whole row is the button that opens the claim's dialog; a pending pair appears there, not here.
+        const trigger = container.querySelector('[data-testid="entry-finding-f-cross-open"]') as HTMLButtonElement;
+
+        expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        expect(trigger.querySelectorAll('button')).toHaveLength(0);
+        expect(row.querySelector('.sv-group-finding-actions')).toBeNull();
     });
 
     it('says when one finding stands against all five groups, and names every one of them (U4, R3)', () => {
@@ -339,31 +343,81 @@ describe('SummaryGroupPane — the findings a group owes, and the groups they sp
         );
         expect(minor.querySelector('[data-testid="finding-f-minor-groups"]')).toBeNull();
         // …and it has no verdict pair: the row already carries a decision (D-34), and it was the Author's.
-        expect(minor.querySelector('[data-testid="entry-finding-f-minor-approve"]')).toBeNull();
+        fireEvent.click(minor.querySelector('[data-testid="entry-finding-f-minor-open"]') as HTMLElement);
+        expect(screen.queryByTestId('entry-finding-f-minor-approve')).toBeNull();
+        expect(within(screen.getByRole('dialog')).getByText('Approved — awaiting its revision.')).toBeTruthy();
     });
 
-    // U1 (2026-11-29) — THE ENTRY PANE IS AN ANSWER FIELD. This pane used to print finding chips and nothing
-    // else, so a claim the Author read HERE could only be answered on some other screen — the stranded-pending
-    // defect the doctrine removes. The pair belongs on every PENDING row, in this pane like every other.
-    it('puts Approve and Discard on every PENDING finding row, and sends the pinned verdict pair', () => {
-        const { calls, container } = renderGroup('grp-promise');
+    // 2026-12-01 — the finding row is the affordance; the claim is read and answered in its own dialog. The
+    // verdict pair is still U1's, bound or absent, and the server calls are still the pinned 3-arg shape.
+    it('opens a claim in its dialog, where the whole issue can be read and dismissed again', () => {
+        const { container } = renderGroup('grp-promise');
+        const trigger = screen.getByTestId('entry-finding-f-cross-open');
+
+        expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
+        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        expect(screen.queryByRole('dialog')).toBeNull();
+
+        fireEvent.click(trigger);
+
+        const dialog = screen.getByRole('dialog');
+
+        expect(trigger.getAttribute('aria-expanded')).toBe('true');
+        expect(trigger.getAttribute('aria-controls')).toBe('entry-finding-f-cross-dialog');
+        expect(dialog.getAttribute('aria-modal')).toBe('true');
+        expect(dialog.getAttribute('aria-labelledby')).toBe('entry-finding-f-cross-dialog-title');
+        expect(
+            within(dialog).getByRole('heading', { name: 'the promise names a cost the premise never sets up' })
+        ).toBeTruthy();
+        expect(within(dialog).getByText('Pending — this is still yours to answer.')).toBeTruthy();
+        expect(within(dialog).getByText('Promise, Theme')).toBeTruthy();
+        expect(within(dialog).getByText('Theme')).toBeTruthy();
+        expect(within(dialog).getByText('3 times by the Reviewer')).toBeTruthy();
+        expect(container.querySelector('[data-testid="entry-finding-f-cross-dialog"]')).toBe(dialog);
+        // The dialog owns the verdict pair when the claim is still pending.
+        expect(within(dialog).getByTestId('entry-finding-f-cross-approve')).toBeTruthy();
+        expect(within(dialog).getByTestId('entry-finding-f-cross-discard')).toBeTruthy();
+
+        // Escape is the way out, exactly as the desk's other dialogs.
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+
+        // Close is the named dismissal, and so is a click on the backdrop outside the panel.
+        fireEvent.click(trigger);
+        const reopened = screen.getByRole('dialog');
+
+        fireEvent.click(within(reopened).getByRole('button', { name: 'Close' }));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        fireEvent.click(trigger);
+        fireEvent.click(screen.getByTestId('entry-finding-f-cross-backdrop'));
+        expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('puts Approve and Discard on every PENDING finding’s dialog, and sends the pinned verdict pair', () => {
+        const { calls } = renderGroup('grp-promise');
 
         // The two pending states the wire sends against Promise: `f-cross` is `confirmed`, `f-wide` is
-        // `unconfirmed`. Each carries the pair; the `approved` row above carries neither.
+        // `unconfirmed`. Each carries the pair when its dialog opens; the `approved` row carries neither.
         for (const id of ['f-cross', 'f-wide']) {
-            expect(container.querySelector(`[data-testid="entry-finding-${id}-approve"]`)).toBeTruthy();
-            expect(container.querySelector(`[data-testid="entry-finding-${id}-discard"]`)).toBeTruthy();
+            fireEvent.click(screen.getByTestId(`entry-finding-${id}-open`));
+            expect(screen.getByTestId(`entry-finding-${id}-approve`)).toBeTruthy();
+            expect(screen.getByTestId(`entry-finding-${id}-discard`)).toBeTruthy();
+            fireEvent.keyDown(window, { key: 'Escape' });
         }
 
-        fireEvent.click(container.querySelector('[data-testid="entry-finding-f-cross-approve"]') as HTMLElement);
+        fireEvent.click(screen.getByTestId('entry-finding-f-cross-open'));
+        fireEvent.click(screen.getByTestId('entry-finding-f-cross-approve'));
 
         // The pinned verb call: Story, finding, and the audit line every other findings surface sends (the shell
         // folds this 3-arg shape straight through — `shell-binding.ts:approveFinding`).
         expect(calls.approveFinding).toEqual([['s1', 'f-cross', 'approved by the Author']]);
+        expect(screen.queryByRole('dialog')).toBeNull();
 
-        fireEvent.click(container.querySelector('[data-testid="entry-finding-f-wide-discard"]') as HTMLElement);
+        fireEvent.click(screen.getByTestId('entry-finding-f-wide-open'));
+        fireEvent.click(screen.getByTestId('entry-finding-f-wide-discard'));
 
         expect(calls.discardFinding).toEqual([['s1', 'f-wide', 'discarded by the Author']]);
+        expect(screen.queryByRole('dialog')).toBeNull();
     });
 
     it('takes the pair off a finding the crew accepted on the Author’s behalf, and says it cannot be undone', () => {
@@ -387,6 +441,14 @@ describe('SummaryGroupPane — the findings a group owes, and the groups they sp
         expect(container.querySelector('[data-testid="entry-finding-f-minor-state"]')?.textContent).toBe(
             'accepted by the crew — this cannot be undone'
         );
+
+        fireEvent.click(container.querySelector('[data-testid="entry-finding-f-minor-open"]') as HTMLElement);
+
+        const dialog = screen.getByRole('dialog');
+
+        expect(within(dialog).getByText('accepted by the crew — this cannot be undone')).toBeTruthy();
+        expect(within(dialog).queryByTestId('entry-finding-f-minor-approve')).toBeNull();
+        expect(within(dialog).queryByTestId('entry-finding-f-minor-discard')).toBeNull();
     });
 
     it('reads the crew marker from the Story-level row when the phrase read predates the field', () => {
@@ -405,7 +467,8 @@ describe('SummaryGroupPane — the findings a group owes, and the groups they sp
         expect(container.querySelector('[data-testid="entry-finding-f-minor-state"]')?.textContent).toBe(
             'accepted by the crew — this cannot be undone'
         );
-        expect(container.querySelector('[data-testid="entry-finding-f-minor-approve"]')).toBeNull();
+        fireEvent.click(container.querySelector('[data-testid="entry-finding-f-minor-open"]') as HTMLElement);
+        expect(within(screen.getByRole('dialog')).queryByTestId('entry-finding-f-minor-approve')).toBeNull();
     });
 
     it('shows the debt the next revision has to answer, from the server’s own field (R3)', () => {

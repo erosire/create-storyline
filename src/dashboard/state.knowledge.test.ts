@@ -13,7 +13,7 @@ import { fixtureKnowledgeEntries, fixtureKnowledgeRequests } from './testing/sto
  * Knowledge used to be a host-wide surface: one read, one slot, and every Story on the desk painted the same
  * Characters/Locations/Items rows. The upgrade made it the workspace's own — the rows are researched FOR this book,
  * and they are deleted WITH it — so the store keeps a FRAME PER WORKSPACE (`snapshot.workspaceKnowledge[storyId]`)
- * and every read names the workspace it is answering for. Nine rules are pinned here, at the store where they are
+ * and every read names the workspace it is answering for. Ten rules are pinned here, at the store where they are
  * decided rather than in a pane:
  *
  *   1. NO FRAME BEFORE THE FIRST READ (`{}` — the shell hands the pane `UNREAD_WORKSPACE_KNOWLEDGE`, which is NOT
@@ -26,6 +26,8 @@ import { fixtureKnowledgeEntries, fixtureKnowledgeRequests } from './testing/sto
  *   5. THE NEXT GOOD READ CLEARS IT;
  *   6. THE TWO FLIGHTS MERGE RATHER THAN OVERWRITE (`GET /knowledge` and `GET /knowledge/requests` fill one frame
  *      from two routes, and the slower one must not erase the faster one);
+ *   6b. THE REQUEST ROUTE'S OUTCOME IS ITS OWN FRAME STATE (`requestsLanded` / `requestsError`): its success, its
+ *      refusal and its in-flight state are never inferred from the entries read's `entries`/`error` (T6 correction);
  *   7. A RESEARCH REQUEST RE-READS THE WORKSPACE THE REQUEST NAMES, not the one on screen, and asks nothing at all
  *      when no workspace is open to file it against;
  *   8. DELETING A WORKSPACE DROPS ITS FRAME, and the survivor's frame stays;
@@ -97,8 +99,8 @@ function knowledgeHarness() {
     const surfaces: Record<string, WorkspaceKnowledgeSurface> = { s1: surfaceFor('s1'), s2: surfaceFor('s2') };
     const requests: Record<string, WorkspaceKnowledgeRequest[]> = { s1: requestsFor('s1'), s2: requestsFor('s2') };
     // THE TWO ROUTES REFUSE SEPARATELY, because the rules about a refusal are per-flight: the entries read owns the
-    // frame's `error` slot, and the request read only ever trips the shell's line. Refusing "the workspace" as one
-    // switch would test neither.
+    // frame's `error` slot, and the request read owns `requestsLanded`/`requestsError` (plus the shell's line for the
+    // workspace on screen). Refusing "the workspace" as one switch could not tell those two states apart.
     const refused = new Set<string>();
     const refusedRequests = new Set<string>();
     let streamListener: ((kind: string, storyId?: string) => void) | undefined;
@@ -153,7 +155,11 @@ function knowledgeHarness() {
 const frame = (storyId: string) => ({
     entries: surfaceFor(storyId),
     requests: requestsFor(storyId),
-    error: null
+    error: null,
+    // T6 correction — the requests route's own outcome. Both routes answered in this helper, so the list is LANDED
+    // (an empty list would still be landed) and the request pane may draw it.
+    requestsLanded: true,
+    requestsError: null
 });
 
 describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
@@ -165,7 +171,15 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
         // ("the desk does not know yet"); neither may be confused with `entries: {characters: [], …}`, which is the
         // verdict "this workspace knows nothing".
         expect(store.getSnapshot().workspaceKnowledge).toEqual({});
-        expect(UNREAD_WORKSPACE_KNOWLEDGE).toEqual({ entries: null, requests: [], error: null });
+        // T6 correction — the unread frame also says BOTH routes are unknown: `requestsLanded` false is what keeps a
+        // request pane on its pending line instead of inferring an empty queue from a route that never answered.
+        expect(UNREAD_WORKSPACE_KNOWLEDGE).toEqual({
+            entries: null,
+            requests: [],
+            error: null,
+            requestsLanded: false,
+            requestsError: null
+        });
     });
 
     it('reads both knowledge routes for the workspace the Author opens, and only that workspace', async () => {
@@ -300,7 +314,11 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
         expect(store.getSnapshot().workspaceKnowledge.s1).toEqual({
             entries: null,
             requests: requestsFor('s1'),
-            error: 'the knowledge route refused s1'
+            error: 'the knowledge route refused s1',
+            // T6 correction — the requests route answered even though the entries route refused: its own state is
+            // landed, and that is exactly the cross-state the Research Requests pane must be able to render.
+            requestsLanded: true,
+            requestsError: null
         });
         // THE OPEN'S OWN SUCCESS CLEARS THE SHELL'S LINE. The refusal did set it mid-flight (`refreshWorkspaceKnowledge`
         // writes `error` only for the workspace the Author is standing in), and `openStory` is a `mutate`, whose
@@ -335,7 +353,9 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
         expect(store.getSnapshot().workspaceKnowledge.s2).toEqual({
             entries: null,
             requests: requestsFor('s2'),
-            error: 'the knowledge route refused s2'
+            error: 'the knowledge route refused s2',
+            requestsLanded: true,
+            requestsError: null
         });
         expect(store.getSnapshot().error).toEqual(null);
         expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
@@ -355,6 +375,33 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
 
         // The frame goes back to the whole landed surface, error cleared — the pane stops offering a retry for a
         // read that has since answered.
+        expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
+    });
+
+    it('records the requests route as still in flight while the entries read has landed', async () => {
+        const { client, store } = knowledgeHarness();
+        const held = deferred<WorkspaceKnowledgeRequest[]>();
+
+        // Hold ONLY the requests route; the entries route answers normally. `openStory` awaits both, so the open is
+        // still pending while the frame is inspected — which is exactly the mid-flight frame a pane can be handed.
+        vi.mocked(client.listKnowledgeRequests).mockImplementationOnce(() => held.promise);
+
+        const opening = store.openStory('s1');
+        await flush();
+
+        const inFlight = store.getSnapshot().workspaceKnowledge.s1;
+
+        expect(inFlight?.entries).toEqual(surfaceFor('s1'));
+        // The request state is EXPLICITLY unknown: no rows, not landed, no refusal. A pane must show the pending line,
+        // never the empty queue, and it cannot borrow the entries read's success for the requests read's readiness.
+        expect(inFlight?.requests).toEqual([]);
+        expect(inFlight?.requestsLanded).toEqual(false);
+        expect(inFlight?.requestsError).toEqual(null);
+
+        held.resolve(requestsFor('s1'));
+        await opening;
+        await flush();
+
         expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
     });
 
@@ -674,11 +721,42 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
         await flush();
 
         // Two routes, two honest answers: the rows the workspace knows are NOT voided by a failure to list the
-        // research the Author pressed, and the frame's `error` slot — which the pane prints OVER the entry list —
-        // stays clean so the rows keep rendering. The request refusal rides the shell's one line (L-13).
+        // research the Author pressed, and the frame's `error` slot — which the shelf panes print OVER the entry
+        // list — stays clean so the rows keep rendering. T6 correction: the request refusal has its OWN state in the
+        // frame, so the Research Requests pane can print the real sentence over the rows an earlier read delivered
+        // (those rows stay — the failure is about the latest read, not about what the workspace knows).
         expect(store.getSnapshot().workspaceKnowledge.s1?.entries).toEqual(surfaceFor('s1'));
         expect(store.getSnapshot().workspaceKnowledge.s1?.error).toEqual(null);
+        expect(store.getSnapshot().workspaceKnowledge.s1?.requestsError).toEqual(
+            'the request route refused s1'
+        );
+        // The last requests read did not answer, so the pane may not claim an empty or current queue.
+        expect(store.getSnapshot().workspaceKnowledge.s1?.requestsLanded).toEqual(false);
+        // ...and the rows the last GOOD read delivered are still on the frame.
+        expect(store.getSnapshot().workspaceKnowledge.s1?.requests).toEqual(requestsFor('s1'));
+        // The shell's one line still names the refusal for the workspace on screen.
         expect(store.getSnapshot().error).toEqual('the request route refused s1');
+    });
+
+    it('clears a request refusal on the next successful requests read', async () => {
+        const { store, refusedRequests } = knowledgeHarness();
+
+        refusedRequests.add('s1');
+        await store.openStory('s1');
+        await flush();
+
+        expect(store.getSnapshot().workspaceKnowledge.s1?.requestsError).toEqual(
+            'the request route refused s1'
+        );
+
+        refusedRequests.delete('s1');
+        await store.readWorkspaceKnowledge('s1');
+        await flush();
+
+        // A success is the proof the queue is current again: the request error clears and the frame is exactly the
+        // both-landed frame. (The shell's one-line `error` is cleared by a successful MUTATE, not by a plain re-read —
+        // the same rule every cached refusal follows, pinned in `state.knowledge.test.ts`'s entries-refusal case.)
+        expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
     });
 
     it('re-reads the active workspace on reload, and none when the desk is on the create screen', async () => {

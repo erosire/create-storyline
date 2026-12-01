@@ -27,6 +27,9 @@ import { ItemsPane } from './ItemsPane';
 import { LocationsPane } from './LocationsPane';
 // T11 — the fourth shelf, on the same shared renderer as its three siblings.
 import { SkillsPane } from './SkillsPane';
+// T6 (2026-12-01) — the cross-kind request list's own destination under Knowledge. It is the same `knowledge` frame
+// the shelves read, and the same `KnowledgeRequestList` renderer that used to be mounted inside every shelf.
+import { ResearchRequestsPane } from './knowledge-pane';
 import { CompletionPrompt } from './CompletionPrompt';
 import { GoalPanel } from './GoalPanel';
 import { PlotlineChapters } from './PlotlineChapters';
@@ -61,6 +64,9 @@ import {
     phraseSurfaceSpec,
     phraseSpecFor,
     recommendedRevisionId,
+    // T6 (2026-12-01) — the cross-kind Research destination, so a catalog row keyed `research-requests` cannot make
+    // this view grow a phrase's findings/requirements panels under a requests list.
+    researchSpecFor,
     selectionExists,
     summaryGroupFocus,
     summaryReadyForReview,
@@ -322,7 +328,10 @@ export function StoryView({
     // a findings section addressed to a lane the loop never signs off. A stale `?panel=world-bible` therefore resolves
     // to no phrase pane at all, exactly as a retired folder key does. Declared AFTER `seedOpen` on purpose: the Seed
     // leaf owns the content area whatever the panel, and both route flags defer to it.
-    const activePhraseSpec = phraseSpecFor(active.panel);
+    // T6 (2026-12-01) — AND THE RESEARCH REQUESTS PANEL IS NOT A PHRASE, even if a catalog row happens to spell its key.
+    // The lookup is gated first so a requests list can never grow a phrase's findings and Requirements blocks; the
+    // panel key is a destination, and `StoryPhraseKey`'s open `(string & {})` arm means only this guard can say so.
+    const activePhraseSpec = researchSpecFor(active.panel) === undefined ? phraseSpecFor(active.panel) : undefined;
     // T4 (AC1c) — every PHRASE pane lists its own findings, and only its own: presets and customs alike,
     // overview and addressed child alike (a group row is still Summary-phrase business). The Seed leaf and
     // the knowledge panes are not phrase work surfaces, so they get no list.
@@ -569,6 +578,16 @@ export function StoryView({
                         selectedRef={active.ref}
                         onSelect={onSelect}
                     />
+                ) : null}
+                {/* T6 (2026-12-01) — THE CROSS-KIND RESEARCH REQUESTS DESTINATION. It reads the same workspace frame the
+                    shelves read, but from the REQUESTS route's own slice: `requests` arrives from
+                    `GET /knowledge/requests`, which `state.ts:refreshKnowledgeRequests` lands (or refuses) independently
+                    of the entries read. It is NOT a fifth shelf: no `actions`, no directive footer, no kind — the list is
+                    the whole surface, and its rows navigate by exact `(kind, id)` through the same `onSelect`. A
+                    selection with no ref is the whole list; a ref would fall back to the same selection because
+                    `selectionExists` accepts a ref-less panel, and this pane never filters by one. */}
+                {active.panel === 'research-requests' ? (
+                    <ResearchRequestsPane knowledge={knowledge} onSelect={onSelect} />
                 ) : null}
 
                 {active.panel === 'plotlines' && !seedOpen ? (

@@ -219,9 +219,10 @@ describe('StoryView — the headings the rail’s numbering has to agree with (T
         // and still not a signed phrase (WORKSPACE, 2026-11-29 — the badge used to say "workspace knowledge", which
         // after the upgrade is ambiguous in the wrong direction: it could be read as the desk's shared shelf).
         expect(container.querySelector('.sv-pane-badge')?.textContent).toContain("this workspace's knowledge");
-        // The Researcher request is the shell bar's press now: the pane keeps the requests list and carries no
-        // in-pane "Ask the Researcher" form with a kind selector.
-        expect(container.querySelector('[data-testid="knowledge-requests"]')).toBeTruthy();
+        // The Researcher request is the shell bar's press now, and T6 (2026-12-01) moved the cross-kind request list
+        // to its own Knowledge destination: a shelf pane no longer repeats the queue, and it carries no in-pane
+        // "Ask the Researcher" form with a kind selector either.
+        expect(container.querySelector('[data-testid="knowledge-requests"]')).toBeNull();
         expect(container.querySelector('[data-testid="knowledge-request-form"]')).toBeNull();
         expect(container.querySelector('[data-testid="knowledge-request-kind"]')).toBeNull();
     });

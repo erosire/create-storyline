@@ -25,6 +25,9 @@ import {
     // three-row WORKSPACE section (Characters / Locations / Items), and its keys come from the wire's own
     // category list rather than being hand-listed here.
     STORY_KNOWLEDGE,
+    // T6 (2026-12-01) — the cross-kind destination under the same heading, and its panel lookup. It is a SEPARATE
+    // table because it is not a wire knowledge kind; the tests below keep that separation pinned.
+    STORY_RESEARCH,
     attentionFor,
     directiveFocus,
     // T-W4 — Phrase ②'s rail model: its ref prefix, its entry rows, and the two predicates the rail's marks
@@ -50,9 +53,11 @@ import {
     knowledgeEntries,
     knowledgeEntryById,
     knowledgeReadLanded,
-    knowledgeSpecFor
+    knowledgeSpecFor,
+    // T6 (2026-12-01) — the panel lookup the title and the directive bar resolve the destination through.
+    researchSpecFor
 } from './story-nav';
-import type { PlotlineRailEntry } from './story-nav';
+import type { PlotlineRailEntry, StorySelection } from './story-nav';
 import { groupSignOffBlockers, lockCheck } from './story-contract';
 import {
     fixtureGoal,
@@ -1050,6 +1055,34 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         expect(
             selectionTitle(view, { panel: 'items', ref: 'kn-item-bell' }, fixtureKnowledgeFrame({ entries: null }))
         ).toBe('Items');
+    });
+
+    // T6 (2026-12-01) — THE CROSS-KIND RESEARCH DESTINATION IS A PANEL, NOT A KNOWLEDGE KIND. The rail's four
+    // shelves stay exactly `STORY_KNOWLEDGE`; the fifth row is its own table; its title is its row's words; and its
+    // directive is the truthful generic Editor focus — no `knowledge` field, so the bar can never file a request with
+    // an invalid kind or silently default the view to whichever shelf branch ran first.
+    it('titles and addresses the Research Requests destination without inventing a knowledge kind', () => {
+        const view = fixtureView();
+        const selection: StorySelection = { panel: 'research-requests' };
+
+        expect(STORY_KNOWLEDGE.map((row) => row.key)).toEqual(['characters', 'locations', 'items', 'skills']);
+        expect(STORY_RESEARCH).toEqual([{ key: 'research-requests', title: 'Research Requests' }]);
+        expect(researchSpecFor('research-requests')).toEqual({ key: 'research-requests', title: 'Research Requests' });
+        expect(researchSpecFor('characters')).toBeUndefined();
+        // The four-kind lookup is the WIRE's list and does NOT grow the destination: that separation is what keeps a
+        // request from ever being posted under a kind the server has no shelf for.
+        expect(knowledgeSpecFor('research-requests')).toBeUndefined();
+
+        expect(selectionTitle(view, selection)).toBe('Research Requests');
+        // No ref: the pane is the whole queue, and the stale-ref guard accepts a ref-less selection.
+        expect(selectionExists(view, selection)).toBe(true);
+
+        expect(directiveFocus(view, selection)).toEqual({
+            label: 'Research Requests → Editor',
+            target: 'the workspace’s own research requests',
+            placeholder: 'e.g. research what the next chapter needs · leave the settled shelves alone',
+            refs: []
+        });
     });
 
     // T2/T11 — the WORKSPACE knowledge model in one place: the rules the rail and the panes

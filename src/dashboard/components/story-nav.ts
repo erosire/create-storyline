@@ -171,15 +171,47 @@ export type StoryFolderKey = 'settings';
 export type StoryKnowledgeKey = 'characters' | 'locations' | 'items' | 'skills';
 
 /**
+ * T6 (2026-12-01) — THE CROSS-KIND RESEARCH DESTINATION under the rail's Knowledge heading.
+ *
+ * WHY IT IS NOT A `StoryKnowledgeKey`. That union is the WIRE's four kinds (`WORKSPACE_KNOWLEDGE_CATEGORIES`), and
+ * every consumer of it — the shelf panes, `knowledgeRequestCopy`, the directive bar's `knowledge` routing, the
+ * `POST /knowledge/requests` body — expects a value the server accepts. A request list is not a shelf: it spans all
+ * four kinds, it is answered by reading `knowledge.requests`, and no server route takes a `research-requests` kind.
+ * Keeping it OFF `StoryKnowledgeKey` is what stops the view from ever filing a request with an invalid kind or
+ * defaulting to a shelf it does not own.
+ */
+export type StoryResearchKey = 'research-requests';
+
+/** One cross-kind destination under the rail's Knowledge heading: the panel key, and the title it shows. */
+export interface StoryResearchSpec {
+    key: StoryResearchKey;
+    title: string;
+}
+
+/**
+ * The rail's Knowledge section, beyond the four wire kinds: ONE row for every research request the workspace has
+ * filed, in every shelf and every state.
+ *
+ * WHY IT LIVES IN `story-nav.ts` AND NOT IN THE COMPONENT. The rail's row, `selectionTitle` and the directive bar's
+ * sentence all need the same words, and the rail's own rule (see `CrewPanel`'s note at `story-nav.ts:72-75`) is that
+ * a renamed section must not leave another surface printing the old name.
+ */
+export const STORY_RESEARCH: readonly StoryResearchSpec[] = [
+    { key: 'research-requests', title: 'Research Requests' }
+];
+
+/**
  * U-25 — every panel the content area can open: the phrases, the folders that support them, and the
  * workspace knowledge subdirectories.
  *
  * THE SEED IS NO LONGER A PANEL OF ITS OWN. It used to be a legacy leaf (`'seed'`) pinned above the phrases, which
  * was the rail claiming one Seed for the whole Story. Each Phrase has its own Seed — Phrase ①'s is `story.idea`,
  * Phrase ②'s is the text it was started from — so the Seed is a CHILD of a phrase, addressed by the synthetic ref
- * in {@link phraseSeedRef} on the phrase's own panel. A panel is therefore a phrase, a folder or a knowledge pane.
+ * in {@link phraseSeedRef} on the phrase's own panel. A panel is therefore a phrase, a folder, a knowledge pane or
+ * the cross-kind research list (T6, 2026-12-01 — see {@link StoryResearchKey} for why that last one is a panel but
+ * not a knowledge KIND).
  */
-export type StoryPanelKey = StoryPhraseKey | StoryFolderKey | StoryKnowledgeKey;
+export type StoryPanelKey = StoryPhraseKey | StoryFolderKey | StoryKnowledgeKey | StoryResearchKey;
 
 /**
  * What the content area is showing. `ref` names one entry inside a phrase (the phrase's Seed, a cast member, a
@@ -1812,6 +1844,17 @@ export function knowledgeSpecFor(panel: StoryPanelKey): StoryKnowledgeSpec | und
     return STORY_KNOWLEDGE.find((candidate) => candidate.key === panel);
 }
 
+/**
+ * T6 (2026-12-01) — the cross-kind Research destination a panel key addresses, or `undefined`.
+ *
+ * The twin of {@link knowledgeSpecFor}: the rail draws its rows from {@link STORY_RESEARCH}, while `selectionTitle`
+ * and the directive bar resolve a panel key through this lookup, so the row's words and the title above the pane it
+ * opens are one string.
+ */
+export function researchSpecFor(panel: StoryPanelKey): StoryResearchSpec | undefined {
+    return STORY_RESEARCH.find((candidate) => candidate.key === panel);
+}
+
 export function plotlinesInOrder(view: StoryViewData): Plotline[] {
     return [...view.plotlines].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
 }
@@ -1867,6 +1910,14 @@ export function selectionTitle(
      */
     catalog?: PhraseCatalogEntry[] | null
 ): string {
+    // T6 (2026-12-01) — THE CROSS-KIND RESEARCH DESTINATION TITLES ITSELF FIRST. It is checked before the phrase
+    // lookup because `StoryPhraseKey` carries arbitrary custom keys (`| (string & {})`) and a catalog row keyed
+    // `research-requests` would otherwise let `phraseSurfaceSpec` claim a panel that is not a phrase — the desk would
+    // print a phrase title over a requests list. One row, one title, and no request kind is ever implied.
+    const researchSpec = researchSpecFor(selection.panel);
+
+    if (researchSpec !== undefined) return researchSpec.title;
+
     // `ALL_STORY_PHRASES` first — via `phraseSpecFor`, so a key the preset list has no row for resolves
     // against the catalog and a key NEITHER knows still titles itself by its key. A later phase can hand
     // this selection in directly, and a title that fell through to "The story" would be a lie about what is
@@ -2492,6 +2543,30 @@ export type DirectiveFocusView = Pick<StoryViewData, 'story' | 'summary' | 'plot
 
 /** The focus the directive bar should show for the rail's current selection. */
 export function directiveFocus(view: DirectiveFocusView, selection: StorySelection): DirectiveFocus {
+    // T6 (2026-12-01) — THE RESEARCH REQUESTS VIEW HAS NO SINGLE KNOWLEDGE KIND, so its bar is the truthful generic
+    // Editor focus rather than a request for one shelf. The rules that make this the honest answer, and not a
+    // placeholder:
+    //   - NO `knowledge` FIELD. The bar routes a `knowledge` focus to `POST /knowledge/requests`, and that route takes
+    //     a wire kind (`characters`/`locations`/`items`/`skills`); this view spans all four, so there is no valid kind
+    //     to send and the bar must not file a request nobody asked for. It also must NOT fall through to the shelf
+    //     branches below, which would silently default the view to whichever kind the branch order reached first —
+    //     the "Location Request" lie this branch exists to prevent.
+    //   - NO REFS. The list is not one artifact row, and a directive that named every request id would be addressed to
+    //     rows the Editor does not rewrite. The sentence the Author types goes to this Story's Editor as a plain
+    //     direction, which is what the bar does on any view with no narrower target.
+    // Checked FIRST: `StoryPhraseKey` accepts arbitrary keys, so a catalog row keyed `research-requests` would
+    // otherwise let the custom-phrase branch near the foot of this function claim the view.
+    const researchSpec = researchSpecFor(selection.panel);
+
+    if (researchSpec !== undefined) {
+        return {
+            label: `${researchSpec.title} → Editor`,
+            target: 'the workspace’s own research requests',
+            placeholder: 'e.g. research what the next chapter needs · leave the settled shelves alone',
+            refs: []
+        };
+    }
+
     // U-25 — THE SEED IS A PHRASE CHILD, AND THE SENTENCE DEPENDS ON WHICH PHRASE. Checked BEFORE the phrase
     // branches below, because a Seed ref rides a phrase panel: left to them, a Phrase ① Seed would read as "the
     // Summary" (the group-fallback clause at the end of that branch) and a Phrase ② Seed as "the plotline set".

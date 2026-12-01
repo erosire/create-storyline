@@ -137,7 +137,15 @@ describe('the desk — the workspace ships three phrase kinds (WORKSPACE)', () =
         // WHAT THE RAIL DOES OFFER besides the phrases: the workspace's three knowledge directories. The retired
         // folders (Continuity, Ideas, Digest) are not in the list, and neither is Settings — it is the gear on the
         // workspace row now (WORKSPACE SETTINGS, 2026-11-30), outside the rail.
-        expect(railOtherNames(container)).toEqual(['Characters', 'Locations', 'Items', 'Skills']);
+        // T6 (2026-12-01) — the four shelves and the cross-kind destination under the Knowledge heading. The row is
+        // not a phrase, so it prints with the other non-phrase rows; its selection opens the request list.
+        expect(railOtherNames(container)).toEqual([
+            'Characters',
+            'Locations',
+            'Items',
+            'Skills',
+            'Research Requests'
+        ]);
     });
 
     it('addresses the directive bar at the phrase the rail is standing on, in each kind’s own words', async () => {

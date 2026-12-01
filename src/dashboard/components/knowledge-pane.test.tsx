@@ -1,16 +1,18 @@
 // T11 — THE STRUCTURED KNOWLEDGE PANE, pinned where the Author reads it.
 //
 // This suite is deliberately about the RECORD, not the rail: field order, every JSON arm, citations,
-// typed links and their derived inverse, the two-step delete, and the requests list's exact-target
-// navigation. The rail's entity children are pinned in `StoryOutline.test.tsx` and the whole desk's
-// wiring in `StorylineApp.knowledge.test.tsx`; this file is the renderer's own contract.
+// typed links and their derived inverse, the two-step delete, the character dialogue block (T6), and the
+// standalone Research Requests destination's own read states (`requestsLanded`/`requestsError`, T6
+// correction 2026-12-01) with its exact-target navigation. The rail's entity children are pinned in
+// `StoryOutline.test.tsx` and the whole desk's wiring in `StorylineApp.knowledge.test.tsx`; this file is
+// the renderer's own contract.
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { WorkspaceKnowledgeCategory } from '../../types';
-import { fixtureActions, fixtureKnowledgeEntries, fixtureKnowledgeFrame } from '../testing/story-fixtures';
+import { fixtureActions, fixtureKnowledgeEntries, fixtureKnowledgeFrame, fixtureKnowledgeRequests } from '../testing/story-fixtures';
 import { resolveKnowledgeTarget } from '../knowledge-links';
-import { KnowledgePane, KnowledgeRequestList } from './knowledge-pane';
+import { KnowledgePane, KnowledgeRequestList, ResearchRequestsPane } from './knowledge-pane';
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -425,5 +427,361 @@ describe('the Knowledge pane — requests navigate by exact target (T11)', () =>
         expect(missing.tagName).toBe('SPAN');
         expect(missing.getAttribute('data-state')).toBe('missing');
         expect(missing.textContent).toBe('→ kn-item-ledger — unavailable');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// T6 (2026-12-01) — THE STANDALONE RESEARCH REQUESTS DESTINATION
+//
+// The queue moved out of the four shelf panes and onto one rail destination. The list itself is pinned above
+// (`KnowledgeRequestList`); this block pins the PANE that hosts it: the heading the rail row names, the same rows in
+// the same order, and the unread frame that must not be painted as "Nothing requested yet".
+// ---------------------------------------------------------------------------
+describe('the Research Requests destination (T6)', () => {
+    it('renders the cross-kind queue and keeps its exact-address links navigable', () => {
+        const onSelect = vi.fn();
+
+        render(<ResearchRequestsPane knowledge={fixtureKnowledgeFrame()} onSelect={onSelect} />);
+
+        expect(screen.getByRole('region', { name: 'Research Requests' })).toBeTruthy();
+        expect(screen.getByTestId('knowledge-requests-pane').getAttribute('data-requests-state')).toBe('landed');
+        expect(
+            Array.from(document.querySelectorAll<HTMLElement>('.kn-request')).map((row) => row.getAttribute('data-testid'))
+        ).toEqual(fixtureKnowledgeRequests().map((request) => `knowledge-request-${request.id}`));
+
+        fireEvent.click(screen.getByTestId('knowledge-request-entry-kreq-bell'));
+
+        expect(onSelect).toHaveBeenCalledWith({ panel: 'items', ref: 'kn-item-bell' });
+    });
+
+    it('says the requests read is in flight instead of claiming an empty queue', () => {
+        // Entries LANDED, requests still unknown: the old inference from `entries` would have printed the empty state
+        // here. The request route's own state says pending, and that is the only sentence the pane may print.
+        render(
+            <ResearchRequestsPane
+                knowledge={fixtureKnowledgeFrame({ requests: [], requestsLanded: false, requestsError: null })}
+            />
+        );
+
+        expect(screen.getByTestId('knowledge-requests-pane').getAttribute('data-requests-state')).toBe('pending');
+        expect(screen.getByTestId('knowledge-requests-pending').textContent).toBe(
+            'reading the workspace’s research requests…'
+        );
+        // No list, and therefore no "Nothing requested yet" claim over a read the desk never saw.
+        expect(screen.queryByTestId('knowledge-requests')).toBeNull();
+        expect(screen.queryByTestId('knowledge-requests-empty')).toBeNull();
+    });
+
+    it('prints the request route’s sentence when that read refused, with the entries landed', () => {
+        render(
+            <ResearchRequestsPane
+                knowledge={fixtureKnowledgeFrame({
+                    // Entries landed and requests stale/empty: only the REQUEST state may decide what this pane says.
+                    requests: [],
+                    requestsLanded: false,
+                    requestsError: 'the request route refused: 503'
+                })}
+            />
+        );
+
+        expect(screen.getByTestId('knowledge-requests-pane').getAttribute('data-requests-state')).toBe('refused');
+        expect(screen.getByTestId('knowledge-requests-error').textContent).toBe(
+            'Research requests unread: the request route refused: 503'
+        );
+        expect(screen.queryByTestId('knowledge-requests-pending')).toBeNull();
+        expect(screen.queryByTestId('knowledge-requests')).toBeNull();
+        expect(screen.queryByTestId('knowledge-requests-empty')).toBeNull();
+    });
+
+    it('shows the request rows when the ENTRIES route refused, because that is a different route', () => {
+        // THE CROSS-STATE THE OLD PANE GOT WRONG (`state.knowledge.test.ts` pins it): entries refused, requests
+        // answered. The request list is intact and must render; the entries refusal belongs to the shelf panes.
+        render(
+            <ResearchRequestsPane
+                knowledge={fixtureKnowledgeFrame({
+                    entries: null,
+                    error: 'the knowledge route refused s1',
+                    requests: fixtureKnowledgeRequests(),
+                    requestsLanded: true,
+                    requestsError: null
+                })}
+            />
+        );
+
+        expect(screen.getByTestId('knowledge-requests-pane').getAttribute('data-requests-state')).toBe('landed');
+        expect(screen.queryByTestId('knowledge-requests-error')).toBeNull();
+        expect(screen.queryByTestId('knowledge-requests-pending')).toBeNull();
+        expect(
+            Array.from(document.querySelectorAll<HTMLElement>('.kn-request')).map((row) => row.getAttribute('data-testid'))
+        ).toEqual(fixtureKnowledgeRequests().map((request) => `knowledge-request-${request.id}`));
+    });
+
+    it('shows the request refusal even with rows from an earlier read still on the frame', () => {
+        // The failure is about the LATEST read, not about the rows an earlier one delivered. The pane says the queue
+        // is unread rather than presenting stale rows as current; the rows stay on the frame for the next good read.
+        render(
+            <ResearchRequestsPane
+                knowledge={fixtureKnowledgeFrame({
+                    entries: fixtureKnowledgeEntries(),
+                    requests: fixtureKnowledgeRequests(),
+                    requestsLanded: false,
+                    requestsError: 'the request route refused s1'
+                })}
+            />
+        );
+
+        expect(screen.getByTestId('knowledge-requests-error').textContent).toBe(
+            'Research requests unread: the request route refused s1'
+        );
+        expect(document.querySelectorAll('.kn-request')).toHaveLength(0);
+    });
+
+    it('shows the empty queue only after a successful empty requests read', () => {
+        render(<ResearchRequestsPane knowledge={fixtureKnowledgeFrame({ requests: [] })} />);
+
+        expect(screen.getByTestId('knowledge-requests-pane').getAttribute('data-requests-state')).toBe('landed');
+        expect(screen.getByTestId('knowledge-requests-empty')).toBeTruthy();
+        expect(screen.queryByTestId('knowledge-requests-pending')).toBeNull();
+        expect(screen.queryByTestId('knowledge-requests-error')).toBeNull();
+    });
+});
+
+// ---------------------------------------------------------------------------
+// T6 (2026-12-01) — THE SAMPLE DIALOGUE BLOCK
+//
+// `voice` is the style and `dialogue_sample_1..3` are the lines. The block quotes them in numeric order, labels each
+// line sourced/derived from its OWN field sources, and the generic field list never prints the samples again. The
+// legacy object arm is rendered as a deterministic key/value list rather than `[object Object]`; a character from
+// before the samples (the fixture's Hale) is untouched.
+// ---------------------------------------------------------------------------
+describe('the Knowledge pane — sample dialogue (T6)', () => {
+    const base = fixtureKnowledgeEntries();
+    const dialogueEntry = {
+        ...base.characters[0]!,
+        id: 'kn-char-dialogue',
+        name: 'Mira',
+        fields: [
+            // Sampling order is deliberately NOT the display order: `dialogue_sample_1` must sort before this one even
+            // though the wire carries it later. The block's order is numeric, never the fields array's order.
+            { key: 'dialogue_sample_2', value: 'The bell is not a warning. It is a bill.' },
+            { key: 'want', value: 'Wants the crossing closed.' },
+            {
+                key: 'dialogue_sample_1',
+                value: 'You’ll wait for the water, or you’ll wait for me.',
+                sources: [
+                    {
+                        url_or_title: 'Harbour Gauge Table 1911',
+                        claim: 'The 1911 gauge table records the flood year at the harbour mouth.',
+                        accessed_at: '2026-11-01T00:00:00.000Z'
+                    }
+                ]
+            },
+            { key: 'voice', value: 'Short, dry, answers in questions.' },
+            // A row written by an older build: an object sample. Printed, labelled, never unpacked as a second schema.
+            { key: 'dialogue_sample_3', value: { line: 'Third line', speaker: 'Mira' } }
+        ]
+    };
+
+    function renderDialogue() {
+        const frame = fixtureKnowledgeFrame({ entries: { ...base, characters: [dialogueEntry] } });
+
+        return render(
+            <KnowledgePane category="characters" knowledge={frame} actions={{}} selectedRef="kn-char-dialogue" />
+        );
+    }
+
+    it('quotes the samples in numeric order with sourced/derived evidence and the voice stated once', () => {
+        renderDialogue();
+
+        const block = screen.getByTestId('knowledge-dialogue-kn-char-dialogue');
+
+        expect(block.getAttribute('aria-label')).toBe('Sample dialogue');
+        expect(screen.getByTestId('knowledge-dialogue-count-kn-char-dialogue').textContent).toBe('3 lines');
+        expect(screen.getByTestId('knowledge-dialogue-voice-kn-char-dialogue').textContent).toBe(
+            'VoiceShort, dry, answers in questions.'
+        );
+
+        const lines = Array.from(block.querySelectorAll<HTMLElement>('.kn-dialogue-line')).map((line) => ({
+            id: line.getAttribute('data-testid'),
+            sample: line.getAttribute('data-sample'),
+            position: line.getAttribute('data-position'),
+            order: line.querySelector('.kn-dialogue-order')?.textContent,
+            text: line.querySelector('.kn-dialogue-text')?.textContent,
+            evidence: line.querySelector('.kn-dialogue-evidence')?.textContent,
+            state: line.getAttribute('data-source')
+        }));
+
+        // The sample keys sort numerically, while the TEST ID is keyed by the wire position (the duplicate-key guard).
+        expect(lines).toEqual([
+            {
+                id: 'knowledge-dialogue-line-kn-char-dialogue-2',
+                sample: '1',
+                position: '2',
+                order: '1',
+                text: '“You’ll wait for the water, or you’ll wait for me.”',
+                evidence: 'sourced',
+                state: 'sourced'
+            },
+            {
+                id: 'knowledge-dialogue-line-kn-char-dialogue-0',
+                sample: '2',
+                position: '0',
+                order: '2',
+                text: '“The bell is not a warning. It is a bill.”',
+                evidence: 'derived',
+                state: 'derived'
+            },
+            {
+                id: 'knowledge-dialogue-line-kn-char-dialogue-4',
+                sample: '3',
+                position: '4',
+                order: '3',
+                text: 'LineThird lineSpeakerMira',
+                evidence: 'derived',
+                state: 'derived'
+            }
+        ]);
+
+        // The sourced line prints the citation under itself, through the same title/claim row the fields use.
+        expect(screen.getByTestId('knowledge-dialogue-sources-kn-char-dialogue-2').textContent).toContain(
+            'Harbour Gauge Table 1911'
+        );
+        expect(screen.getByTestId('knowledge-dialogue-sources-kn-char-dialogue-2').textContent).toContain(
+            'The 1911 gauge table records the flood year at the harbour mouth.'
+        );
+        expect(screen.queryByTestId('knowledge-dialogue-sources-kn-char-dialogue-0')).toBeNull();
+        // No `[object Object]` anywhere, including the legacy object sample.
+        expect(block.textContent).not.toContain('[object Object]');
+    });
+
+    it('never repeats the samples as generic fields, and keeps an old character card unchanged', () => {
+        renderDialogue();
+
+        const card = screen.getByTestId('knowledge-entry-kn-char-dialogue');
+
+        // `voice` and the three samples are the block's; the generic field list keeps only `want`.
+        expect(Array.from(card.querySelectorAll<HTMLElement>('.kn-field')).map((field) => field.dataset.fieldKey)).toEqual(
+            ['want']
+        );
+        expect(card.querySelector('[data-field-key="voice"]')).toBeNull();
+        expect(card.querySelector('[data-testid="knowledge-fields-empty-kn-char-dialogue"]')).toBeNull();
+
+        // AN OLD ROW IS UNCHANGED: Hale carries `voice` and no samples, so she has no dialogue block and keeps her
+        // field list exactly as the first test in this file pins it.
+        const { unmount } = render(
+            <KnowledgePane category="characters" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-char-hale" />
+        );
+
+        expect(screen.queryByTestId('knowledge-dialogue-kn-char-hale')).toBeNull();
+        expect(screen.getByTestId('knowledge-entry-kn-char-hale').querySelector('[data-field-key="voice"]')).toBeTruthy();
+        unmount();
+    });
+
+    /**
+     * THE SERVER'S SLOT LIST, NOT "ANY NUMBER". `dialogue-fields.ts` recognizes exactly `dialogue_sample_1..3`
+     * (case-insensitively) and `voice` (through its lowercased key map). A fourth slot is ordinary data the runtime
+     * never reads as dialogue, so the desk may not promote it to a special line either; and a capitalised `Voice`
+     * must still be the style line, because the server's map would resolve it.
+     */
+    it('matches the server convention: case-insensitive keys, only samples 1..3', () => {
+        const entry = {
+            ...base.characters[0]!,
+            id: 'kn-char-convention',
+            name: 'Convention',
+            fields: [
+                { key: 'Voice', value: 'Dry, clipped.' },
+                { key: 'DIALOGUE_SAMPLE_1', value: 'First line.' },
+                { key: 'Dialogue_Sample_2', value: 'Second line.' },
+                // NOT a sample slot: it stays an ordinary field (the runtime ignores it as dialogue).
+                { key: 'dialogue_sample_4', value: 'Fourth slot is ordinary data.' }
+            ]
+        };
+
+        render(
+            <KnowledgePane
+                category="characters"
+                knowledge={fixtureKnowledgeFrame({ entries: { ...base, characters: [entry] } })}
+                actions={{}}
+                selectedRef="kn-char-convention"
+            />
+        );
+
+        const card = screen.getByTestId('knowledge-entry-kn-char-convention');
+        const block = screen.getByTestId('knowledge-dialogue-kn-char-convention');
+
+        // `Voice` is the style line, not a generic field repeated beside the block.
+        expect(screen.getByTestId('knowledge-dialogue-voice-kn-char-convention').textContent).toBe('VoiceDry, clipped.');
+        expect(card.querySelector('[data-field-key="Voice"]')).toBeNull();
+        // The two capitalised sample keys are sample lines, in numeric order.
+        expect(
+            Array.from(block.querySelectorAll<HTMLElement>('.kn-dialogue-line')).map((line) => ({
+                sample: line.getAttribute('data-sample'),
+                position: line.getAttribute('data-position'),
+                text: line.querySelector('.kn-dialogue-text')?.textContent
+            }))
+        ).toEqual([
+            { sample: '1', position: '1', text: '“First line.”' },
+            { sample: '2', position: '2', text: '“Second line.”' }
+        ]);
+        // `dialogue_sample_4` was NOT promoted: it is printed by the generic field list, under its wire key.
+        expect(card.querySelector('[data-field-key="dialogue_sample_4"]')?.textContent).toContain(
+            'Fourth slot is ordinary data.'
+        );
+        expect(card.querySelectorAll('.kn-dialogue-line')).toHaveLength(2);
+    });
+
+    /**
+     * DUPLICATE SAMPLE KEYS. Two fields can carry the same key (the wire preserves duplicates, and the desk must not
+     * silently merge them). Numbered by key they are two "1"s, so React keys and test ids must use the ORIGINAL wire
+     * position; otherwise one line replaces the other in the DOM and the test ids collide.
+     */
+    it('keeps two fields with the same sample key as two distinct rows', () => {
+        const entry = {
+            ...base.characters[0]!,
+            id: 'kn-char-duplicate',
+            name: 'Duplicate',
+            fields: [
+                { key: 'dialogue_sample_1', value: 'First take.' },
+                { key: 'Dialogue_Sample_1', value: 'Second take.' }
+            ]
+        };
+
+        render(
+            <KnowledgePane
+                category="characters"
+                knowledge={fixtureKnowledgeFrame({ entries: { ...base, characters: [entry] } })}
+                actions={{}}
+                selectedRef="kn-char-duplicate"
+            />
+        );
+
+        const lines = Array.from(
+            screen
+                .getByTestId('knowledge-dialogue-kn-char-duplicate')
+                .querySelectorAll<HTMLElement>('.kn-dialogue-line')
+        ).map((line) => ({
+            id: line.getAttribute('data-testid'),
+            sample: line.getAttribute('data-sample'),
+            position: line.getAttribute('data-position'),
+            text: line.querySelector('.kn-dialogue-text')?.textContent
+        }));
+
+        expect(lines).toEqual([
+            {
+                id: 'knowledge-dialogue-line-kn-char-duplicate-0',
+                sample: '1',
+                position: '0',
+                text: '“First take.”'
+            },
+            {
+                id: 'knowledge-dialogue-line-kn-char-duplicate-1',
+                sample: '1',
+                position: '1',
+                text: '“Second take.”'
+            }
+        ]);
+        // The test ids are unique even though both lines print the number 1.
+        expect(new Set(lines.map((line) => line.id)).size).toBe(2);
+        expect(screen.getByTestId('knowledge-dialogue-count-kn-char-duplicate').textContent).toBe('2 lines');
     });
 });

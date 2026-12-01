@@ -2237,15 +2237,13 @@
 /* THE KNOWLEDGE LIST IS A CHILD OF ITS HEADING (2026-11-30) — "Characters, Locations, Items should be nested below
    Knowledge". The list was already under the word in reading order; what it lacked was the rail's OWN nesting
    language, so three flat rows under a 10px uppercase heading read as three more top-level destinations. The step is
-   the phrase tree's step, to the pixel: 12px out, 8px of inner gutter, and the same guide line — the line is the part
-   that does the work, because it says "these rows hang off the thing above" even when the rail scrolls and the heading
-   has gone off screen. It rides the `<ul>`, so the line runs unbroken across all three rows; the row that belongs to
-   the section cannot be told apart from the one that does not. The Workspace list below keeps no step on purpose:
-   Settings is a destination of the whole workspace, not a child of the Knowledge heading. */
+   the phrase tree's step: 12px out, and the shelf's own disclosure chevron is what marks the rows as a child list
+   (T4, 2026-12-01 — the guide line these rows used to draw is gone, and the chevron sits where it was). It rides the
+   `<ul>`, so the whole list steps out from the heading together, and the row that belongs to the section cannot be
+   told apart from the one that does not. The Workspace list below keeps no step on purpose: Settings is a destination
+   of the whole workspace, not a child of the Knowledge heading. */
 .outline-folders--nested {
     margin-left: 12px;
-    padding-left: 8px;
-    border-left: 1px solid var(--line-strong);
 }
 
 /* THE RENAME TRIGGER — "label", one per STARTED instance row (WORKSPACE LABEL, 2026-11-30). It is a sibling of the
@@ -2340,17 +2338,27 @@
     background: var(--finished-bg);
 }
 
-/* T4 — a knowledge shelf is its navigation button plus its own hold, on ONE line. The button keeps the row's full
-   width minus the compact press; the press never shrinks and never overlaps the name. */
+/* T4 — a knowledge shelf is its own fold, navigation button and hold, on ONE line. The T11 disclosure LEADS the
+   line (left of the name), then the navigation button keeps the row's full width minus the compact presses; those
+   never shrink and never overlap the name. */
 .outline-folder-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 2px;
 }
 
 .outline-folder-row > .outline-item {
     flex: 1;
     min-width: 0;
+}
+
+/* T4 (2026-12-01) — the shelf's headcount, directly beside its title: `Characters (3)`. It is a separate span (the
+   row label stays `.outline-name`), muted so the number reads as data rather than as part of the name, and it sits
+   in the row's `.outline-label` wrapper so the name's own flex growth cannot push it to the far end. */
+.outline-count {
+    flex: none;
+    color: var(--muted);
+    font-size: 11px;
 }
 
 /* T11 — the shelf row is a block: its navigation row is the flex line (`outline-folder-row`) and its entity
@@ -2361,16 +2369,25 @@
     list-style: none;
 }
 
+/* T6 (2026-12-01) — THE RESEARCH REQUESTS ROW under the Knowledge heading. It is a plain destination, not a shelf: no
+   disclosure, no count, no hold, so it has no `.outline-folder` wrapper. The class exists only to keep the list item a
+   block in the same flex column the shelf rows sit in. */
+.outline-research {
+    display: block;
+    list-style: none;
+}
+
 .outline-disclosure {
     flex: 0 0 auto;
-    width: 18px;
+    width: 10px;
     padding: 0;
     border: 0;
     background: none;
     color: var(--muted);
     font: inherit;
-    font-size: 12px;
+    font-size: 9px;
     line-height: 1;
+    text-align: right;
     cursor: pointer;
 }
 

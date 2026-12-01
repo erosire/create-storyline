@@ -2,11 +2,18 @@
 //
 // WHY ONE RENDERER AND FOUR PANES. The product rule for this section is parity: whatever the
 // Characters sheet can do, the other shelves do too. Four hand-written panes are how one shelf
-// quietly keeps an affordance while another loses it, so the pane body, the structured entry card,
-// the links/backlinks blocks and the requests list all live here; `CharactersPane`/`LocationsPane`/
-// `ItemsPane`/`SkillsPane` pass a CATEGORY and nothing else. The category's words live in
-// `story-nav.ts`'s one copy table, and a kind the server adds joins `WORKSPACE_KNOWLEDGE_CATEGORIES`
-// or renders safely without a rewrite (unknown kinds degrade to humanized headings/rows).
+// quietly keeps an affordance while another loses it, so the pane body, the structured entry card and
+// the links/backlinks blocks all live here; `CharactersPane`/`LocationsPane`/`ItemsPane`/`SkillsPane`
+// pass a CATEGORY and nothing else. The category's words live in `story-nav.ts`'s one copy table, and a
+// kind the server adds joins `WORKSPACE_KNOWLEDGE_CATEGORIES` or renders safely without a rewrite
+// (unknown kinds degrade to humanized headings/rows).
+//
+// T6 (2026-12-01) — THE CROSS-KIND REQUEST LIST LIVES HERE TOO, BUT NOT IN THE SHELVES. The list is the
+// record of what the workspace ASKED, across every kind, and since T6 it is mounted ONCE by
+// `ResearchRequestsPane` at the rail's `Research Requests` destination; the four shelf panes no longer
+// repeat it. Its fulfilled rows navigate to the entry they produced when that entry is in the loaded
+// frame. The pane's read state is its own (`requestsLanded`/`requestsError`), because
+// `GET /knowledge/requests` is a different route from the shelf read.
 //
 // WHAT THE PANE RENDERS, IN ORDER. An entry is a structured record, not prose:
 //   · its name, summary, importance and attribution;
@@ -16,8 +23,8 @@
 //   · its typed `links`, resolved by the EXACT `(target_kind, target_id)` pair, and the derived
 //     backlinks scanned from the loaded frame (never a persisted backlink field);
 //   · per-entity Export and a two-step Delete.
-// The requests list is the record of what the workspace ASKED, across every kind, and its fulfilled
-// rows navigate to the entry they produced when that entry is in the loaded frame.
+// The character dialogue block (voice + `dialogue_sample_1..3`) is a card section of its own; the
+// samples are never repeated as generic fields.
 //
 // WHAT THE PANE NEVER DOES. It never edits a row, never optimistically deletes one, and never
 // resolves a link by name. A missing target is printed WITH its id and is not clickable; a target
@@ -35,11 +42,19 @@ import type {
 } from '../../types';
 import type { WorkspaceKnowledgeFrame } from '../api';
 import { downloadKnowledgeExport, buildCharacterKnowledgeExport, buildWorkspaceKnowledgeExport } from '../knowledge-export';
-import { humanizeKnowledgeKey, knowledgeBacklinks, orderedKnowledgeFields, resolveKnowledgeTarget } from '../knowledge-links';
+import {
+    dialogueSampleFields,
+    dialogueVoiceField,
+    humanizeKnowledgeKey,
+    isDialogueSampleKey,
+    knowledgeBacklinks,
+    orderedKnowledgeFields,
+    resolveKnowledgeTarget
+} from '../knowledge-links';
 import type { StoryActions } from './story-contract';
 import { ConfirmButton } from './story-phase-controls';
 import type { StorySelection } from './story-nav';
-import { knowledgeCategoryTitle, knowledgeEntries } from './story-nav';
+import { knowledgeCategoryTitle, knowledgeEntries, researchSpecFor } from './story-nav';
 
 /**
  * The words each shelf shows, in one table so the four panes cannot drift.
@@ -191,11 +206,33 @@ function KnowledgeSourceRow({ source }: { source: KnowledgeSource }) {
     );
 }
 
-/** One entry's fields, their values and their citations, in the desk's deterministic order. */
-function KnowledgeFields({ entry }: { entry: WorkspaceKnowledgeEntry }) {
-    const fields = orderedKnowledgeFields(entry);
+/**
+ * One entry's fields, their values and their citations, in the desk's deterministic order.
+ *
+ * T6 (2026-12-01) — THE DIALOGUE SAMPLES ARE NOT GENERIC FIELDS. `dialogue_sample_1..3` are strings the card's
+ * `Sample dialogue` block renders (quoted, numbered, with their evidence labels), so printing them again here would
+ * show every spoken line twice — once as prose and once as a raw JSON row. They are filtered out unconditionally; a
+ * row that carries nothing else still renders the dialogue block and no "No fields recorded" claim (the caller says
+ * `dialogueShown`). `voice` joins the block only when samples exist, because the block is where voice is the STYLE of
+ * those lines; a voice-only character from before the samples keeps the field exactly where it always was.
+ */
+function KnowledgeFields({
+    entry,
+    dialogueShown = false
+}: {
+    entry: WorkspaceKnowledgeEntry;
+    /** True when the card renders a `Sample dialogue` block, which already carries `voice` and the samples. */
+    dialogueShown?: boolean;
+}) {
+    const fields = orderedKnowledgeFields(entry)
+        .filter((field) => !isDialogueSampleKey(field.key))
+        .filter((field) => !(dialogueShown && String(field.key).trim().toLowerCase() === 'voice'));
 
+    // A character with samples and no other facts is not "fields-less": the dialogue IS its facts, and the block
+    // under this list prints them. The empty message survives for the genuinely empty (and pre-sample) rows.
     if (fields.length === 0) {
+        if (dialogueShown) return null;
+
         return (
             <p className="kn-card-empty-fields" data-testid={`knowledge-fields-empty-${entry.id}`}>
                 No fields recorded for this entry yet.
@@ -221,6 +258,118 @@ function KnowledgeFields({ entry }: { entry: WorkspaceKnowledgeEntry }) {
                 </div>
             ))}
         </dl>
+    );
+}
+
+/**
+ * T6 (2026-12-01) — THE SAMPLE DIALOGUE BLOCK, for a character (or any row) whose fields carry `dialogue_sample_N`.
+ *
+ * WHY IT EXISTS AT ALL. The Author asked for character knowledge to read like a character: "sample dialog style,
+ * adjusted to them if they are new character or if they existing character". The wire already carries that — `voice`
+ * is the style and `dialogue_sample_1..3` are short lines — but as generic fields they read as three more JSON values.
+ * This block presents them as what they are: the voice stated once, then a numbered list of quoted lines.
+ *
+ * THE EVIDENCE LABEL IS THE HONEST HALF (agreed contract with the wire wave): a sample with explicit field-level
+ * `sources` says `sourced`; a sample with none says `derived`, because the desk cannot claim research it was not
+ * handed. The label is per line, never on the block: one line of a sample set may be cited and the next invented, and a
+ * block-level word would flatten that difference. Sources print through the SAME `KnowledgeSourceRow` the fields use,
+ * so a title/claim/accessed triple reads identically everywhere.
+ *
+ * LEGACY OBJECT VALUES ARE PRINTED, NOT REINTERPRETED. The agreed contract stores samples as strings; a row written by
+ * an older build may carry an object. It goes through `KnowledgeValue` (a deterministic key/value list — never
+ * `[object Object]`), keeps its derived/sourced label, and is NOT treated as a second schema (`{line, source}` is not
+ * unpacked, because that would invent a contract the wire never agreed to). Only a string is wrapped in the quotation
+ * marks, and the marks are typographic (`“…”`) so a sample that itself contains a quote still reads.
+ */
+function KnowledgeDialogue({ entry }: { entry: WorkspaceKnowledgeEntry }) {
+    const samples = dialogueSampleFields(entry);
+    const voice = dialogueVoiceField(entry);
+
+    return (
+        <section className="kn-dialogue" data-testid={`knowledge-dialogue-${entry.id}`} aria-label="Sample dialogue">
+            <h5 className="kn-dialogue-title">
+                <span className="kn-dialogue-heading">Sample dialogue</span>
+                {/* The count is data ABOUT the lines, not part of the heading: a screen reader hears "Sample
+                    dialogue, 3 lines" once, and the number is the same one the ordered list shows. */}
+                <span className="kn-dialogue-count" data-testid={`knowledge-dialogue-count-${entry.id}`}>
+                    {samples.length === 1 ? '1 line' : `${samples.length} lines`}
+                </span>
+            </h5>
+
+            {voice === undefined ? null : (
+                <div className="kn-dialogue-voice" data-testid={`knowledge-dialogue-voice-${entry.id}`}>
+                    <span className="kn-dialogue-voice-key">Voice</span>
+                    <span className="kn-dialogue-voice-value">
+                        <KnowledgeValue value={voice.value} />
+                    </span>
+                    {Array.isArray(voice.sources) && voice.sources.length > 0 ? (
+                        <ul className="kn-sources" data-testid={`knowledge-dialogue-voice-sources-${entry.id}`}>
+                            {voice.sources.map((source, sourceIndex) => (
+                                <KnowledgeSourceRow key={`${source.url_or_title}:${sourceIndex}`} source={source} />
+                            ))}
+                        </ul>
+                    ) : null}
+                </div>
+            )}
+
+            <ol className="kn-dialogue-lines">
+                {samples.map(({ field, index, position }) => {
+                    const sources = Array.isArray(field.sources) ? field.sources : [];
+                    const sourced = sources.length > 0;
+                    // The sample's own number, not the list position: `dialogue_sample_2` alone still reads as 2, so
+                    // dropping or inserting a key on the wire cannot renumber the lines that survived it.
+                    const quoted = typeof field.value === 'string';
+
+                    return (
+                        <li
+                            className="kn-dialogue-line"
+                            // The POSITION is what makes duplicate `dialogue_sample_1` fields two React nodes (and two
+                            // test ids); the display number stays the key's own suffix.
+                            key={`${field.key}:${position}`}
+                            data-testid={`knowledge-dialogue-line-${entry.id}-${position}`}
+                            data-sample={index}
+                            data-position={position}
+                            data-source={sourced ? 'sourced' : 'derived'}
+                        >
+                            <span className="kn-dialogue-order" aria-hidden="true">
+                                {index}
+                            </span>
+                            {quoted ? (
+                                <blockquote className="kn-dialogue-text">{`“${field.value as string}”`}</blockquote>
+                            ) : (
+                                <div className="kn-dialogue-text">
+                                    <KnowledgeValue value={field.value} />
+                                </div>
+                            )}
+                            <span
+                                className="kn-dialogue-evidence"
+                                data-state={sourced ? 'sourced' : 'derived'}
+                                title={
+                                    sourced
+                                        ? 'this line carries its own field-level citations'
+                                        : 'no field-level source recorded — this line is the crew’s own wording'
+                                }
+                            >
+                                {sourced ? 'sourced' : 'derived'}
+                            </span>
+                            {sourced ? (
+                                <ul
+                                    className="kn-sources"
+                                    data-testid={`knowledge-dialogue-sources-${entry.id}-${position}`}
+                                >
+                                    {sources.map((source, sourceIndex) => (
+                                        <KnowledgeSourceRow
+                                            key={`${source.url_or_title}:${sourceIndex}`}
+                                            source={source}
+                                        />
+                                    ))}
+                                </ul>
+                            ) : null}
+                        </li>
+                    );
+                })}
+            </ol>
+        </section>
     );
 }
 
@@ -491,6 +640,10 @@ function KnowledgeEntryCard({
     onSelect?: (selection: StorySelection) => void;
     onDeleted: (entry: WorkspaceKnowledgeEntry) => void;
 }) {
+    // T6 (2026-12-01) — THE SAMPLE DIALOGUE, read once and used twice: the block renders the lines, and the generic
+    // field list drops `voice` only when that block is on screen (so a voice-only row keeps the field it always had).
+    const dialogue = dialogueSampleFields(entry);
+
     return (
         <article
             className="kn-card"
@@ -520,7 +673,9 @@ function KnowledgeEntryCard({
 
             {entry.summary ? <p className="kn-card-summary">{entry.summary}</p> : null}
 
-            <KnowledgeFields entry={entry} />
+            <KnowledgeFields entry={entry} dialogueShown={dialogue.length > 0} />
+            {/* T6 — the samples are their own block, after the facts they qualify and before the edges. */}
+            {dialogue.length === 0 ? null : <KnowledgeDialogue entry={entry} />}
             <KnowledgeLinks entry={entry} knowledge={knowledge} onSelect={onSelect} />
 
             <footer className="kn-card-footer">
@@ -642,6 +797,20 @@ export function KnowledgeRequestList({
                         >
                             <span className="kn-request-kind">{knowledgeCategoryTitle(request.kind)}</span>
                             <span className="kn-request-subject">{request.subject}</span>
+                            {/* T6 (2026-12-01) — THE BRIEF THE AUTHOR FILED, printed once the list has a home of
+                                its own. The wire has always stored it (`WorkspaceKnowledgeRequest.brief`), and the
+                                request list is where the Author goes to remember WHAT they asked for, not only the
+                                subject. It stays a quiet inline line: the kind, the subject and the state are the
+                                row's scanning order, and the brief is the sentence under them. */}
+                            {request.brief ? (
+                                <span
+                                    className="kn-request-brief"
+                                    data-testid={`knowledge-request-brief-${request.id}`}
+                                    title={request.brief}
+                                >
+                                    {request.brief}
+                                </span>
+                            ) : null}
                             {/* T4 — the field is the wire's `status` (the frozen contract renamed `state`), and the
                                 data attribute keeps its name so the stylesheet's per-state rules are untouched. */}
                             <span className="kn-request-state" data-state={request.status}>
@@ -686,6 +855,87 @@ export function KnowledgeRequestList({
     );
 }
 
+/**
+ * T6 (2026-12-01) — THE STANDALONE RESEARCH REQUESTS PANE, the destination the rail's Knowledge section gained.
+ *
+ * WHY THE LIST MOVED OUT OF THE SHELVES. Through T11 every shelf pane printed this cross-kind list under its own
+ * entries, which meant the same six rows appeared four times and the Author found them only by opening a kind they did
+ * not want. The Author's request was explicit: the list is a destination under Knowledge ("Research Requests ... should
+ * be clickable and selected"). So the LIST is unchanged — same rows, same states, same exact-address links — and only
+ * its home moved. This pane is the reuse, not a second queue: it renders `KnowledgeRequestList`, the one renderer.
+ *
+ * T6 correction (2026-12-01) — THE REQUEST READ HAS ITS OWN STATE, and the entries read is NOT its authority. The
+ * two routes answer independently (`state.ts:refreshWorkspaceKnowledge` / `refreshKnowledgeRequests`), so this pane
+ * derives everything from `requestsLanded` / `requestsError`: rows are drawn after a successful requests read even
+ * when the entries route refused, an empty list is shown only after a successful empty read, a refusal prints the
+ * request route's own sentence, and anything in between is the pending line. `computed from entries` was the bug this
+ * correction removes: it hid surviving rows behind an entries failure and printed that failure as a requests one.
+ */
+export interface ResearchRequestsPaneProps {
+    /**
+     * The workspace knowledge frame. The pane reads `requestsLanded` / `requestsError` (the REQUESTS route's own
+     * state) and the `requests` slice; it never consults `entries` or the entries `error`.
+     */
+    knowledge?: WorkspaceKnowledgeFrame;
+    /** The rail's navigation verb, so fulfilled rows and their targets open the entry they name. */
+    onSelect?: (selection: StorySelection) => void;
+}
+
+export function ResearchRequestsPane({ knowledge, onSelect }: ResearchRequestsPaneProps) {
+    // T6 correction (2026-12-01) — THE HEADING COMES FROM THE RAIL'S OWN SPEC, not a second literal: the row under
+    // Knowledge and the pane it opens must be one string (`story-nav.STORY_RESEARCH`). The import is a value import
+    // from `story-nav`, the module the rail already reads; there is no cycle (story-nav does not import this file).
+    const title = researchSpecFor('research-requests')?.title ?? 'Research Requests';
+    // THE TWO KNOWLEDGE ROUTES ARE INDEPENDENT. Request readiness is read from the REQUEST state only:
+    //   · a refusal is `requestsError` (the request route's own sentence), whether the entries landed or not;
+    //   · a landed answer is `requestsLanded === true` — an EMPTY list then is the honest empty queue;
+    //   · anything else is IN FLIGHT/unknown, and the pane says so rather than printing an empty list.
+    // `knowledge.error` belongs to the ENTRIES read and is deliberately never consulted here: an entries refusal is
+    // not a request refusal, and it must not hide the request rows that did arrive.
+    const requestsError = (knowledge?.requestsError ?? '').trim();
+    const requestState =
+        requestsError.length > 0 ? 'refused' : knowledge?.requestsLanded === true ? 'landed' : 'pending';
+    const requests = knowledge?.requests ?? [];
+
+    return (
+        <section
+            className="sv-pane sv-knowledge sv-knowledge--research-requests"
+            aria-label={title}
+            data-testid="knowledge-requests-pane"
+            data-requests-state={requestState}
+        >
+            <header className="sv-pane-head">
+                <h3 className="sv-pane-title">{title}</h3>
+                {/* NO EXPORT AND NO DIRECTIVE BUTTON HERE. The export names one shelf or the whole workspace, and the
+                    shelves own it; the bar at the foot of the column is where a new line is typed, and this view has
+                    no single kind to file against (see `story-nav.directiveFocus`). The badge says what the list IS,
+                    because a screen with one list needs one sentence about it. */}
+                <span className="sv-pane-badge">
+                    every shelf&apos;s requests in one list · filed from a shelf, answered by the Researcher · not a
+                    signed phrase
+                </span>
+            </header>
+
+            {requestState === 'refused' ? (
+                // THE REAL REQUEST-READ SENTENCE. It is printed with the entries landed or not — the rows that DID
+                // arrive are not the subject of this sentence, and `knowledge.error` (the entries route) is never
+                // borrowed to fill it.
+                <p className="kn-pending kn-pending--error" data-testid="knowledge-requests-error" title={requestsError}>
+                    {`Research requests unread: ${requestsError}`}
+                </p>
+            ) : requestState === 'pending' ? (
+                <p className="kn-pending" data-testid="knowledge-requests-pending">
+                    reading the workspace’s research requests…
+                </p>
+            ) : (
+                // LANDED: the list (and its own empty state) is the answer. An empty list here means the REQUESTS
+                // read succeeded with nothing to list — never a read that has not answered.
+                <KnowledgeRequestList requests={requests} knowledge={knowledge} onSelect={onSelect} />
+            )}
+        </section>
+    );
+}
+
 export interface KnowledgePaneProps {
     /** The shelf this pane renders. */
     category: WorkspaceKnowledgeCategory;
@@ -704,13 +954,15 @@ export interface KnowledgePaneProps {
     workspaceId?: string;
     /** The rail's selected entry, when the Author clicked one row. */
     selectedRef?: string;
-    /** The rail's navigation verb, so links/backlinks/request rows can move the desk. */
+    /** The rail's navigation verb, so links and backlinks can move the desk. */
     onSelect?: (selection: StorySelection) => void;
 }
 
 /**
- * One knowledge shelf: its structured entries, the Editor directive beside them, and the requests list
- * under both. The Researcher request itself is the shell bar's press (see the file header).
+ * One knowledge shelf: its structured entries and the Editor directive beside them. The Researcher request itself is
+ * the shell bar's press, and the CROSS-KIND request list is the rail's `Research Requests` destination now (T6,
+ * 2026-12-01 — `ResearchRequestsPane` above). This pane used to print that list under every shelf, which repeated the
+ * same queue four times; the list moved, the shelf kept its entries and its two directives.
  *
  * THE THREE READ STATES ARE NOT INTERCHANGEABLE, and this is the pane's only subtle rule:
  *   1. `entries: null` (or no frame at all) — the read has not landed or refused. The pane prints a pending
@@ -896,7 +1148,9 @@ export function KnowledgePane({
                 </>
             )}
 
-            <KnowledgeRequestList requests={knowledge?.requests ?? []} knowledge={knowledge} onSelect={onSelect} />
+            {/* T6 (2026-12-01) — THE CROSS-KIND REQUEST LIST IS NO LONGER MOUNTED HERE. It printed the same queue under
+                every shelf; it lives once, at the rail's `Research Requests` destination (`ResearchRequestsPane`). The
+                shelf still files requests — the bar's press names the shelf's kind — it just does not re-list them. */}
         </section>
     );
 }

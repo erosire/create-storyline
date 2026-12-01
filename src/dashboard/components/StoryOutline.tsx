@@ -35,6 +35,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
     STORY_KNOWLEDGE,
+    // T6 (2026-12-01) — THE CROSS-KIND RESEARCH DESTINATION under the same heading. It is a SEPARATE table from
+    // `STORY_KNOWLEDGE` on purpose: the four shelf rows are the wire's kinds, this row is a list over all of them, and
+    // the rail must never hand the request composer a knowledge kind it does not own (see `story-nav.StoryResearchKey`).
+    STORY_RESEARCH,
     attentionFor,
     chaptersInOrder,
     phraseLoaded,
@@ -1882,6 +1886,12 @@ export function StoryOutline({
                         const shelfEntries = knowledgeReadLanded(knowledge)
                             ? knowledgeEntries(knowledge, entry.key)
                             : [];
+                        // T4 (2026-12-01) — THE SHELF'S HEADCOUNT. `(N)` is how many entity rows this shelf
+                        // holds, printed only when the read has LANDED: an unread frame has no count, and a `0`
+                        // there would claim an empty shelf the desk has not seen. It is its own node beside the
+                        // title rather than part of `.outline-name`, because that span is the rail's row label
+                        // alone (`testing/rail-queries.ts`); the count is data ABOUT the shelf, not its name.
+                        const shelfCount = knowledgeReadLanded(knowledge) ? shelfEntries.length : undefined;
                         const shelfCollapsed = collapsed.has(entry.key);
                         const shelfChildrenShown = !shelfCollapsed && shelfEntries.length > 0;
                         const shelfChildrenId = `outline-knowledge-children-${entry.key}`;
@@ -1892,29 +1902,14 @@ export function StoryOutline({
                                     children hang below the row as a block list. Keeping the flex wrapper a
                                     div (rather than the li it used to be) is what lets a shelf have both. */}
                                 <div className="outline-folder-row">
-                                <button
-                                    type="button"
-                                    className={`outline-item outline-item--folder${isActive(selection, entry.key) ? ' outline-item--active' : ''}${attentionClass(knowledgeAttention)}`}
-                                    aria-current={isActive(selection, entry.key) ? 'page' : undefined}
-                                    data-attention={knowledgeAttention?.tone}
-                                    title={knowledgeAttention?.label}
-                                    onClick={() => {
-                                        // Navigation only. The fold is the sibling chevron below: a shelf row
-                                        // that also folded would hide the list the moment the Author opened it,
-                                        // and the requirement is a VISIBLE entity list. A press on the row still
-                                        // drops an entity ref and returns to the shelf's overview.
-                                        onSelect({ panel: entry.key });
-                                    }}
-                                    data-testid={`outline-knowledge-${entry.key}`}
-                                >
-                                    <span className="outline-name">{entry.title}</span>
-                                    {knowledgeAttention ? <AttentionMark attention={knowledgeAttention} /> : null}
-                                </button>
-                                {/* T11 — THE SHELF'S DISCLOSURE. A sibling of the navigation button (nested
-                                    buttons are invalid), rendered only when the shelf HAS child rows: a chevron
-                                    on an empty shelf would promise a list that does not exist. It carries the
-                                    IDREF only while its list is in the DOM, so a collapsed shelf has no dangling
-                                    `aria-controls`. */}
+                                {/* T11 — THE SHELF'S DISCLOSURE, at the LEFT of the row. A sibling of the
+                                    navigation button (nested buttons are invalid), rendered only when the shelf
+                                    HAS child rows: a chevron on an empty shelf would promise a list that does
+                                    not exist. Leading the flex line is what makes the fold read as the tree
+                                    disclosure it is — the affordance that owns the rows below sits before the
+                                    label, never after it, in the place the section's guide line used to occupy.
+                                    It carries the IDREF only while its list is in the DOM, so a collapsed shelf
+                                    has no dangling `aria-controls`. */}
                                 {shelfEntries.length > 0 ? (
                                     <button
                                         type="button"
@@ -1934,6 +1929,38 @@ export function StoryOutline({
                                         {shelfCollapsed ? '▸' : '▾'}
                                     </button>
                                 ) : null}
+                                <button
+                                    type="button"
+                                    className={`outline-item outline-item--folder${isActive(selection, entry.key) ? ' outline-item--active' : ''}${attentionClass(knowledgeAttention)}`}
+                                    aria-current={isActive(selection, entry.key) ? 'page' : undefined}
+                                    data-attention={knowledgeAttention?.tone}
+                                    title={knowledgeAttention?.label}
+                                    onClick={() => {
+                                        // Navigation only. The fold is the sibling chevron to the left: a shelf
+                                        // row that also folded would hide the list the moment the Author opened
+                                        // it, and the requirement is a VISIBLE entity list. A press on the row
+                                        // still drops an entity ref and returns to the shelf's overview.
+                                        onSelect({ panel: entry.key });
+                                    }}
+                                    data-testid={`outline-knowledge-${entry.key}`}
+                                >
+                                    {/* T4 (2026-12-01) — the count rides the label wrapper, so `Characters (3)`
+                                        reads as one label and the row's marks still group at the far end. The
+                                        wrapper is the same `.outline-label` the child rows use for `Premise v2`:
+                                        it carries the row's growth, and the name shrinks inside it. */}
+                                    <span className="outline-label">
+                                        <span className="outline-name">{entry.title}</span>
+                                        {shelfCount === undefined ? null : (
+                                            <span
+                                                className="outline-count"
+                                                data-testid={`outline-knowledge-count-${entry.key}`}
+                                            >
+                                                ({shelfCount})
+                                            </span>
+                                        )}
+                                    </span>
+                                    {knowledgeAttention ? <AttentionMark attention={knowledgeAttention} /> : null}
+                                </button>
                                 {/* T4 — the shelf's Stop/Resume is a SIBLING of the navigation button (nested buttons
                                     are invalid), and its visible label is exactly Stop or Resume. Clicking it does not
                                     select the shelf: the row's own hold is the whole verb. */}
@@ -1996,6 +2023,32 @@ export function StoryOutline({
                             </li>
                         );
                     })}
+                    {/* T6 (2026-12-01) — THE CROSS-KIND RESEARCH DESTINATION, last under the same heading.
+                        WHY IT IS A ROW HERE AND NOT IN A SHELF. The Author asked for the research list to be a
+                        destination of its own ("Research Requests should go under Knowledge ... clickable and
+                        selected"), and the list spans every kind: leaving it inside each shelf pane printed the
+                        same queue four times and made the Author find it by opening a kind they did not want. The
+                        row reuses the shelf row's vocabulary (`outline-item outline-item--folder`, the active
+                        border and `aria-current="page"`) because it is the same class of destination — an
+                        un-numbered panel the content area opens, with no phrase behind it. It is deliberately NOT
+                        wrapped in `.outline-folder`: that class is the SHELF (disclosure + count + hold), and this
+                        row owns none of those. A press is navigation only, and the selection carries no ref: the
+                        pane is the whole queue, not one request. */}
+                    {STORY_RESEARCH.map((entry) => (
+                        <li key={entry.key} className="outline-research">
+                            <button
+                                type="button"
+                                className={`outline-item outline-item--folder${isActive(selection, entry.key) ? ' outline-item--active' : ''}`}
+                                aria-current={isActive(selection, entry.key) ? 'page' : undefined}
+                                data-testid={`outline-knowledge-${entry.key}`}
+                                onClick={() => onSelect({ panel: entry.key })}
+                            >
+                                <span className="outline-label">
+                                    <span className="outline-name">{entry.title}</span>
+                                </span>
+                            </button>
+                        </li>
+                    ))}
                 </ul>
             </div>
         </nav>

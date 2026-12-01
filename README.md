@@ -65,7 +65,15 @@ lives in the separate `@underload/storyline` package/repository and is never imp
   workspace's four shelves — Characters, Locations, Items (physical objects) and Skills (abilities). Each
   shelf lists its entity rows in the sidebar and renders them as structured records: named fields in a
   deterministic order, typed links resolved by exact `(kind, id)` and derived backlinks, citations,
-  importance and provenance. The Author may ask for research (`POST /knowledge/requests`), export one entity
+  importance and provenance. One cross-kind **Research Requests** destination sits beneath the four shelves:
+  it lists every request and its state (with the brief it was filed under), and a fulfilled row opens the
+  entry it produced by exact `(kind, id)`. The requests read has its own frame state (`requestsLanded` /
+  `requestsError`), so an entries refusal never hides the queue and a requests refusal prints the request
+  route's sentence rather than an empty list. A character card reads `voice` and `dialogue_sample_1..3` as a
+  **Sample dialogue** block — quoted, numbered, keys matched case-insensitively against the server's three
+  slots (a fourth slot stays a generic field), each line `sourced` when the field carries its own citations
+  and `derived` when it does not — and the same fields ride the workspace export unchanged. The Author may
+  ask for research (`POST /knowledge/requests`), export one entity
   or the whole workspace as JSON, and delete one entry through a two-step Confirm; a delete re-reads the
   shelf instead of optimistically removing a row. The chapter-count
   box is optional and an empty box means "the Editor decides" rather than zero; the proofread switch is off by

@@ -401,8 +401,8 @@ describe('the phrase list is grown from its own heading (T4 R2)', () => {
     });
 });
 
-describe('Knowledge reads as the parent of its four kinds (T4 R4)', () => {
-    it('hangs Characters, Locations, Items and Skills inside the Knowledge list, one indent deep', () => {
+describe('Knowledge reads as the parent of its kinds and destinations (T4 R4, T6)', () => {
+    it('hangs Characters, Locations, Items, Skills and Research Requests inside the Knowledge list, one indent deep', () => {
         const { rail } = mount();
 
         const knowledge = rail.querySelector('[data-testid="outline-knowledge"]') as HTMLElement;
@@ -411,9 +411,11 @@ describe('Knowledge reads as the parent of its four kinds (T4 R4)', () => {
         // The class IS the nesting: the rows are unchanged, and the list they sit in says who their parent is.
         expect(knowledge.className).toContain('outline-folders--nested');
 
+        // T6 (2026-12-01) — the four wire shelves, then the cross-kind Research Requests destination. All five are
+        // children of the Knowledge list; none is a phrase, so none carries an index.
         const names = Array.from(knowledge.querySelectorAll('.outline-name')).map((node) => node.textContent);
 
-        expect(names).toEqual(['Characters', 'Locations', 'Items', 'Skills']);
+        expect(names).toEqual(['Characters', 'Locations', 'Items', 'Skills', 'Research Requests']);
         // WORKSPACE SETTINGS (2026-11-30) — Settings is not the other `.outline-folders` list any more: it left the
         // rail for the workspace row's gear, so no flat folder list remains beside the nested knowledge one.
         const flat = Array.from(rail.querySelectorAll<HTMLElement>('.outline-folders:not(.outline-folders--nested)'));
@@ -421,7 +423,7 @@ describe('Knowledge reads as the parent of its four kinds (T4 R4)', () => {
         expect(flat).toHaveLength(0);
     });
 
-    it('draws the indent in the stylesheet — one step and a guide line, the phrase children’s own measure', () => {
+    it('draws the indent in the stylesheet — one step and the shelf chevron, no guide line', () => {
         const css = readFileSync(`${import.meta.dirname}/../styles/app.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
         const rule = (selector: string): string | null => {
             const match = css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`));
@@ -429,15 +431,10 @@ describe('Knowledge reads as the parent of its four kinds (T4 R4)', () => {
             return match === null ? null : (match[1] ?? '').replace(/\s+/g, ' ').trim();
         };
 
-        // EXACT declarations: 12px out, 8px of inner gutter, and the guide line in `--line-strong`. The line is the
-        // part that carries the meaning ("these rows hang off the heading above"), and it is the SAME line the phrase
-        // children draw (`.outline-children`, `app.css:1894`), so the rail has one indentation language; the step
-        // (12 + 8 = 20px) is the phrase step (22px) within the row's own padding. The line rides the `<ul>`, so it
-        // runs unbroken across all three kinds — the row that belongs to the section cannot be told from one that
-        // does not.
-        expect(rule('.outline-folders--nested')).toBe(
-            'margin-left: 12px; padding-left: 8px; border-left: 1px solid var(--line-strong);'
-        );
+        // EXACT declaration: 12px out, the step the phrase tree takes. The guide line that used to ride the `<ul>` is
+        // GONE (2026-12-01): the shelf's own disclosure chevron sits where that line was, so the rail does not draw
+        // two nesting marks for one relationship. No inner gutter either — the chevron is the first thing in the row.
+        expect(rule('.outline-folders--nested')).toBe('margin-left: 12px;');
         // The flat list keeps its own rule untouched, so the nesting is ONE class on one list rather than a restyle of
         // every folder row on the rail.
         expect(rule('.outline-folders')).toBe(

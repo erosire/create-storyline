@@ -23,7 +23,7 @@
 // EVERY RULE HERE IS READ THROUGH `story-contract` (identity is the row's UUID, a finding's scope is `targeted`,
 // a lock is `locked === true`, a score is the newest `scores[]` row). This file adds no rules of its own: it adds
 // a place for two phrases to render the same ones.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PhraseFindingRow, PhraseGroupRow } from '../api';
 import type { StorySelection } from './story-nav';
 import { plotlineGroupRef, narrativeGroupRef, summaryGroupRef } from './story-nav';
@@ -541,7 +541,8 @@ export function PhraseReadState({
 // ---------------------------------------------------------------------------
 
 /**
- * One open finding, with the other entries it spans (U4's cross-group chips) and the Author's verdict pair (U1).
+ * One open finding, with the other entries it spans (U4's cross-group chips), as the button that opens the finding's
+ * dialog (2026-12-01).
  *
  * The wire gives a finding a cost, a state, a title and its scope (`targeted`, plus `unscoped` when the record
  * named no entry at all). It carries no evidence or detail fields — those live in the agent transcript — so the row
@@ -549,18 +550,204 @@ export function PhraseReadState({
  * chip for every OTHER entry the same finding aims at. The chips are what make a cross-entry finding legible: the
  * Author sees that the row also stands in another pane, and that its fix has to land on more than one row.
  *
- * U1 (2026-11-29) — THE ROW IS ALSO AN ANSWER FIELD. Every PENDING row (`unconfirmed`/`confirmed`) in this pane
- * carries the Author's Approve/Discard pair, exactly as the per-phrase list, the chapter rows and the queue do:
- * the Author may accept or reject a claim at any time while it is still pending, and a pane that listed the claim
- * without the verb stranded it (the entry pane used to print chips only, so a Summary-group defect could be read
- * here and decided nowhere). A row the CREW accepted on the Author's behalf (`approved_by:'auto'`, D-35) is the one
- * finding with no control here and a sentence saying it cannot be undone — finality by absence, since no undo verb
- * exists server-side; a backtrack re-opens the phase, which is a different act (L-31). An `approved` row the
+ * U1 (2026-11-29) — THE CLAIM IS AN ANSWER FIELD, and the answer lives in its dialog. The row used to carry the
+ * Approve/Discard pair inline, which crowded the one-line reading of the claim. The row is now the affordance that
+ * opens {@link FindingDialog}: the Author clicks the claim to read it at full size and decides there. The verdict
+ * routes, their arguments and the pending/final rules are unchanged — only the presentation moved from the row's
+ * tail to a modal. A row the CREW accepted on the Author's behalf (`approved_by:'auto'`, D-35) opens the same
+ * dialog with no verdict control and a sentence saying it cannot be undone — finality by absence, since no undo
+ * verb exists server-side; a backtrack re-opens the phase, which is a different act (L-31). An `approved` row the
  * Author signed themselves keeps its "awaiting its revision" line and gets no pair: it has an answer on it (D-34).
  *
  * THE PAIR IS BOUND OR ABSENT, never greyed: every `StoryActions` verb is optional, and a shell that wires no
- * verdict route prints the row as plain text, which is what every other findings surface does (a dead button is a
+ * verdict route opens a read-only dialog, which is what every other findings surface does (a dead button is a
  * worse report than no button).
+ */
+function FindingDialog({
+    finding,
+    entries,
+    storyId,
+    actions,
+    approvedBy,
+    surface,
+    onClose
+}: {
+    finding: PhraseFindingRow;
+    entries: readonly PhraseGroupRow[];
+    /** The Story the claim belongs to — the first argument of both verdict routes (`view.story.id`). */
+    storyId: string;
+    /** The pinned action surface; an absent verb means no button, never a disabled one. */
+    actions: StoryActions;
+    /**
+     * Who approved this row, resolved by `story-contract.phraseFindingApprovedBy` (the phrase row's own field, or
+     * the Story-level mirror of the same record when the phrase read predates it).
+     */
+    approvedBy: string | null | undefined;
+    /** The phrase whose entry pane opened this dialog, for the one sentence that names an entry. */
+    surface: PhraseSurface;
+    /** Dismissal, from Escape, the backdrop, Close, or a verdict. */
+    onClose: () => void;
+}) {
+    const titleId = `entry-finding-${finding.id}-dialog-title`;
+    const close = useRef<HTMLButtonElement>(null);
+    const pending = isPendingFinding(finding);
+    const crewAccepted = isCrewAcceptedFinding({ state: finding.state, approved_by: approvedBy });
+    // The entries this finding is aimed at, resolved by the contract's scope rule (an unscoped legacy row means
+    // every entry) — the dialog must not claim a scope the server did not record.
+    const groups = findingGroups(finding, entries);
+    const missingTitles = (finding.missing ?? []).map((id) => entries.find((entry) => entry.id === id)?.title ?? id);
+    const scope = finding.unscoped
+        ? `All ${surface.entries} in this phrase — the Reviewer named none.`
+        : groups.map((entry) => entry.title).join(', ');
+    const status = crewAccepted
+        ? CREW_ACCEPTED_NOTICE
+        : pending
+          ? 'Pending — this is still yours to answer.'
+          : finding.state === 'approved'
+            ? 'Approved — awaiting its revision.'
+            : 'This finding has no decision left on it.';
+    // The verdict pair keeps the same call shape the inline controls used: (storyId, findingId, why). The dialog
+    // closes on a press because the phrase read it produces is the answer; the pane never holds a second claim.
+    // U1's rule is the gate: only a PENDING row is the Author's to answer, and a crew-accepted row is final.
+    const canDecide = pending && !crewAccepted;
+    const approve =
+        canDecide && actions.approveFinding
+            ? () => {
+                  void actions.approveFinding?.(storyId, finding.id, 'approved by the Author');
+                  onClose();
+              }
+            : undefined;
+    const discard =
+        canDecide && actions.discardFinding
+            ? () => {
+                  void actions.discardFinding?.(storyId, finding.id, 'discarded by the Author');
+                  onClose();
+              }
+            : undefined;
+
+    // The keyboard goes to the dialog's close control on open, and Escape is the way out. The panel is a reading
+    // surface, not a form, so nothing here traps focus.
+    useEffect(() => {
+        close.current?.focus();
+    }, []);
+
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent): void => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                onClose();
+            }
+        };
+
+        window.addEventListener('keydown', onKeyDown);
+
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [onClose]);
+
+    return (
+        <div
+            className="sv-finding-dialog__backdrop"
+            data-testid={`entry-finding-${finding.id}-backdrop`}
+            onClick={(event) => {
+                if (event.target === event.currentTarget) onClose();
+            }}
+        >
+            <div
+                className="sv-finding-dialog"
+                id={`entry-finding-${finding.id}-dialog`}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+                data-testid={`entry-finding-${finding.id}-dialog`}
+                onClick={(event) => event.stopPropagation()}
+            >
+                <header className="sv-finding-dialog__head">
+                    <div>
+                        {/* The same two words the row leads with, at the size a decision deserves. The claim type
+                            says whether this is a repair or an improvement; the cost says what the repair bill is. */}
+                        <p className="sv-finding-dialog__meta">
+                            <span
+                                className={`sv-finding-kind sv-finding-kind--${findingKindToken(finding.kind)}`}
+                                data-testid={`entry-finding-${finding.id}-dialog-kind`}
+                            >
+                                {findingKindLabel(finding.kind)}
+                            </span>{' '}
+                            <span className={`sv-cost-${finding.cost}`}>{finding.cost}</span>
+                        </p>
+                        <h2 className="sv-finding-dialog__title" id={titleId}>
+                            {finding.title}
+                        </h2>
+                    </div>
+                    <button
+                        ref={close}
+                        type="button"
+                        className="button button--ghost"
+                        data-testid={`entry-finding-${finding.id}-close`}
+                        onClick={onClose}
+                    >
+                        Close
+                    </button>
+                </header>
+
+                <dl className="sv-finding-dialog__fields">
+                    <div className="sv-finding-dialog__field">
+                        <dt>Status</dt>
+                        <dd data-testid={`entry-finding-${finding.id}-dialog-status`}>{status}</dd>
+                    </div>
+                    {finding.seen_count > 1 ? (
+                        <div className="sv-finding-dialog__field">
+                            <dt>Raised</dt>
+                            <dd>{`${finding.seen_count} times by the Reviewer`}</dd>
+                        </div>
+                    ) : null}
+                    <div className="sv-finding-dialog__field">
+                        <dt>Aimed at</dt>
+                        <dd>{scope}</dd>
+                    </div>
+                    {missingTitles.length > 0 ? (
+                        <div className="sv-finding-dialog__field">
+                            <dt>Still missing on</dt>
+                            <dd>{missingTitles.join(', ')}</dd>
+                        </div>
+                    ) : null}
+                </dl>
+
+                {approve !== undefined || discard !== undefined ? (
+                    <div
+                        className="sv-finding-dialog__actions sv-group-finding-actions"
+                        data-testid={`entry-finding-${finding.id}-actions`}
+                    >
+                        {approve ? (
+                            <button
+                                type="button"
+                                className="button button--approve"
+                                data-testid={`entry-finding-${finding.id}-approve`}
+                                onClick={approve}
+                            >
+                                Approve
+                            </button>
+                        ) : null}
+                        {discard ? (
+                            <button
+                                type="button"
+                                className="button button--discard"
+                                data-testid={`entry-finding-${finding.id}-discard`}
+                                onClick={discard}
+                            >
+                                Discard
+                            </button>
+                        ) : null}
+                    </div>
+                ) : null}
+            </div>
+        </div>
+    );
+}
+
+/**
+ * ONE open finding's row: the claim as a button that opens {@link FindingDialog}, where the Author reads it and
+ * answers it. The row's own content is unchanged from U1's reading order (claim type, cost, title, re-raise count,
+ * cross-entry chips, the approved/final sentence), and the dialog is the only place a verdict control appears.
  */
 function FindingRow({
     finding,
@@ -568,7 +755,8 @@ function FindingRow({
     of,
     storyId,
     actions,
-    approvedBy
+    approvedBy,
+    surface
 }: {
     finding: PhraseFindingRow;
     entries: readonly PhraseGroupRow[];
@@ -582,24 +770,18 @@ function FindingRow({
      * the Story-level mirror of the same record when the phrase read predates it).
      */
     approvedBy: string | null | undefined;
+    /** The phrase whose entry pane owns this row, for the dialog's own wording. */
+    surface: PhraseSurface;
 }) {
+    const [open, setOpen] = useState(false);
     // The other entries this finding is aimed at, resolved by the contract's rule (`targeted`, and an unscoped
     // legacy row meaning every entry) — so the chips can never claim a scope the server did not record.
     const others = findingGroups(finding, entries).filter((entry) => entry.id !== of.id);
     // R3: the entries whose text has NOT yet answered this finding. When that is more than this one, the fix is
     // still waiting on another pane's revision — the one fact a flat finding list otherwise hides.
     const missing = (finding.missing ?? []).filter((id) => id !== of.id);
-    // U1 — the row's status, read through the contract's one rule per question.
-    const pending = isPendingFinding(finding);
     const crewAccepted = isCrewAcceptedFinding({ state: finding.state, approved_by: approvedBy });
-    // The verdict pair, in the call shape the shell binds: (storyId, findingId, why) — `shell-binding.ts:634`
-    // folds the pane's local 2-arg press onto the open Story, so the ids here are the pinned pair.
-    const approve = actions.approveFinding
-        ? (findingId: string) => void actions.approveFinding?.(storyId, findingId, 'approved by the Author')
-        : undefined;
-    const discard = actions.discardFinding
-        ? (findingId: string) => void actions.discardFinding?.(storyId, findingId, 'discarded by the Author')
-        : undefined;
+    const dialogId = `entry-finding-${finding.id}-dialog`;
 
     return (
         <li
@@ -608,107 +790,96 @@ function FindingRow({
             data-state={finding.state}
             data-testid={`finding-${finding.id}`}
         >
-            {/* The cost word and the sentence the Reviewer wrote are two spans, and an accessible/linear read
-                concatenates spans: the separator keeps them two words instead of "criticalthe promise…". */}
-            {/* T3 — WHAT the row claims, said before what repairing it costs. `cost` is the repair bill; this is
-                the claim type: an Issue is the text contradicting a commitment the Seed made, a Proposal is the
-                text being merely improvable. The Author's answer differs — one has to be repaired, the other is
-                weighed on merit — so a findings list that prints only costs cannot tell the two apart. Absence
-                means Issue (the legacy reading, pinned in `api.ts:PhraseFindingRow`), and the word is TEXT rather
-                than colour so it survives greyscale. */}
-            <span
-                className={`sv-finding-kind sv-finding-kind--${findingKindToken(finding.kind)}`}
-                data-testid={`finding-${finding.id}-kind`}
+            <button
+                type="button"
+                className="sv-group-finding-open"
+                data-testid={`entry-finding-${finding.id}-open`}
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                aria-controls={open ? dialogId : undefined}
+                title={`Open this ${findingKindLabel(finding.kind).toLowerCase()} to read it in full.`}
+                onClick={() => setOpen(true)}
             >
-                {findingKindLabel(finding.kind)}
-            </span>{' '}
-            <span className={`sv-cost-${finding.cost}`}>{finding.cost}</span>{' '}
-            <span className="sv-group-finding-title">{finding.title}</span>
-            {/* Every following span needs the same boundary: the re-raise count, the cross-entry chips and the two
-                status sentences all ride this one row. */}
-            {finding.seen_count > 1 ? (
-                <>
-                    {' '}
-                    <span className="sv-group-finding-count">{`raised ${finding.seen_count}×`}</span>
-                </>
-            ) : null}
-            {others.length > 0 ? (
-                <>
-                    {' '}
-                    <span className="sv-group-finding-groups" data-testid={`finding-${finding.id}-groups`}>
-                        {/* The engine's TITLES, not the ids: a chip an Author can read is the point of the chip.
-                            The space text node between chips is for the reader, not the eye: an accessible name is
-                            built from TEXT, so without it a cross-entry finding announces "…also Promisealso Theme". */}
-                        {others.map((entry, index) => (
-                            <span key={entry.id} className="sv-group-finding-chip">
-                                {index > 0 ? ' ' : null}
-                                {`also ${entry.title}`}
-                            </span>
-                        ))}
-                    </span>
-                </>
-            ) : null}
-            {finding.state === 'approved' ? (
-                <>
-                    {' '}
-                    {/* U1 — the SAME slot says one of two opposite things. The Author's own approval is a wait on
-                        the Writer; the crew's approval on the Author's behalf (D-35's `approved_by:'auto'`) is a
-                        DECISION THAT IS CLOSED, and the row says so in those words, because there is no undo verb
-                        to point at. Both readings stay text, never a greyed control. */}
-                    <span
-                        className={crewAccepted ? 'sv-group-finding-final' : 'sv-group-finding-count'}
-                        data-testid={`entry-finding-${finding.id}-state`}
-                    >
-                        {crewAccepted ? CREW_ACCEPTED_NOTICE : 'approved — awaiting its revision'}
-                    </span>
-                </>
-            ) : null}
-            {missing.length > 0 && others.length > 0 ? (
-                <>
-                    {' '}
-                    <span className="sv-group-finding-count">
-                        {`still missing on ${missing
-                            .map((id) => entries.find((entry) => entry.id === id)?.title ?? id)
-                            .join(', ')}`}
-                    </span>
-                </>
-            ) : null}
-            {/* U1 — THE AUTHOR'S VERDICT, on every pending row in this pane. It sits last because the row reads
-                claim → scope → debt → answer, and the pair is only offered while the row is still the Author's to
-                answer (`isPendingFinding`): an `approved` row already has a decision on it, and a crew-accepted row
-                has one the Author cannot take back. No button at all when the shell binds no verb. */}
-            {pending && (approve !== undefined || discard !== undefined) ? (
-                <>
-                    {' '}
-                    {/* The ids are namespaced `entry-finding-*` on purpose: the per-phrase findings panel
-                        (`story-folders.tsx:PhraseFindings`) prints the SAME claims out of the Story-level rows,
-                        and both panes are mounted at once on a grouped Summary — one id per control per surface
-                        is what keeps a verdict query pointing at the pane the Author is standing on. */}
-                    <span className="sv-group-finding-actions" data-testid={`entry-finding-${finding.id}-actions`}>
-                        {approve ? (
-                            <button
-                                type="button"
-                                className="button button--ghost sv-group-finding-approve"
-                                data-testid={`entry-finding-${finding.id}-approve`}
-                                onClick={() => approve(finding.id)}
-                            >
-                                Approve
-                            </button>
-                        ) : null}
-                        {/* The word boundary is for the reader: an accessible name is built from TEXT, so the pair
-                            has to announce "Approve Discard" rather than "ApproveDiscard". */}{' '}
-                        {discard ? (
-                            <button
-                                type="button"
-                                className="button button--ghost sv-group-finding-discard"
-                                data-testid={`entry-finding-${finding.id}-discard`}
-                                onClick={() => discard(finding.id)}
-                            >
-                                Discard
-                            </button>
-                        ) : null}
-                    </span>
-                </>
+                {/* The cost word and the sentence the Reviewer wrote are two spans, and an accessible/linear read
+                        concatenates spans: the separator keeps them two words instead of "criticalthe promise…". */}
+                {/* T3 — WHAT the row claims, said before what repairing it costs. `cost` is the repair bill; this
+                        is the claim type: an Issue is the text contradicting a commitment the Seed made, a Proposal
+                        is the text being merely improvable. The Author's answer differs — one has to be repaired,
+                        the other is weighed on merit — so a findings list that prints only costs cannot tell the two
+                        apart. Absence means Issue (the legacy reading, pinned in `api.ts:PhraseFindingRow`), and the
+                        word is TEXT rather than colour so it survives greyscale. */}
+                <span
+                    className={`sv-finding-kind sv-finding-kind--${findingKindToken(finding.kind)}`}
+                    data-testid={`finding-${finding.id}-kind`}
+                >
+                    {findingKindLabel(finding.kind)}
+                </span>{' '}
+                <span className={`sv-cost-${finding.cost}`}>{finding.cost}</span>{' '}
+                <span className="sv-group-finding-title">{finding.title}</span>
+                {/* Every following span needs the same boundary: the re-raise count, the cross-entry chips and
+                        the two status sentences all ride this one row. */}
+                {finding.seen_count > 1 ? (
+                    <>
+                        {' '}
+                        <span className="sv-group-finding-count">{`raised ${finding.seen_count}×`}</span>
+                    </>
+                ) : null}
+                {others.length > 0 ? (
+                    <>
+                        {' '}
+                        <span className="sv-group-finding-groups" data-testid={`finding-${finding.id}-groups`}>
+                            {/* The engine's TITLES, not the ids: a chip an Author can read is the point of the
+                                    chip. The space text node between chips is for the reader, not the eye: an
+                                    accessible name is built from TEXT, so without it a cross-entry finding
+                                    announces "…also Promisealso Theme". */}
+                            {others.map((entry, index) => (
+                                <span key={entry.id} className="sv-group-finding-chip">
+                                    {index > 0 ? ' ' : null}
+                                    {`also ${entry.title}`}
+                                </span>
+                            ))}
+                        </span>
+                    </>
+                ) : null}
+                {finding.state === 'approved' ? (
+                    <>
+                        {' '}
+                        {/* U1 — the SAME slot says one of two opposite things. The Author's own approval is a
+                                wait on the Writer; the crew's approval on the Author's behalf (D-35's
+                                `approved_by:'auto'`) is a DECISION THAT IS CLOSED, and the row says so in those
+                                words, because there is no undo verb to point at. Both readings stay text, never a
+                                greyed control. */}
+                        <span
+                            className={crewAccepted ? 'sv-group-finding-final' : 'sv-group-finding-count'}
+                            data-testid={`entry-finding-${finding.id}-state`}
+                        >
+                            {crewAccepted ? CREW_ACCEPTED_NOTICE : 'approved — awaiting its revision'}
+                        </span>
+                    </>
+                ) : null}
+                {missing.length > 0 && others.length > 0 ? (
+                    <>
+                        {' '}
+                        <span className="sv-group-finding-count">
+                            {`still missing on ${missing
+                                .map((id) => entries.find((entry) => entry.id === id)?.title ?? id)
+                                .join(', ')}`}
+                        </span>
+                    </>
+                ) : null}
+            </button>
+            {/* The dialog lives INSIDE the row's `<li>` so the findings list contains only list items; the
+                    backdrop is `position: fixed`, so it still covers the viewport rather than the row. */}
+            {open ? (
+                <FindingDialog
+                    finding={finding}
+                    entries={entries}
+                    storyId={storyId}
+                    actions={actions}
+                    approvedBy={approvedBy}
+                    surface={surface}
+                    onClose={() => setOpen(false)}
+                />
             ) : null}
         </li>
     );
@@ -1517,6 +1688,7 @@ export function PhraseEntryDetail({
                             storyId={view.story.id}
                             actions={actions}
                             approvedBy={phraseFindingApprovedBy(view, finding)}
+                            surface={surface}
                         />
                     ))}
                 </ul>

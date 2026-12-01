@@ -12,6 +12,7 @@ import { buildRevisionUnits } from './story-contract';
 import type { PhaseLockReceipt } from './story-contract';
 // U-25 — the Seed row's ref, imported rather than spelled, so the test pins the SAME token the rail emits.
 import { phraseSeedRef } from './story-nav';
+import type { StorySelection } from './story-nav';
 import type { Finding, PendingKind, Revision, Verdict } from '../../types';
 // T2 (2026-11-28) — the WORKSPACE knowledge fixtures. The panes read a frame, not the Story payload, so the
 // knowledge tests hand this prop in; `fixtureKnowledgeRequests()` is asserted from the fixture itself (the
@@ -1460,9 +1461,9 @@ describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
 
             expect(screen.getByRole('region', { name: KNOWLEDGE_TITLES[panel] })).toBeTruthy();
             // One renderer (`knowledge-pane.tsx`), so the DOM shape is literally the same for all three. The
-            // Researcher request is the shell bar's press now, so the pane keeps the requests list (and no
-            // longer carries the old in-pane "Ask the Researcher" form).
-            expect(screen.getByTestId('knowledge-requests')).toBeTruthy();
+            // Researcher request is the shell bar's press now, and since T6 (2026-12-01) the cross-kind request list
+            // lives at its OWN Knowledge destination — a shelf pane lists its entries, not the whole queue.
+            expect(screen.queryByTestId('knowledge-requests')).toBeNull();
             expect(screen.queryByTestId('knowledge-request-form')).toBeNull();
             // An update button, because every fixture category has rows; the Start button is the empty state's.
             expect(screen.getByTestId('knowledge-update')).toBeTruthy();
@@ -1473,23 +1474,27 @@ describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
     });
 });
 
-describe('StoryView — the workspace knowledge requests list (T2: R6)', () => {
-    it('lists every research request with its state, across kinds, and says so when there are none', () => {
+describe('StoryView — the Research Requests destination (T6, R6)', () => {
+    it('lists every research request with its state and brief, across kinds, and says so when there are none', () => {
         render(
             <StoryView
                 view={fixtureView()}
                 actions={fixtureActions().actions}
                 now={NOW}
-                selection={{ panel: 'characters' }}
+                selection={{ panel: 'research-requests' }}
                 knowledge={fixtureKnowledgeFrame()}
             />
         );
 
-        // The fixture list is deliberately mixed-kind and mixed-state, so a pane filtered to its own kind
-        // (or to `pending`) fails here rather than looking plausible.
+        // THE DESTINATION IS A PANE OF ITS OWN (T6): the region is named for the rail row, and the list inside it is
+        // the one `KnowledgeRequestList` renderer — the same rows, not a second queue.
+        expect(screen.getByRole('region', { name: 'Research Requests' })).toBeTruthy();
+
         const list = screen.getByTestId('knowledge-requests');
         const rows = Array.from(list.querySelectorAll('.kn-request')) as HTMLElement[];
 
+        // The fixture list is deliberately mixed-kind and mixed-state, so a pane filtered to its own kind
+        // (or to `pending`) fails here rather than looking plausible.
         expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
             ...fixtureKnowledgeRequests().map((request) => `knowledge-request-${request.id}`)
         ]);
@@ -1501,6 +1506,19 @@ describe('StoryView — the workspace knowledge requests list (T2: R6)', () => {
         expect(rows.map((row) => row.getAttribute('data-kind'))).toEqual(
             fixtureKnowledgeRequests().map((request) => request.kind)
         );
+        // T6 — the brief the request was filed with is on the row now, so the list says WHAT was asked, not only the
+        // subject. Only rows that carry a brief print one.
+        expect(
+            Array.from(list.querySelectorAll('[data-testid^="knowledge-request-brief-"]')).map((brief) => ({
+                id: brief.getAttribute('data-testid'),
+                text: brief.textContent
+            }))
+        ).toEqual([
+            { id: 'knowledge-request-brief-kreq-bell', text: 'what it signals, and when it lies' },
+            { id: 'knowledge-request-brief-kreq-road', text: 'what a crossing costs' },
+            { id: 'knowledge-request-brief-kreq-vance', text: 'a living surveyor, written as fiction' },
+            { id: 'knowledge-request-brief-kreq-archive', text: 'whether the flood year is on the record' }
+        ]);
 
         // The empty list is its own honest state, not a hidden block.
         const { unmount } = render(
@@ -1508,13 +1526,87 @@ describe('StoryView — the workspace knowledge requests list (T2: R6)', () => {
                 view={fixtureView()}
                 actions={fixtureActions().actions}
                 now={NOW}
-                selection={{ panel: 'characters' }}
+                selection={{ panel: 'research-requests' }}
                 knowledge={fixtureKnowledgeFrame({ requests: [] })}
             />
         );
 
         expect(screen.getByTestId('knowledge-requests-empty')).toBeTruthy();
         unmount();
+    });
+
+    // T6 — NO KIND SHELF repeats the queue any more, and the destination is where the rows live. This is the shape
+    // the Author asked for ("Research Requests should go under Knowledge"): one list, one selected row, one pane.
+    it('keeps the request list out of the four shelves and renders it only at the destination', () => {
+        for (const panel of ['characters', 'locations', 'items', 'skills'] as const) {
+            const { unmount } = render(
+                <StoryView
+                    view={fixtureView()}
+                    actions={fixtureActions().actions}
+                    now={NOW}
+                    selection={{ panel }}
+                    knowledge={fixtureKnowledgeFrame()}
+                />
+            );
+
+            expect(screen.queryByTestId('knowledge-requests')).toBeNull();
+            unmount();
+        }
+
+        render(
+            <StoryView
+                view={fixtureView()}
+                actions={fixtureActions().actions}
+                now={NOW}
+                selection={{ panel: 'research-requests' }}
+                knowledge={fixtureKnowledgeFrame()}
+            />
+        );
+
+        expect(screen.getByTestId('knowledge-requests')).toBeTruthy();
+    });
+
+    // T6 — A FULFILLED REQUEST'S LINK STILL NAVIGATES BY EXACT ADDRESS. The row is a button that opens the entry it
+    // names; the panel moves through the same `onSelect` the rail uses, so the request list did not lose the join when
+    // it left the shelf.
+    it('opens the fulfilled entry through the destination’s navigation verb', () => {
+        const selections: StorySelection[] = [];
+
+        render(
+            <StoryView
+                view={fixtureView()}
+                actions={fixtureActions().actions}
+                now={NOW}
+                selection={{ panel: 'research-requests' }}
+                knowledge={fixtureKnowledgeFrame()}
+                onSelect={(next) => selections.push(next)}
+            />
+        );
+
+        fireEvent.click(screen.getByTestId('knowledge-request-entry-kreq-bell'));
+
+        expect(selections).toEqual([{ panel: 'items', ref: 'kn-item-bell' }]);
+    });
+
+    // T6 — THE UNREAD HALF. With no frame the shell hands the pane `UNREAD_WORKSPACE_KNOWLEDGE`, whose request state is
+    // `requestsLanded: false`: the destination prints the pending line and does NOT mount a list that would claim
+    // "nothing requested yet" over a requests read it never saw. (`entries: null` alone is NOT this state — the routes
+    // answer independently and the pane reads only `requestsLanded`/`requestsError`.)
+    it('says the requests read is in flight rather than claiming an empty queue', () => {
+        render(
+            <StoryView
+                view={fixtureView()}
+                actions={fixtureActions().actions}
+                now={NOW}
+                selection={{ panel: 'research-requests' }}
+            />
+        );
+
+        expect(screen.getByTestId('knowledge-requests-pending').textContent).toBe(
+            'reading the workspace’s research requests…'
+        );
+        expect(screen.queryByTestId('knowledge-requests')).toBeNull();
+        expect(screen.queryByTestId('knowledge-requests-empty')).toBeNull();
     });
 
     // THE UNREAD STATE IS NOT THE EMPTY STATE. `entries: null` means the read is in flight or refused; printing

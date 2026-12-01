@@ -543,7 +543,16 @@ export function createDashboardStore(client: ApiClient = api) {
      * apart from a refusal.
      */
     const workspaceFrame = (current: DashboardSnapshot, storyId: string): WorkspaceKnowledgeFrame =>
-        current.workspaceKnowledge[storyId] ?? { entries: null, requests: [], error: null };
+        current.workspaceKnowledge[storyId] ?? {
+            entries: null,
+            requests: [],
+            error: null,
+            // T6 correction — the frame an absent key stands for has answered NEITHER route. The two flags are part
+            // of the default so a patch that writes only one route's state still leaves the other route's state
+            // explicit ("unknown"), rather than undefined and therefore indistinguishable from a stale build.
+            requestsLanded: false,
+            requestsError: null
+        };
 
     /** Writes one workspace's frame without touching any other workspace's (`current` is read at commit time). */
     const patchWorkspaceFrame = (
@@ -596,9 +605,11 @@ export function createDashboardStore(client: ApiClient = api) {
      * T2 — ONE WORKSPACE's research REQUESTS (`GET /knowledge/requests?story_id=`), merged into the same frame.
      *
      * A refusal here clears NOTHING about the entries: the request row is what the Author pressed, and the
-     * entries are what the workspace knows — two reads, two honest answers. The request failure rides the shell's
-     * `error` line (L-13) rather than the frame's, because the frame's `error` is the sentence the panes print over
-     * their entry list — and since the workspace upgrade, only for the workspace the Author is standing in.
+     * entries are what the workspace knows — two reads, two honest answers. The failure is recorded in the frame's
+     * OWN request state (`requestsError`, so the Research Requests pane can print it with the entries landed or not)
+     * while the frame's `error` — the sentence shelf panes print over their entry list — stays untouched. It also
+     * rides the shell's one-line `error` for the workspace the Author is standing in, exactly as every other cached
+     * refusal does.
      *
      * D1 (2026-11-29) — THIS READ GETS ROWS, NOT THE ROUTE'S ENVELOPE. `GET /knowledge/requests` answers
      * `{ requests: [...] }` and `api.ts:listKnowledgeRequests` unwraps it, so the frame's `requests` slot and
@@ -608,13 +619,39 @@ export function createDashboardStore(client: ApiClient = api) {
      */
     const refreshKnowledgeRequests = (storyId: string): Promise<void> =>
         refresh(`knowledgeRequests:${storyId}`, async () => {
-            const requests: WorkspaceKnowledgeRequest[] = await client.listKnowledgeRequests(storyId);
+            try {
+                const requests: WorkspaceKnowledgeRequest[] = await client.listKnowledgeRequests(storyId);
 
-            // The same functional merge as the entries flight, from the OTHER direction: had this patch spread the
-            // frame at the moment its own read answered, a slower `GET /knowledge` would still have been erased by
-            // the later commit (the desk then showed a request list over an unread entry surface — a state no pane
-            // can render honestly).
-            return (current) => patchWorkspaceFrame(current, storyId, { requests });
+                // The same functional merge as the entries flight, from the OTHER direction: had this patch spread the
+                // frame at the moment its own read answered, a slower `GET /knowledge` would still have been erased by
+                // the later commit (the desk then showed a request list over an unread entry surface — a state no pane
+                // can render honestly).
+                //
+                // T6 correction — THE READ'S OWN OUTCOME IS STORED. `requestsLanded: true` is the proof a pane may draw
+                // an EMPTY queue; an unread frame stays false so "nothing requested yet" is never inferred from a route
+                // that has not answered. The entries flight's `error` is untouched here: the two reads fail separately.
+                return (current) =>
+                    patchWorkspaceFrame(current, storyId, {
+                        requests,
+                        requestsLanded: true,
+                        requestsError: null
+                    });
+            } catch (error) {
+                const sentence = failureText(error);
+
+                // T6 correction — A REQUEST REFUSAL IS THE REQUEST PANE'S OWN SENTENCE. It rides `requestsError` (so
+                // the pane can say the queue is unread with the entries landed or not) and it keeps the shell's
+                // one-line rule unchanged: the host-wide `error` carries it only for the workspace on screen. The
+                // rows an earlier successful read delivered are NOT voided — the failure is about the latest read,
+                // not about what the workspace already knows.
+                return (current) => ({
+                    ...patchWorkspaceFrame(current, storyId, {
+                        requestsLanded: false,
+                        requestsError: sentence
+                    }),
+                    ...(snapshot.activeStoryId === storyId ? { error: sentence } : {})
+                });
+            }
         });
 
     /** The two coalesced read keys that fill ONE workspace's knowledge frame. */

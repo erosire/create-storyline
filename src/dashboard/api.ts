@@ -2244,8 +2244,29 @@ export interface WorkspaceKnowledgeFrame {
     entries: WorkspaceKnowledgeSurface | null;
     /** Every request and where it stands, newest first as the server sent it. */
     requests: WorkspaceKnowledgeRequest[];
-    /** The read's own refusal, in the server's words (L-13) — absent when the read answered. */
+    /** The entries read's own refusal, in the server's words (L-13) — absent when the read answered. */
     error?: string | null;
+    /**
+     * T6 correction (2026-12-01) — WHETHER THE REQUESTS ROUTE HAS ANSWERED for this frame.
+     *
+     * The two knowledge routes are INDEPENDENT reads (`GET /knowledge` and `GET /knowledge/requests`), and
+     * `state.knowledge.test.ts` pins the frame they can legally produce together: entries refused while the
+     * requests answered, requests refused while the entries answered, and either one still in flight. So request
+     * readiness is its own fact and is NEVER inferred from `entries` or from `error` — a pane that did so hid the
+     * rows a successful requests read had already delivered, or printed an entries refusal as a request refusal.
+     *
+     * `true` means a requests read answered successfully (an empty list is a LANDED answer); `false` means the
+     * request state is unknown: the read has not landed, or the last one refused (`requestsError` says which).
+     */
+    requestsLanded: boolean;
+    /**
+     * T6 correction — the REQUESTS read's refusal, in the server's words (L-13). `null` when the last read
+     * answered; a sentence means the last request read refused, even when earlier rows are still on `requests`.
+     *
+     * Distinct from {@link error} on purpose: `error` is the shelf/entries flight's sentence, and the request
+     * pane must not print it (nor a shelf pane print this one).
+     */
+    requestsError?: string | null;
 }
 
 /**
@@ -2259,7 +2280,14 @@ export interface WorkspaceKnowledgeFrame {
  * replaces the whole frame at commit (`state.ts:patchWorkspaceFrame`), so the shared value is read-only by
  * construction rather than by convention.
  */
-export const UNREAD_WORKSPACE_KNOWLEDGE: WorkspaceKnowledgeFrame = { entries: null, requests: [], error: null };
+export const UNREAD_WORKSPACE_KNOWLEDGE: WorkspaceKnowledgeFrame = {
+    entries: null,
+    requests: [],
+    error: null,
+    // Neither route has answered for a workspace the store has never read: both are in flight/unknown, not empty.
+    requestsLanded: false,
+    requestsError: null
+};
 
 /**
  * U-8 — the provider's model catalog (`GET /agents/models`), the only choices the roster's
