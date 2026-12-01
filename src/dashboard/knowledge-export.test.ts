@@ -8,15 +8,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     KNOWLEDGE_EXPORT_SCHEMA_VERSION,
-    buildCharacterKnowledgeExport,
+    buildEntryKnowledgeExport,
     buildWorkspaceKnowledgeExport,
     downloadKnowledgeExport,
     exportDanglingLinks,
     exportKnowledgeRequest,
     knowledgeExportFilename,
+    knowledgeExportScopeFor,
     sanitizeKnowledgeFilenamePart
 } from './knowledge-export';
-import type { WorkspaceKnowledgeRequest } from '../types';
+import type { WorkspaceKnowledgeCategory, WorkspaceKnowledgeRequest } from '../types';
 import { fixtureKnowledgeEntries, fixtureKnowledgeFrame } from './testing/story-fixtures';
 
 const entry = (id: string) => fixtureKnowledgeEntries().characters.find((row) => row.id === id)!;
@@ -28,7 +29,7 @@ afterEach(() => {
 
 describe('knowledge-export — one character', () => {
     it('builds a schema-versioned character document with fields, links, provenance and request ids', () => {
-        const document = buildCharacterKnowledgeExport(
+        const document = buildEntryKnowledgeExport(
             'story_1',
             entry('kn-char-vance'),
             fixtureKnowledgeEntries(),
@@ -143,8 +144,8 @@ describe('knowledge-export — one character', () => {
 
         // The scoped builder: Vance's document cannot inherit the Curator's broken edge; the Curator's
         // own document still names the one it owns.
-        expect(buildCharacterKnowledgeExport('story_1', entry('kn-char-vance'), surface).dangling_links).toEqual([]);
-        expect(buildCharacterKnowledgeExport('story_1', entry('kn-char-curator'), surface).dangling_links).toEqual([
+        expect(buildEntryKnowledgeExport('story_1', entry('kn-char-vance'), surface).dangling_links).toEqual([]);
+        expect(buildEntryKnowledgeExport('story_1', entry('kn-char-curator'), surface).dangling_links).toEqual([
             curatorEdge
         ]);
         // The one implementation makes the scope explicit; no source means the workspace report.
@@ -172,7 +173,7 @@ describe('knowledge-export — one character', () => {
             updated_at: '2026-11-11T08:01:00.000Z'
         };
 
-        const document = buildCharacterKnowledgeExport(
+        const document = buildEntryKnowledgeExport(
             'story_1',
             entry('kn-char-vance'),
             fixtureKnowledgeEntries(),
@@ -184,13 +185,13 @@ describe('knowledge-export — one character', () => {
     });
 
     it('omits the timestamp unless the caller supplies one, so the core is deterministic', () => {
-        const first = buildCharacterKnowledgeExport('story_1', entry('kn-char-hale'), fixtureKnowledgeEntries());
-        const second = buildCharacterKnowledgeExport('story_1', entry('kn-char-hale'), fixtureKnowledgeEntries());
+        const first = buildEntryKnowledgeExport('story_1', entry('kn-char-hale'), fixtureKnowledgeEntries());
+        const second = buildEntryKnowledgeExport('story_1', entry('kn-char-hale'), fixtureKnowledgeEntries());
 
         expect(first).toEqual(second);
         expect(first.exported_at).toBeUndefined();
         expect(
-            buildCharacterKnowledgeExport(
+            buildEntryKnowledgeExport(
                 'story_1',
                 entry('kn-char-hale'),
                 fixtureKnowledgeEntries(),
@@ -198,6 +199,59 @@ describe('knowledge-export — one character', () => {
                 '2026-11-30T18:00:00.000Z'
             ).exported_at
         ).toBe('2026-11-30T18:00:00.000Z');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// R8 (2026-12-01) — PER-ENTRY EXPORT SCOPE
+//
+// The per-entry builder is shared by all four shelves. Its scope word and filename are derived from the entry's
+// own kind, so a Location download says `location` and an Item/Skill says `item`/`skill`; before this fix every
+// shelf's document said `character`. The citations remain on the exported fields even where the card hides the
+// inline lists (R3), because provenance is never dropped from the artifact.
+// ---------------------------------------------------------------------------
+describe('knowledge-export — one entry, each shelf (R8)', () => {
+    it('derives the scope word and filename from the entry’s own kind', () => {
+        const surface = fixtureKnowledgeEntries();
+        const byId = (id: string) => Object.values(surface).flat().find((row) => row.id === id)!;
+
+        const location = buildEntryKnowledgeExport('story_1', byId('kn-loc-stack'), surface);
+
+        expect(location.scope).toBe('location');
+        expect(location.entry?.kind).toBe('locations');
+        expect(location.entries).toEqual([location.entry]);
+        expect(knowledgeExportFilename(location)).toBe('knowledge-location-story_1-the-sealed-stack.json');
+        // The card hides this list for Locations, but the artifact keeps it.
+        expect(location.entry?.fields.find((field) => field.key === 'geography')?.sources).toEqual([
+            {
+                url_or_title: 'Cathedral Fabric Survey 1888',
+                claim: 'The lower cathedral was bricked up above the flood line.',
+                accessed_at: '2026-11-11T10:50:00.000Z'
+            }
+        ]);
+
+        const item = buildEntryKnowledgeExport('story_1', byId('kn-item-bell'), surface);
+
+        expect(item.scope).toBe('item');
+        expect(knowledgeExportFilename(item)).toBe('knowledge-item-story_1-the-harbour-tide-bell.json');
+
+        const skill = buildEntryKnowledgeExport('story_1', byId('kn-skill-surveying'), surface);
+
+        expect(skill.scope).toBe('skill');
+        expect(knowledgeExportFilename(skill)).toBe('knowledge-skill-story_1-tide-surveying.json');
+        // The unknown-kind fallback names an entry, never a character (a forward-compatible shelf key).
+        expect(knowledgeExportScopeFor('artifacts' as WorkspaceKnowledgeCategory)).toBe('entry');
+    });
+
+    it('attaches only requests on the entry’s own shelf', () => {
+        const surface = fixtureKnowledgeEntries();
+        const stack = surface.locations.find((row) => row.id === 'kn-loc-stack')!;
+        const document = buildEntryKnowledgeExport('story_1', stack, surface, fixtureKnowledgeFrame().requests);
+
+        // `kreq-archive` is a Locations request naming the stack; the character/item requests are other shelves.
+        expect(document.requests.map((request) => request.id)).toEqual(['kreq-archive']);
+        expect(document.dangling_links).toEqual([]);
+        expect(JSON.parse(JSON.stringify(document))).toEqual(document);
     });
 });
 
@@ -438,7 +492,7 @@ describe('knowledge-export — filenames and the browser seam', () => {
         expect(sanitizeKnowledgeFilenamePart('...')).toBe('knowledge');
         expect(sanitizeKnowledgeFilenamePart('a'.repeat(100))).toHaveLength(64);
 
-        const character = buildCharacterKnowledgeExport(
+        const character = buildEntryKnowledgeExport(
             'story/1',
             entry('kn-char-hale'),
             fixtureKnowledgeEntries()

@@ -1847,6 +1847,28 @@ export function createDashboardStore(client: ApiClient = api) {
          */
         startPhrase: startPhraseRow,
         /**
+         * SEED PICKER (2026-12-01) — THE TEXT ONE PHRASE HANDS ON, read for the Seed field to review.
+         *
+         * WHY IT IS NOT `refreshPhraseDetail`. That read WRITES `phraseDetails[storyId]`, the one cache slot the
+         * Plotlines/Narrative surface is rendered from: it is keyed by the FOCUSED row (`?phrase=`, D-4) and a
+         * failure in it blanks the pane. The picker addresses rows the Author is NOT standing on, so a read that
+         * filed itself into that slot would move the pane under the cursor — the D-71 mis-slot class. This method
+         * therefore commits NOTHING: it answers the string and lets the pane keep its own loading/error state.
+         *
+         * `compiled_text` is the server's authoritative copy text (`projections.ts:compiledPhraseOf` — the SAME
+         * bytes `source:'phrase'` copies), so the field the Author reviews and the text the Start would write are
+         * one string. The `seed` fallback covers a build that predates the field, and `''` is the honest answer
+         * for a row with nothing to hand on — the pane refuses that as "no text" rather than starting on nothing.
+         *
+         * The phrase is addressed by its ROW (`phraseId`) as well as its kind: two Plotlines instances answer two
+         * different texts, and the route's `?phrase=` is what chooses between them.
+         */
+        async loadPhraseSeedText(storyId: string, phraseKey: string, phraseId: string): Promise<string> {
+            const phrase = await client.getPhraseDetail(storyId, phraseKey, { phraseId });
+
+            return phrase.compiled_text ?? phrase.seed ?? '';
+        },
+        /**
          * SEED-ONE-PRESS (2026-11-30) — the Seed pane's one submit, for EVERY phrase kind: "this is the Seed, begin
          * the phrase". One name, one press, one awaited sequence, so the Author never has to know that two routes are
          * behind it.

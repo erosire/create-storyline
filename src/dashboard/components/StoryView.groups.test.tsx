@@ -571,13 +571,16 @@ describe('StoryView — the folders still route as they did (U1), and the Seed r
         expect(container.querySelector('.sv-summary-revisions')).toBeNull();
     });
 
-    it('routes the Seed to its own pane, grouped book or not (U-25)', () => {
+    it('routes the Seed to its own pane, grouped book or not (U-25, R2)', () => {
         // U-25 — the Seed is a Phrase ① child: `{panel:'summary', ref: phraseSeedRef()}`. The routing promise is the
         // one this file has always pinned: opening the Seed leaves NO Summary surface in the column — not the
         // compiled Overview, not a group pane, not a group row — because the Author is reading the phrase's input.
         const { container } = renderView({ selection: { panel: 'summary', ref: phraseSeedRef() } });
 
-        expect(container.querySelector('.sv-seed-pane')).toBeTruthy();
+        // R2 (2026-12-02) — the pane is the Seed leaf; `.sv-seed-pane` (the origin sheet's own class) is no longer
+        // rendered on the unstarted form, so the routing pin addresses the leaf itself.
+        expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
+        expect(container.querySelector('.sv-seed-pane')).toBeNull();
         expect(screen.queryByTestId('summary-overview')).toBeNull();
         expect(screen.queryByTestId('group-pane-promise')).toBeNull();
         expect(container.querySelector('.sv-group-row')).toBeNull();
@@ -586,7 +589,8 @@ describe('StoryView — the folders still route as they did (U1), and the Seed r
         // the sampler's round goes with the Summary surface.
         const classic = renderView({ selection: { panel: 'summary', ref: phraseSeedRef() } }, samplingView());
 
-        expect(classic.container.querySelector('.sv-seed-pane')).toBeTruthy();
+        expect(classic.container.querySelector('[data-testid="phrase-seed-pane"]')).toBeTruthy();
+        expect(classic.container.querySelector('.sv-seed-pane')).toBeNull();
         expect(classic.container.querySelector('.sv-summary')).toBeNull();
     });
 });

@@ -100,7 +100,7 @@ import {
     selectedSummaryRevision,
     storyStatusLabel
 } from './story-contract';
-import type { StoryActions, StoryViewData } from './story-contract';
+import type { StoryActions, StorySeedActions, StoryViewData } from './story-contract';
 // T2 (2026-11-28) — the workspace knowledge frame: the shape the shell assembles from the store's workspace
 // slots (`state.ts:workspaceKnowledge`) and threads to the rail, these panes, and the title helper.
 import type { WorkspaceKnowledgeFrame } from '../api';
@@ -188,8 +188,14 @@ function PhaseThreeControls({
 
 export interface StoryViewProps {
     view: StoryViewData;
-    /** The pinned client surface. Every method is optional; absent means the control says so (see `StoryActions`). */
-    actions?: StoryActions;
+    /**
+     * The pinned client surface. Every method is optional; absent means the control says so (see `StoryActions`).
+     * SEED PICKER (2026-12-01) — the type is `StoryActions` plus the Seed pane's read verb
+     * (`StorySeedTextActions`): the shell binds it (`shell-binding.ts:loadPhraseSeedText`) and this view forwards the
+     * SAME object to `PhraseSeedPane`, so the select renders wherever the desk is wired rather than only in a test
+     * that remembered to pass the read itself.
+     */
+    actions?: StorySeedActions;
     /** Injected so run elapsed time is deterministic in tests (S-6 shows it, E-0 says it is never a limit). */
     now?: string;
     /** L-25's clean-ledger line, when the caller has it (the pinned view carries no `ledger` state string). */

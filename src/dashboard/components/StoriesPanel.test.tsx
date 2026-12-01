@@ -1,12 +1,12 @@
 // W9 acceptance — "three Stories in three phases and three statuses; the one awaiting the
 // Author is on top, and it is visibly a different kind of wait from the stalled one".
 //
-// THE ROW IS NOW ONE DECISION: it names the Story and says whether it needs the Author. Levels,
-// the phase strip, the trend and the full status_reason live on the Story's own panes, whose rail
-// highlights the artifact (`StoryOutline`). These tests pin that compact contract and the
-// Stop/Delete controls being available on the open row. T4 (2026-11-30): there is NO workspace-level
-// Resume — the workspace can be stopped as a whole, but each phrase instance and knowledge shelf is
-// resumed from its own outline row.
+// AUTHOR'S DESK (2026-12-02) — the row is navigation, Stop and the gear. Stop now sits on the title line, in
+// the corner the `ready` badge used to occupy (R1.2); the status word `ready` is gone from the row (R1.1); and
+// Delete left the row for the Settings pane (R1.3), where the completely-stopped rule gates it. These tests pin
+// that compact contract, plus the Clear control that remains on an open pending row. T4 (2026-11-30): there is NO
+// workspace-level Resume — the workspace can be stopped as a whole, but each phrase instance and knowledge shelf
+// is resumed from its own outline row.
 import { describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { StoriesPanel } from './StoriesPanel';
@@ -101,7 +101,12 @@ describe('StoriesPanel — the STORIES region (U-1 / U-1b / U-1c)', () => {
         expect(rowFor('story_1').querySelector('.story-row__attention')?.textContent).toBe('needs your signature');
         expect(rowFor('story_2').querySelector('.story-row__attention')?.textContent).toBe('stuck');
         expect(rowFor('story_4').querySelector('.story-row__attention')?.textContent).toBe('leftovers need you');
-        expect(rowFor('story_3').querySelector('.badge')?.textContent).toBe('ready');
+        // R1.1 (2026-12-02) — `ready` is no longer a word on the row: Stop now occupies that corner, and a closed
+        // ready row has nothing to say there. The status stays on `data-status` for the stylesheet and the tests.
+        expect(rowFor('story_3').querySelector('.badge')).toBeNull();
+        expect(rowFor('story_3').textContent).not.toContain('ready');
+        // The statuses that still carry a mark keep it: `completed` has no attention chip to stand in for it.
+        expect(rowFor('story_5').querySelector('.badge--completed')?.textContent).toBe('completed');
 
         // The levels/trend/phase strip are no longer on the navigation row.
         expect(rowFor('story_2').querySelector('[data-level]')).toBeNull();
@@ -179,50 +184,103 @@ describe('StoriesPanel — the STORIES region (U-1 / U-1b / U-1c)', () => {
         expect(rowFor('story_4').textContent).not.toMatch(/drained/i);
     });
 
-    it('shows the open Story’s controls only on the open row, and Stop pulls its cord (U-3 / P8)', async () => {
-        const { client } = await renderShell(<StoriesPanel />, fixture());
+    it('moves Stop onto the open row’s title line, before the gear, and it pulls the cord (R1.2 / U-3 / P8)', async () => {
+        const opened = vi.fn();
+        const { client } = await renderShell(<StoriesPanel onOpenSettings={opened} />, fixture());
 
+        // Closed rows are navigation only, even a ready row with live runs: no Stop, no controls row.
+        expect(screen.queryByTestId('story-row-stop-story_3')).toBeNull();
         expect(rowFor('story_3').querySelector('[data-slot="controls"]')).toBeNull();
 
         const open = within(rowFor('story_3')).getByRole('button', { name: /Second Death/ });
         await click(open);
 
-        const controls = rowFor('story_3').querySelector('[data-slot="controls"]') as HTMLElement;
-        await click(within(controls).getByRole('button', { name: 'Stop' }));
+        const trail = rowFor('story_3').querySelector('.story-row__trail') as HTMLElement;
+        const stop = within(trail).getByTestId('story-row-stop-story_3');
+        const gear = within(trail).getByRole('button', { name: 'Settings' });
+
+        // R1.2 — Stop is in the title line's trailing slot, immediately before the gear, and it is a sibling of
+        // the open button, never a control nested inside it.
+        expect(stop.className).toContain('button--stop');
+        expect(stop.closest('.story-row__open')).toBeNull();
+        expect(trail.firstElementChild).toBe(stop);
+        expect(stop.nextElementSibling).toBe(gear);
+        // R1.1 — the word `ready` never returns while the row is open: Stop took its place.
+        expect(rowFor('story_3').textContent).not.toContain('ready');
+
+        await click(stop);
         expect(client.stop).toHaveBeenCalledWith('story_3');
     });
 
-    it('offers NO workspace-level Resume when the open Story is stopped, while Delete stays available (T4)', async () => {
+    // R1b (2026-12-02) — STOP IS THE ONLY WAY INTO THE SETTINGS DELETE for a workspace that is not already
+    // stopped. The old `ready || active_runs` predicate left an active `pending` or `completed` workspace with no
+    // Stop at all, while Settings' Delete (and its note, "use the Stop button beside its name") waited forever.
+    // These two rows are the fixture's own non-ready/non-stopped statuses: `story_1` is pending, `story_5` is
+    // completed, and neither carries a live run.
+    it('keeps Stop reachable on an active pending workspace, which is the way to the Settings Delete (R1b)', async () => {
+        const { client } = await renderShell(<StoriesPanel />, fixture());
+
+        await click(within(rowFor('story_1')).getByRole('button', { name: /Hollow Sea/ }));
+
+        const stop = screen.getByTestId('story-row-stop-story_1');
+        const trail = rowFor('story_1').querySelector('.story-row__trail') as HTMLElement;
+
+        // Same title-line slot as the ready row: first in the trailing cluster, outside the open button.
+        expect(trail.firstElementChild).toBe(stop);
+        expect(stop.closest('.story-row__open')).toBeNull();
+
+        await click(stop);
+        expect(client.stop).toHaveBeenCalledWith('story_1');
+    });
+
+    it('keeps Stop reachable on an active completed workspace, which is the way to the Settings Delete (R1b)', async () => {
+        const { client } = await renderShell(<StoriesPanel />, fixture());
+
+        await click(within(rowFor('story_5')).getByRole('button', { name: /Ash Lantern/ }));
+
+        const stop = screen.getByTestId('story-row-stop-story_5');
+        const trail = rowFor('story_5').querySelector('.story-row__trail') as HTMLElement;
+
+        expect(trail.firstElementChild).toBe(stop);
+        expect(stop.closest('.story-row__open')).toBeNull();
+
+        await click(stop);
+        expect(client.stop).toHaveBeenCalledWith('story_5');
+    });
+
+    it('keeps Clear on the open pending row, in the controls row below the title (R1.3 / U-3)', async () => {
+        const { client } = await renderShell(<StoriesPanel />, fixture());
+        await click(within(rowFor('story_1')).getByRole('button', { name: /Hollow Sea/ }));
+
+        const controls = rowFor('story_1').querySelector('[data-slot="controls"]') as HTMLElement;
+        const clear = within(controls).getByRole('button', { name: 'Clear' });
+
+        // R1.3 — Delete left this row; Clear is the only control the row still owns.
+        expect(within(controls).queryByRole('button', { name: 'Delete' })).toBeNull();
+        await click(clear);
+        expect(client.clearPending).toHaveBeenCalledWith('story_1');
+    });
+
+    it('offers no workspace-level Resume, no Stop and no row Delete when the open Story is stopped (T4 / R1.3)', async () => {
         await renderShell(<StoriesPanel />, [
             storyRow('story_6', { title: 'Halted Sea', status: 'stopped' })
         ]);
 
-        const open = within(rowFor('story_6')).getByRole('button', { name: /Halted Sea/ });
-        await click(open);
+        await click(within(rowFor('story_6')).getByRole('button', { name: /Halted Sea/ }));
 
-        const controls = rowFor('story_6').querySelector('[data-slot="controls"]') as HTMLElement;
+        const row = rowFor('story_6');
 
         // T4 (2026-11-30) — THE AGGREGATE RESUME IS GONE. A stopped workspace has nothing to resume as a whole:
-        // the Author resumes one phrase instance or one knowledge shelf from the outline. The row still offers the
-        // destructive workspace verb, and no Stop, because the book is already halted.
-        expect(within(controls).queryByRole('button', { name: 'Resume' })).toBeNull();
-        expect(within(controls).queryByRole('button', { name: 'Stop' })).toBeNull();
-        expect(controls.querySelector('.button--resume')).toBeNull();
-        expect(within(controls).getByRole('button', { name: 'Delete' })).toBeTruthy();
-    });
-
-    it('deletes a Story and everything it owns only after the confirming click (P1)', async () => {
-        const { client } = await renderShell(<StoriesPanel />, fixture());
-        const open = within(rowFor('story_5')).getByRole('button', { name: /Ash Lantern/ });
-        await click(open);
-
-        const row = rowFor('story_5');
-        await click(within(row).getByRole('button', { name: 'Delete' }));
-        expect(client.deleteStory).not.toHaveBeenCalled();
-        expect(within(row).getByText(/Delete "Ash Lantern" and everything it owns/)).toBeTruthy();
-
-        await click(within(row).getByRole('button', { name: 'Confirm' }));
-        expect(client.deleteStory).toHaveBeenCalledWith('story_5');
+        // the Author resumes one phrase instance or one knowledge shelf from the outline. There is no controls
+        // row left to hold anything either.
+        expect(row.querySelector('[data-slot="controls"]')).toBeNull();
+        expect(within(row).queryByRole('button', { name: 'Resume' })).toBeNull();
+        expect(within(row).queryByRole('button', { name: 'Stop' })).toBeNull();
+        expect(row.querySelector('.button--resume')).toBeNull();
+        // R1.3 — DELETE LEFT THE ROW FOR SETTINGS. A stopped row is the one row Settings will allow it from,
+        // which is exactly why the navigation list must not be able to fire it by accident.
+        expect(within(row).queryByRole('button', { name: 'Delete' })).toBeNull();
+        expect(row.querySelector('.button--delete')).toBeNull();
     });
 
     it('selecting a row opens the Story (U-4)', async () => {
@@ -313,8 +371,10 @@ describe('StoriesPanel — the workspace row carries its Settings gear (WORKSPAC
 
         expect(gear.className).toContain('story-row__settings');
         // The open button is the row's navigation. A control nested inside it is not a control a browser fires on
-        // its own, so the gear is a SIBLING in the row's second grid column — the corner the badge occupies.
+        // its own, so the gear rides the row's trailing cluster in the second grid column — the corner the badge
+        // occupies — as a sibling of the open button.
         expect(gear.closest('.story-row__open')).toBeNull();
+        expect(gear.closest('.story-row__trail')).toBeTruthy();
         expect(gear.closest('li.story-row')).toBe(row);
 
         await click(gear);

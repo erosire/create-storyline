@@ -11,6 +11,9 @@
 // them in the rail keeps the content area to the one question the Author is asking.
 import { useEffect, useState } from 'react';
 import { CostDistributionPanel } from './story-cost-distribution';
+// R1 (2026-12-02) — the same inline ask-once primitive the workspace row used for Delete, reused in Settings so
+// the destructive sentence is readable, styled and assertable (L-32).
+import { ConfirmButton } from './story-phase-controls';
 // T4 (AC1) — the per-phrase findings filter and the phrase-title rule, both the RAIL's vocabulary: a pane's
 // heading and the rail's lit row must be one fact (`phraseTitleFor`), and the pane's list and the rail's badge
 // must be one filter (`phraseFindings`).
@@ -32,6 +35,9 @@ import {
     findingKindToken,
     isEditorGroupLockingEnabled,
     isOpenFinding,
+    // R1 (2026-12-02) — the live-run projection the Delete guard reads: `status:'stopped'` alone is not
+    // "completely stopped" while a spawn/working/reporting run is still alive.
+    isLiveRun,
     // U1 (2026-11-29) — the Author's finding verdicts: the pair shows on a PENDING row, and a row the crew
     // accepted on the Author's behalf (`approved_by:'auto'`, D-35) shows the final marker instead.
     CREW_ACCEPTED_NOTICE,
@@ -111,6 +117,10 @@ export interface SettingsPaneProps {
  * Both are one decision each — which findings skip the approval gate (and where the drain threshold sits, since
  * D-35b fused them), and whether the Editor may commit one Summary group — and both are the Author's to make, so
  * they live on the one pane that answers "how may the machine act on my behalf?".
+ *
+ * R1 (2026-12-02) — IT ALSO OWNS THE WORKSPACE'S ONE DESTRUCTIVE VERB: Delete moved here from the workspace row, so
+ * an accidental press on the navigation list cannot destroy a workspace. The press stays shut until the workspace
+ * is COMPLETELY stopped — `status:'stopped'` and no live run — and the button's title says which half is missing.
  */
 export function SettingsPane({ view, actions }: SettingsPaneProps) {
     const { story } = view;
@@ -120,6 +130,32 @@ export function SettingsPane({ view, actions }: SettingsPaneProps) {
     // two places that render the "closed" mark rather than a refusal.
     const plotlinesModeRefuse = plotlinesModeRefusal(view, actions.setPlotlinesMode !== undefined);
     const plotlinesStartedNow = plotlinesStarted(view);
+
+    // R1 (2026-12-02) — DELETE IS A SETTINGS VERB, and it is possible only when the workspace is COMPLETELY
+    // stopped: `status:'stopped'` AND zero live runs. `author_stop` is deliberately not consulted — a workspace
+    // stopped before that flag existed is still stopped, while a `ready` row carrying `author_stop` is not
+    // "completely stopped". The live-run count uses the same `isLiveRun` projection every run panel uses, so the
+    // control cannot disagree with the crew list about what is still alive.
+    const liveRuns = view.runs.filter(isLiveRun).length;
+    const fullyStopped = story.status === 'stopped' && liveRuns === 0;
+    const deleteBound = actions.deleteStory !== undefined;
+    const deleteDisabled = !fullyStopped || !deleteBound;
+    // U-16 — a shut control states why, and the three reasons are distinct: an unbound shell, runs still
+    // finishing, or a workspace that was never stopped. The order puts the live count first because a stopped
+    // workspace can still be waiting on a run; a live workspace's blocking action is still Stop, which the
+    // sentence names.
+    const deleteRefusal = !deleteBound
+        ? 'This shell cannot delete a workspace: the delete verb is not bound here.'
+        : liveRuns > 0
+          ? `Waiting for ${liveRuns} live run(s) to finish — the workspace is not completely stopped yet.`
+          : story.status !== 'stopped'
+            ? 'Stop the workspace first — use the Stop button beside its name in the Workspaces list.'
+            : undefined;
+    // The fixed note and the enabled-state sentence are one string so the paragraph's text is exact and a test can
+    // pin it without depending on JSX whitespace between a text node and a conditional expression.
+    const deleteNote =
+        'Deleting a workspace removes every record, its knowledge directory, its sessions and its threads — this cannot be undone.' +
+        (fullyStopped ? ' The workspace is completely stopped: no run is still live.' : '');
 
     return (
         <section className="sv-pane sv-settings" aria-label="Settings">
@@ -282,6 +318,35 @@ export function SettingsPane({ view, actions }: SettingsPaneProps) {
             </div>
 
             <CostDistributionPanel distribution={view.cost_distribution} costs={view.vocabulary.finding_costs} />
+
+            {/* R1 (2026-12-02) — THE DESTRUCTIVE VERB LIVES HERE, not on the workspace row: a navigation list is
+                the last place an accidental press should be able to destroy a workspace. It is the Settings'
+                destructive section, and it stays SHUT until the workspace is completely stopped — the status is
+                `stopped` AND no live run remains — with the reason in the button's title (U-16). The confirm is
+                still two presses (L-32): the sentence names every record, the knowledge directory, the sessions
+                and the threads before anything is sent.
+
+                SUCCESS NEEDS NO NAVIGATION HERE. `state.ts:deleteStory` clears `activeStoryId` when the open
+                workspace goes, and `StorylineApp`'s reset of the selection is what returns the desk home.
+
+                BOTH HALVES ARE REQUIRED before the confirm can be armed: a live workspace must not reach it, and a
+                shell with no verb must not render a button that sends nothing. */}
+            <div className="sv-setting sv-setting--danger" data-testid="setting-delete-workspace">
+                <span className="sv-setting-name">Delete workspace</span>
+                <p className="sv-setting-note" data-testid="delete-workspace-note">
+                    {deleteNote}
+                </p>
+                <ConfirmButton
+                    className="button button--delete"
+                    label="Delete workspace"
+                    confirmText={`Delete "${story.title}" and everything it owns — every record, its knowledge, sessions and threads? This cannot be undone.`}
+                    disabled={deleteDisabled}
+                    disabledReason={deleteRefusal}
+                    onConfirm={
+                        fullyStopped && deleteBound ? () => void actions.deleteStory?.(story.id) : undefined
+                    }
+                />
+            </div>
         </section>
     );
 }

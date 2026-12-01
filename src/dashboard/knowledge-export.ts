@@ -53,7 +53,28 @@ function requestsOf(
 /** The export schema's only version today. Bump ONLY for a breaking shape change. */
 export const KNOWLEDGE_EXPORT_SCHEMA_VERSION = 1 as const;
 
-export type KnowledgeExportScope = 'character' | 'workspace';
+/**
+ * The export's scope. `workspace` is the four-shelf document; the singular words name one entry's shelf.
+ * `entry` is the forward-compatible fallback for a kind this build does not know (the pane can render a
+ * shelf key a newer server sent; its export still names an entry rather than mislabelling a character).
+ */
+export type KnowledgeExportScope = 'character' | 'location' | 'item' | 'skill' | 'entry' | 'workspace';
+
+/** One shelf's singular scope word, i.e. every scope except the whole workspace. */
+export type KnowledgeEntryExportScope = Exclude<KnowledgeExportScope, 'workspace'>;
+
+/** The singular scope word for each shelf; R8 (2026-12-01) — a location export must not say `character`. */
+const ENTRY_EXPORT_SCOPES: Record<WorkspaceKnowledgeCategory, KnowledgeEntryExportScope> = {
+    characters: 'character',
+    locations: 'location',
+    items: 'item',
+    skills: 'skill'
+};
+
+/** The scope word one entry's export carries, derived from the entry's own kind. */
+export function knowledgeExportScopeFor(kind: WorkspaceKnowledgeCategory): KnowledgeEntryExportScope {
+    return ENTRY_EXPORT_SCOPES[kind] ?? 'entry';
+}
 
 /** One field as it is exported: the wire value verbatim, with its citations made explicit. */
 export interface ExportedKnowledgeField {
@@ -145,9 +166,9 @@ export type ExportedKnowledgeShelves = Record<WorkspaceKnowledgeCategory, Export
 /**
  * The whole export document.
  *
- * `entry` is present on a character export; `shelves` is present on a workspace export. `entries`
- * is present on both (the character export's one row, or every row flattened from the shelves), so
- * a consumer has one list to iterate and does not have to branch on scope for the common case.
+ * `entry` is present on an entry export; `shelves` is present on a workspace export. `entries` is
+ * present on both (the entry export's one row, or every row flattened from the shelves), so a
+ * consumer has one list to iterate and does not have to branch on scope for the common case.
  */
 export interface KnowledgeExportDocument {
     schema_version: typeof KNOWLEDGE_EXPORT_SCHEMA_VERSION;
@@ -159,11 +180,11 @@ export interface KnowledgeExportDocument {
     entries: ExportedKnowledgeEntry[];
     /** Workspace exports only: ALL FOUR shelves, empty shelves included. */
     shelves?: ExportedKnowledgeShelves;
-    /** Requests linked to the exported rows (character scope) or every workspace request. Sorted by id. */
+    /** Requests linked to the exported rows (entry scope) or every workspace request. Sorted by id. */
     requests: ExportedKnowledgeRequest[];
     /**
      * Links in the frame that name no exact `(kind, id)`, sorted deterministically. Workspace scope
-     * reports every shelf; character scope reports ONLY the exported row's outgoing edges.
+     * reports every shelf; entry scope reports ONLY the exported row's outgoing edges.
      */
     dangling_links: ExportedDanglingLink[];
 }
@@ -265,13 +286,13 @@ export interface KnowledgeDanglingSource {
  * Every dangling edge in a loaded surface, sorted by shelf/id then wire order.
  *
  * `null`/absent returns `[]`: an unread frame has not proved any edge missing. The target index is
- * ALWAYS built from the whole surface, so a character export still does not call a sibling dangling
+ * ALWAYS built from the whole surface, so an entry export still does not call a sibling dangling
  * merely because only one row is being exported — the frame proved that target exists.
  *
- * T15 — `source` SCOPES THE REPORT TO THAT ROW'S OWN OUTGOING EDGES. A character export previously
+ * T15 — `source` SCOPES THE REPORT TO THAT ROW'S OWN OUTGOING EDGES. An entry export previously
  * walked every shelf, so Vance's document could name a Curator-only edge. With `source` supplied only
  * that exact `(kind, id)` row is scanned; an absent or unrelated source therefore contributes
- * nothing, rather than inheriting another character's broken edge. Workspace exports omit the
+ * nothing, rather than inheriting another row's broken edge. Workspace exports omit the
  * argument and keep the all-shelf report. This is the ONE dangling implementation — the dead
  * `knowledge-links.ts` copy and its false parity comment were removed with this correction.
  */
@@ -332,15 +353,14 @@ export function exportKnowledgeShelves(surface: WorkspaceKnowledgeSurface): Expo
 }
 
 /**
- * Requests that name the exported character, either as the request's answer (`entry_id`), as the
- * entity asked about (`target_id`), or through the entry's back-reference (`entry.request_id`).
+ * Requests that name the exported entry, either as the request's answer (`entry_id`), as the entity
+ * asked about (`target_id`), or through the entry's back-reference (`entry.request_id`).
  *
  * T15 — THE KIND IS HALF THE ADDRESS. The id checks alone attached a malformed request from another
- * shelf whenever its id happened to equal the character's (an Item request targeting a character
- * id). A request's `kind` is the shelf the ask and its answer belong to, so the exact
- * `(kind, id)` pair is required for `entry_id`/`target_id`, and the same gate guards the
- * `request_id` back-reference (the producing request cannot belong to another shelf).
- * Sorted by id so an export of one frame is stable.
+ * shelf whenever its id happened to equal the entry's (an Item request targeting a character id). A
+ * request's `kind` is the shelf the ask and its answer belong to, so the exact `(kind, id)` pair is
+ * required for `entry_id`/`target_id`, and the same gate guards the `request_id` back-reference (the
+ * producing request cannot belong to another shelf). Sorted by id so an export of one frame is stable.
  */
 function requestsForEntry(
     entry: WorkspaceKnowledgeEntry,
@@ -359,15 +379,21 @@ function requestsForEntry(
 }
 
 /**
- * ONE CHARACTER'S export. The frame is still the authority for dangling links: a link to a sibling
- * that the workspace knows is NOT reported as dangling just because the character export contains
- * only this one row — the frame proved the target exists.
+ * ONE ENTRY'S export — any shelf, not just Characters (R8, 2026-12-01). The document's `scope` is derived
+ * from `entry.kind` (`knowledgeExportScopeFor`), so a Location download says `location`, an Item says
+ * `item`, and a Skill says `skill`; the filename follows the same word. Before this correction every
+ * per-entry export said `character`, which mislabelled three shelves.
  *
- * T15 — BUT ONLY THIS CHARACTER'S OWN OUTGOING EDGES ARE REPORTED. The frame-wide target index is
- * still the resolver; the `source` scope narrows the scan, so a Curator-only broken edge cannot
- * appear in Vance's document. An unread frame (`entries:null`) has proved nothing and reports none.
+ * The frame is still the authority for dangling links: a link to a sibling that the workspace knows is NOT
+ * reported as dangling just because the entry export contains only this one row — the frame proved the
+ * target exists.
+ *
+ * T15 — BUT ONLY THIS ENTRY'S OWN OUTGOING EDGES ARE REPORTED. The frame-wide target index is still the
+ * resolver; the `source` scope narrows the scan, so a Curator-only broken edge cannot appear in Vance's
+ * document, and a Location's document cannot inherit a dangling edge from a Character. An unread frame
+ * (`entries:null`) has proved nothing and reports none.
  */
-export function buildCharacterKnowledgeExport(
+export function buildEntryKnowledgeExport(
     workspaceId: string,
     entry: WorkspaceKnowledgeEntry,
     knowledge: KnowledgeExportSource | null | undefined,
@@ -380,7 +406,7 @@ export function buildCharacterKnowledgeExport(
     return {
         schema_version: KNOWLEDGE_EXPORT_SCHEMA_VERSION,
         workspace_id: workspaceId,
-        scope: 'character',
+        scope: knowledgeExportScopeFor(entry.kind),
         ...(exportedAt === undefined ? {} : { exported_at: exportedAt }),
         entry: exported,
         entries: [exported],

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { WorkspaceKnowledgeCategory } from '../../types';
 import { fixtureActions, fixtureKnowledgeEntries, fixtureKnowledgeFrame, fixtureKnowledgeRequests } from '../testing/story-fixtures';
-import { resolveKnowledgeTarget } from '../knowledge-links';
+import { missingPresetFields, resolveKnowledgeTarget, showsInlineSources } from '../knowledge-links';
 import { KnowledgePane, KnowledgeRequestList, ResearchRequestsPane } from './knowledge-pane';
 
 afterEach(() => {
@@ -25,30 +25,50 @@ describe('the Knowledge pane — structured fields (T11)', () => {
 
         const card = screen.getByTestId('knowledge-entry-kn-char-hale');
 
-        // Canonical keys first in the product's reading order; unknown keys after them alphabetically.
+        // R1/R2 (2026-12-01) — the canonical presets first, then the legacy keys, then unknown keys
+        // alphabetically. Hale carries every preset and the old `want`/`need`/`arc` set, so this one list
+        // pins the whole character reading order.
         expect(Array.from(card.querySelectorAll<HTMLElement>('.kn-field')).map((field) => field.dataset.fieldKey)).toEqual([
+            'description',
+            'appearance',
+            'temperament',
+            'goal',
+            'voice',
+            'chronology',
+            'current_state',
+            'relationships',
+            'aliases',
             'want',
             'need',
             'arc',
-            'voice',
             'state_now',
-            'aliases',
             'case_open',
             'marks',
             'secret'
         ]);
-        // The key is humanized for display but never rewritten in the DOM hook above.
+        // The key is humanized for display but never rewritten in the DOM hook above; a preset prints its
+        // canonical label (`Current state`), a legacy key still prints naturally.
         expect(card.querySelector('[data-field-key="state_now"] .kn-field-key')?.textContent).toBe('State now');
+        expect(card.querySelector('[data-field-key="current_state"] .kn-field-key')?.textContent).toBe('Current state');
 
         // string, array, boolean and null in one card.
         expect(card.querySelector('[data-field-key="want"] .kn-value')?.textContent).toBe(
             'Wants the sealed stack opened.'
+        );
+        // Long preset prose keeps the Author's own line breaks; `textContent` carries the newline.
+        expect(card.querySelector('[data-field-key="appearance"] .kn-value')?.textContent).toBe(
+            'Tall, ink to the wrist.\nWears the old badge on the wrong shoulder.'
         );
         expect(
             Array.from(card.querySelectorAll('[data-field-key="aliases"] .kn-value-list-item')).map(
                 (item) => item.textContent
             )
         ).toEqual(['H. Vale', 'the reader', 'the second archivist']);
+        expect(
+            Array.from(card.querySelectorAll('[data-field-key="relationships"] .kn-value-list-item')).map(
+                (item) => item.textContent
+            )
+        ).toEqual(['The Curator — warden of the stack', 'Professor Vance — the surveyor she cites']);
         expect(card.querySelector('[data-field-key="case_open"] .kn-value')?.textContent).toBe('true');
         expect(card.querySelector('[data-field-key="secret"] .kn-value--null')?.textContent).toBe('—');
 
@@ -65,7 +85,37 @@ describe('the Knowledge pane — structured fields (T11)', () => {
         ]);
     });
 
-    it('shows the summary, importance, attribution, provenance, request and field sources', () => {
+    it('renders the location presets before the legacy keys and keeps their canonical labels', () => {
+        render(<KnowledgePane category="locations" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-loc-stack" />);
+
+        const card = screen.getByTestId('knowledge-entry-kn-loc-stack');
+
+        expect(Array.from(card.querySelectorAll<HTMLElement>('.kn-field')).map((field) => field.dataset.fieldKey)).toEqual([
+            'description',
+            'geography',
+            'chronology',
+            'population',
+            'atmosphere',
+            'inhabitants',
+            'notable_sites',
+            'access',
+            'dangers',
+            'rules',
+            'economy',
+            'what_happens',
+            'how_it_reads',
+            'forbids',
+            'hours'
+        ]);
+        // The canonical label beats the generic humanizer for the one key that needs more than capitalization.
+        expect(card.querySelector('[data-field-key="notable_sites"] .kn-field-key')?.textContent).toBe('Notable sites');
+        expect(card.querySelector('[data-field-key="population"] .kn-field-key')?.textContent).toBe('Population');
+        expect(card.querySelector('[data-field-key="geography"] .kn-value')?.textContent).toBe(
+            'Under the nave, one hatch above the waterline, no windows.'
+        );
+    });
+
+    it('hides a character’s inline citations while keeping the value, provenance and export affordances', () => {
         render(<KnowledgePane category="characters" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-char-vance" />);
 
         const card = screen.getByTestId('knowledge-entry-kn-char-vance');
@@ -82,16 +132,44 @@ describe('the Knowledge pane — structured fields (T11)', () => {
         expect(card.querySelector('[data-testid="knowledge-entry-request-kn-char-vance"]')?.textContent).toBe(
             'from the request kreq-vance'
         );
-        // The citation is printed under the field it backs, with the claim quoted and the access time.
-        expect(card.querySelector('[data-testid="knowledge-field-sources-method"]')?.textContent).toContain(
-            'Harbour Gauge Table 1911'
+        // R3 (2026-12-01) — the cited field is still rendered, but Characters hide the inline source list.
+        // The citation itself is NOT lost: it stays on the exported field (pinned in knowledge-export.test.ts).
+        expect(card.querySelector('[data-field-key="method"] .kn-value')?.textContent).toBe(
+            'Cites the 1911 gauge table; will not discuss the flood year.'
         );
-        expect(card.querySelector('[data-testid="knowledge-field-sources-method"]')?.textContent).toContain(
-            'The 1911 gauge table records the flood year at the harbour mouth.'
-        );
+        expect(card.querySelector('[data-testid="knowledge-field-sources-method"]')).toBeNull();
         // Both export affordances are on the surface: one row, and the whole workspace from the header.
         expect(screen.getByTestId('knowledge-export-kn-char-vance').textContent).toBe('Export character');
         expect(screen.getByTestId('knowledge-export-workspace').textContent).toBe('Export workspace Knowledge');
+    });
+
+    it('hides Location citations, and keeps Item/Skill citations inline', () => {
+        const location = render(
+            <KnowledgePane category="locations" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-loc-stack" />
+        );
+
+        expect(location.container.querySelector('[data-testid="knowledge-field-sources-geography"]')).toBeNull();
+        expect(location.container.querySelector('[data-field-key="geography"] .kn-value')?.textContent).toBe(
+            'Under the nave, one hatch above the waterline, no windows.'
+        );
+        location.unmount();
+
+        const items = render(
+            <KnowledgePane category="items" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-item-bell" />
+        );
+
+        expect(screen.getByTestId('knowledge-field-sources-what_it_is').textContent).toBe(
+            'Harbour Foundry Ledger 1888The second foundry cast the tide bell in 1888.2026-11-11T11:00:00.000Z'
+        );
+        items.unmount();
+
+        render(
+            <KnowledgePane category="skills" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-skill-surveying" />
+        );
+
+        expect(screen.getByTestId('knowledge-field-sources-ability').textContent).toBe(
+            'Tide Survey PrimerA moved shoreline is read against the 1911 gauge table.2026-11-11T11:05:00.000Z'
+        );
     });
 
     it('keeps Items (physical objects) and Skills (abilities) apart in the empty copy', () => {
@@ -136,6 +214,272 @@ describe('the Knowledge pane — structured fields (T11)', () => {
     });
 });
 
+// ---------------------------------------------------------------------------
+// R1/R2/R7 (2026-12-01) — THE PRESET GUIDANCE
+//
+// The user's brief names the categories a complete Character/Location records. The desk's answer is ORDERING
+// and a QUIET note: the missing-preset sentence names only the canonical categories (the optional related
+// fields are never nagged about), the sample-dialogue line counts under the 12-line aim, and neither ever
+// blocks a save or hides a recorded fact. Items/Skills have no presets and print neither line.
+// ---------------------------------------------------------------------------
+describe('the Knowledge pane — preset guidance (R1/R2/R7)', () => {
+    it('names the missing character presets and counts sample dialogue under the 12-line aim', () => {
+        render(<KnowledgePane category="characters" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-char-curator" />);
+
+        // The Curator has `want`/`need`/`voice`/`state_now`/`aliases`: the canonical presets it lacks, in
+        // preset order (Voice is present), and not one optional related field.
+        expect(screen.getByTestId('knowledge-missing-presets-kn-char-curator').textContent).toBe(
+            'Missing preset categories: Description, Appearance, Temperament, Goal, Chronology.'
+        );
+        expect(screen.getByTestId('knowledge-sample-hint-kn-char-curator').textContent).toBe(
+            'Sample dialogue: 0 (aim for 12+).'
+        );
+        // GUIDANCE IS NOT A GATE: the row and its controls are still present and enabled.
+        expect(screen.getByTestId('knowledge-export-kn-char-curator')).toBeTruthy();
+        expect(screen.getByTestId('knowledge-entry-kn-char-curator').querySelector('[data-field-key="want"]')).toBeTruthy();
+    });
+
+    it('stops missing-nagging and stops the sample hint at the full preset set with 12 lines', () => {
+        const base = fixtureKnowledgeEntries().characters[0]!;
+        const samples = Array.from({ length: 12 }, (_, index) => ({
+            key: `dialogue_sample_${index + 1}`,
+            value: `Line ${index + 1}.`
+        }));
+        const entry = {
+            ...base,
+            id: 'kn-char-filled',
+            name: 'Filled',
+            fields: [
+                { key: 'description', value: 'A complete character.' },
+                { key: 'appearance', value: 'Complete.' },
+                { key: 'temperament', value: 'Complete.' },
+                { key: 'goal', value: 'Complete.' },
+                { key: 'voice', value: 'Complete.' },
+                { key: 'chronology', value: 'Complete.' },
+                ...samples
+            ]
+        };
+
+        render(
+            <KnowledgePane
+                category="characters"
+                knowledge={fixtureKnowledgeFrame({ entries: { ...fixtureKnowledgeEntries(), characters: [entry] } })}
+                actions={{}}
+                selectedRef="kn-char-filled"
+            />
+        );
+
+        expect(screen.queryByTestId('knowledge-missing-presets-kn-char-filled')).toBeNull();
+        expect(screen.queryByTestId('knowledge-sample-hint-kn-char-filled')).toBeNull();
+        // All twelve sample slots render: the server's maximum is 24, well past the guidance aim.
+        expect(screen.getByTestId('knowledge-dialogue-count-kn-char-filled').textContent).toBe('12 lines');
+    });
+
+    it('names only a location’s missing presets and never prints a sample-dialogue hint', () => {
+        render(<KnowledgePane category="locations" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-loc-road" />);
+
+        expect(screen.getByTestId('knowledge-missing-presets-kn-loc-road').textContent).toBe(
+            'Missing preset categories: Description, Geography, Chronology, Population.'
+        );
+        expect(screen.queryByTestId('knowledge-sample-hint-kn-loc-road')).toBeNull();
+    });
+
+    it('prints no preset lines for Items and Skills', () => {
+        const items = render(
+            <KnowledgePane category="items" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-item-bell" />
+        );
+
+        expect(items.container.querySelector('[data-testid^="knowledge-missing-presets-"]')).toBeNull();
+        expect(items.container.querySelector('[data-testid^="knowledge-sample-hint-"]')).toBeNull();
+        items.unmount();
+
+        const skills = render(
+            <KnowledgePane category="skills" knowledge={fixtureKnowledgeFrame()} actions={{}} selectedRef="kn-skill-surveying" />
+        );
+
+        expect(skills.container.querySelector('[data-testid^="knowledge-missing-presets-"]')).toBeNull();
+        expect(skills.container.querySelector('[data-testid^="knowledge-sample-hint-"]')).toBeNull();
+    });
+
+    it('explains the character and location presets in their empty states, and only there', () => {
+        const empty = {
+            characters: [],
+            locations: [],
+            items: [],
+            skills: []
+        };
+
+        const characters = render(
+            <KnowledgePane category="characters" knowledge={fixtureKnowledgeFrame({ entries: empty })} actions={{}} />
+        );
+
+        expect(screen.getByTestId('knowledge-empty-presets').textContent).toBe(
+            'Presets: Description (short — who they are at a glance) · Appearance (full — what they look like) · Temperament (full — how they behave under pressure) · Goal (what they are driving at) · Voice (speech patterns plus a dozen sample lines) · Chronology (timeline — how they change across the book). Related: Current state · Relationships · Aliases.'
+        );
+        // The shelf's existing copy is untouched; the preset line is a SECOND paragraph.
+        expect(characters.container.querySelector('.kn-empty-hint')?.textContent).toContain('Characters are the people');
+        characters.unmount();
+
+        const locations = render(
+            <KnowledgePane category="locations" knowledge={fixtureKnowledgeFrame({ entries: empty })} actions={{}} />
+        );
+
+        expect(screen.getByTestId('knowledge-empty-presets').textContent).toBe(
+            'Presets: Description (what the place is) · Geography (where it sits and how it is laid out) · Chronology (timeline — how the place changes) · Population (scale-dependent — who is there). Related: Atmosphere · Inhabitants · Notable sites · Access · Dangers · Rules · Economy.'
+        );
+        locations.unmount();
+
+        for (const category of ['items', 'skills'] as const) {
+            const shelf = render(
+                <KnowledgePane category={category} knowledge={fixtureKnowledgeFrame({ entries: empty })} actions={{}} />
+            );
+
+            expect(shelf.container.querySelector('[data-testid="knowledge-empty-presets"]')).toBeNull();
+            shelf.unmount();
+        }
+    });
+
+    it('reports optional related fields only when asked, matches keys case-insensitively and never reports Items/Skills', () => {
+        const curator = fixtureKnowledgeEntries().characters.find((row) => row.id === 'kn-char-curator')!;
+        const item = fixtureKnowledgeEntries().items.find((row) => row.id === 'kn-item-bell')!;
+
+        expect(missingPresetFields(curator).map((preset) => preset.key)).toEqual([
+            'description',
+            'appearance',
+            'temperament',
+            'goal',
+            'chronology'
+        ]);
+        // The optional related fields are reported only on request; `aliases` is already present, so it is not
+        // in either list, while `current_state`/`relationships` join the wider report.
+        expect(missingPresetFields(curator, { includeOptional: true }).map((preset) => preset.key)).toEqual([
+            'description',
+            'appearance',
+            'temperament',
+            'goal',
+            'chronology',
+            'current_state',
+            'relationships'
+        ]);
+        // A capitalised key is the same category (the server compares the same way), and a duplicate key still
+        // counts as the category being present rather than as a second fact to complain about.
+        const capitalised = {
+            ...curator,
+            fields: [
+                { key: 'Goal', value: 'One goal.' },
+                { key: 'goal', value: 'The same goal, written twice.' },
+                { key: 'dialogue_sample_1', value: 'A line.' }
+            ]
+        };
+
+        expect(missingPresetFields(capitalised).map((preset) => preset.key)).toEqual([
+            'description',
+            'appearance',
+            'temperament',
+            'voice',
+            'chronology'
+        ]);
+        expect(missingPresetFields(item)).toEqual([]);
+        // The source-hiding rule is per kind: the two prose shelves hide, the two record shelves keep.
+        expect(showsInlineSources('characters')).toBe(false);
+        expect(showsInlineSources('locations')).toBe(false);
+        expect(showsInlineSources('items')).toBe(true);
+        expect(showsInlineSources('skills')).toBe(true);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// R1/R2 (2026-12-01) — THE DIRECTIVES ASK FOR THE PRESET CATEGORIES
+//
+// `start`/`update` are sent verbatim to the Editor (`POST /stories/:id/directives`), so a sentence that still
+// asks for `want`/`need`/`arc` (or `what_happens`/`how_it_reads`/`forbids`) makes the Editor build rows the
+// missing-preset guidance then reports as incomplete. These tests pin the exact sentences and prove the legacy
+// keys and a `references` section are gone from them; Items/Skills copy is not part of this change.
+// ---------------------------------------------------------------------------
+describe('the Knowledge pane — directives name the preset categories (R1/R2)', () => {
+    const empty = { characters: [], locations: [], items: [], skills: [] };
+    const CHARACTER_START =
+        'Build the workspace Characters: for each major figure, record name, description, appearance, temperament, goal, voice (speech patterns and at least a dozen sample dialogue lines), and chronology — the timeline of how they change (D-9).';
+    const CHARACTER_UPDATE =
+        'Update the workspace Characters from the current Summary: keep every established description, appearance, temperament, goal and chronology that still holds, and revise their voice and the state they carry now where the story has moved.';
+    const LOCATION_START =
+        'Build the workspace Locations: for each place the books move through, record description, geography, chronology, and population at the place’s own scale — a house’s residents, a town’s demographics and institutions, a continent’s peoples and nations — plus the related fields it needs: atmosphere, inhabitants, notable sites, access, dangers, rules and economy.';
+    const LOCATION_UPDATE =
+        'Update the workspace Locations from the current Summary: keep every established description, geography, chronology and population that still holds, and revise the related fields — atmosphere, access, dangers, rules and economy — where the story has moved.';
+
+    it('builds and updates Characters by description, appearance, temperament, goal, voice and chronology', () => {
+        const harness = fixtureActions();
+        const start = render(
+            <KnowledgePane
+                category="characters"
+                knowledge={fixtureKnowledgeFrame({ entries: empty })}
+                actions={harness.actions}
+                storyId="s1"
+            />
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Start Characters' }));
+
+        expect(harness.calls.sendDirective).toEqual([['s1', CHARACTER_START]]);
+        // The old instruction's categories and a `references` section never go to the Editor.
+        expect(CHARACTER_START).not.toMatch(/\bwant\b|\bneed\b|\barc\b|references/i);
+        expect(CHARACTER_UPDATE).not.toMatch(/\bwant\b|\bneed\b|\barc\b|references/i);
+        start.unmount();
+
+        render(
+            <KnowledgePane
+                category="characters"
+                knowledge={fixtureKnowledgeFrame()}
+                actions={harness.actions}
+                storyId="s1"
+            />
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Update Characters' }));
+
+        expect(harness.calls.sendDirective).toEqual([
+            ['s1', CHARACTER_START],
+            ['s1', CHARACTER_UPDATE]
+        ]);
+    });
+
+    it('builds and updates Locations by description, geography, chronology and scale-aware population', () => {
+        const harness = fixtureActions();
+        const start = render(
+            <KnowledgePane
+                category="locations"
+                knowledge={fixtureKnowledgeFrame({ entries: empty })}
+                actions={harness.actions}
+                storyId="s1"
+            />
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Start Locations' }));
+
+        expect(harness.calls.sendDirective).toEqual([['s1', LOCATION_START]]);
+        // The old instruction's categories never go to the Editor.
+        expect(LOCATION_START).not.toMatch(/\bwhat_happens\b|\bhow_it_reads\b|\bforbids\b|references/i);
+        expect(LOCATION_UPDATE).not.toMatch(/\bwhat_happens\b|\bhow_it_reads\b|\bforbids\b|references/i);
+        start.unmount();
+
+        render(
+            <KnowledgePane
+                category="locations"
+                knowledge={fixtureKnowledgeFrame()}
+                actions={harness.actions}
+                storyId="s1"
+            />
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Update Locations' }));
+
+        expect(harness.calls.sendDirective).toEqual([
+            ['s1', LOCATION_START],
+            ['s1', LOCATION_UPDATE]
+        ]);
+    });
+});
+
 describe('the Knowledge pane — downloads are built from records (T11)', () => {
     it('downloads the selected character as JSON through an object URL and revokes it', () => {
         const createObjectURL = vi.fn((_blob: Blob) => 'blob:character');
@@ -166,6 +510,37 @@ describe('the Knowledge pane — downloads are built from records (T11)', () => 
         expect(clickDownload).toHaveBeenCalledTimes(1);
         // The filename names the scope, workspace and entry, so two downloads cannot overwrite silently.
         expect(downloads).toEqual(['knowledge-character-s1-hale.json']);
+    });
+
+    it('names a location download as a location, not a character (R8)', () => {
+        const createObjectURL = vi.fn((_blob: Blob) => 'blob:location');
+        const revokeObjectURL = vi.fn();
+        const downloads: string[] = [];
+        const clickDownload = vi
+            .spyOn(HTMLAnchorElement.prototype, 'click')
+            .mockImplementation(function (this: HTMLAnchorElement) {
+                downloads.push(this.download);
+            });
+
+        vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
+
+        render(
+            <KnowledgePane
+                category="locations"
+                knowledge={fixtureKnowledgeFrame()}
+                actions={{}}
+                storyId="s1"
+                selectedRef="kn-loc-stack"
+            />
+        );
+
+        fireEvent.click(screen.getByTestId('knowledge-export-kn-loc-stack'));
+
+        expect(createObjectURL).toHaveBeenCalledTimes(1);
+        expect(revokeObjectURL).toHaveBeenCalledWith('blob:location');
+        expect(clickDownload).toHaveBeenCalledTimes(1);
+        // The filename's second part is the document's scope, so `location` here proves the scope fix.
+        expect(downloads).toEqual(['knowledge-location-s1-the-sealed-stack.json']);
     });
 
     it('downloads the whole workspace from the header even when one shelf is selected', () => {
@@ -549,7 +924,7 @@ describe('the Research Requests destination (T6)', () => {
 // ---------------------------------------------------------------------------
 // T6 (2026-12-01) — THE SAMPLE DIALOGUE BLOCK
 //
-// `voice` is the style and `dialogue_sample_1..3` are the lines. The block quotes them in numeric order, labels each
+// `voice` is the style and `dialogue_sample_1..24` are the lines. The block quotes them in numeric order, labels each
 // line sourced/derived from its OWN field sources, and the generic field list never prints the samples again. The
 // legacy object arm is rendered as a deterministic key/value list rather than `[object Object]`; a character from
 // before the samples (the fixture's Hale) is untouched.
@@ -642,13 +1017,9 @@ describe('the Knowledge pane — sample dialogue (T6)', () => {
             }
         ]);
 
-        // The sourced line prints the citation under itself, through the same title/claim row the fields use.
-        expect(screen.getByTestId('knowledge-dialogue-sources-kn-char-dialogue-2').textContent).toContain(
-            'Harbour Gauge Table 1911'
-        );
-        expect(screen.getByTestId('knowledge-dialogue-sources-kn-char-dialogue-2').textContent).toContain(
-            'The 1911 gauge table records the flood year at the harbour mouth.'
-        );
+        // R3 (2026-12-01) — the sourced line keeps its `sourced` evidence word (above) but Characters hide the
+        // citation list itself, like every other character field.
+        expect(screen.queryByTestId('knowledge-dialogue-sources-kn-char-dialogue-2')).toBeNull();
         expect(screen.queryByTestId('knowledge-dialogue-sources-kn-char-dialogue-0')).toBeNull();
         // No `[object Object]` anywhere, including the legacy object sample.
         expect(block.textContent).not.toContain('[object Object]');
@@ -678,12 +1049,13 @@ describe('the Knowledge pane — sample dialogue (T6)', () => {
     });
 
     /**
-     * THE SERVER'S SLOT LIST, NOT "ANY NUMBER". `dialogue-fields.ts` recognizes exactly `dialogue_sample_1..3`
-     * (case-insensitively) and `voice` (through its lowercased key map). A fourth slot is ordinary data the runtime
-     * never reads as dialogue, so the desk may not promote it to a special line either; and a capitalised `Voice`
-     * must still be the style line, because the server's map would resolve it.
+     * THE SERVER'S SLOT LIST, NOT "ANY NUMBER". `dialogue-fields.ts` recognizes `dialogue_sample_1..24`
+     * (case-insensitively) and `voice` (through its lowercased key map). R5 (2026-12-01) raised the maximum from
+     * three to twenty-four for the "dozen sample dialogue" brief; a key past the last slot is ordinary data the
+     * runtime never reads as dialogue, so the desk may not promote it to a special line either. A capitalised
+     * `Voice` must still be the style line, because the server's map would resolve it.
      */
-    it('matches the server convention: case-insensitive keys, only samples 1..3', () => {
+    it('matches the server convention: case-insensitive keys, slots 1..24', () => {
         const entry = {
             ...base.characters[0]!,
             id: 'kn-char-convention',
@@ -692,8 +1064,10 @@ describe('the Knowledge pane — sample dialogue (T6)', () => {
                 { key: 'Voice', value: 'Dry, clipped.' },
                 { key: 'DIALOGUE_SAMPLE_1', value: 'First line.' },
                 { key: 'Dialogue_Sample_2', value: 'Second line.' },
-                // NOT a sample slot: it stays an ordinary field (the runtime ignores it as dialogue).
-                { key: 'dialogue_sample_4', value: 'Fourth slot is ordinary data.' }
+                // The LAST agreed slot is still a sample line.
+                { key: 'dialogue_sample_24', value: 'Last allowed slot.' },
+                // PAST the last slot: it stays an ordinary field (the runtime ignores it as dialogue).
+                { key: 'dialogue_sample_25', value: 'Past the maximum.' }
             ]
         };
 
@@ -712,7 +1086,7 @@ describe('the Knowledge pane — sample dialogue (T6)', () => {
         // `Voice` is the style line, not a generic field repeated beside the block.
         expect(screen.getByTestId('knowledge-dialogue-voice-kn-char-convention').textContent).toBe('VoiceDry, clipped.');
         expect(card.querySelector('[data-field-key="Voice"]')).toBeNull();
-        // The two capitalised sample keys are sample lines, in numeric order.
+        // The two capitalised sample keys and the 24th slot are sample lines, in numeric order.
         expect(
             Array.from(block.querySelectorAll<HTMLElement>('.kn-dialogue-line')).map((line) => ({
                 sample: line.getAttribute('data-sample'),
@@ -721,13 +1095,12 @@ describe('the Knowledge pane — sample dialogue (T6)', () => {
             }))
         ).toEqual([
             { sample: '1', position: '1', text: '“First line.”' },
-            { sample: '2', position: '2', text: '“Second line.”' }
+            { sample: '2', position: '2', text: '“Second line.”' },
+            { sample: '24', position: '3', text: '“Last allowed slot.”' }
         ]);
-        // `dialogue_sample_4` was NOT promoted: it is printed by the generic field list, under its wire key.
-        expect(card.querySelector('[data-field-key="dialogue_sample_4"]')?.textContent).toContain(
-            'Fourth slot is ordinary data.'
-        );
-        expect(card.querySelectorAll('.kn-dialogue-line')).toHaveLength(2);
+        // `dialogue_sample_25` was NOT promoted: it is printed by the generic field list, under its wire key.
+        expect(card.querySelector('[data-field-key="dialogue_sample_25"]')?.textContent).toContain('Past the maximum.');
+        expect(card.querySelectorAll('.kn-dialogue-line')).toHaveLength(3);
     });
 
     /**

@@ -820,10 +820,29 @@
     cursor: pointer;
 }
 
-/* WORKSPACE SETTINGS (2026-11-30) — the gear owns the row's second column, so the title/badge half stops at it
-   instead of running underneath. The row still reads as one line: title left, gear right, controls below. */
-.story-row--settings .story-row__open {
+/* WORKSPACE SETTINGS (2026-11-30) / R1 (2026-12-02) — the trailing cluster (Stop, a pending/completed badge and
+   the gear) owns the row's second column, so the title/attention half stops at it instead of running underneath.
+   The row still reads as one line: title left, verbs right, any controls below. */
+.story-row--settings .story-row__open,
+.story-row--trail .story-row__open {
     grid-column: 1;
+}
+
+/* R1 — the title line's verbs, in the corner the status badge used to occupy. Same line as the title, Stop before
+   the gear; the cluster is a flex box so a wrapped attention chip never collides with them. */
+.story-row__trail {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* R1 — the compact Stop fits the badge's slot: the full controls-row padding would make it taller than the line
+   it now shares with the title. The two-class selector outranks `.button`'s base padding later in this file. */
+.story-row__trail .story-row__stop {
+    padding: 1px 8px;
 }
 
 .story-row__settings {

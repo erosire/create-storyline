@@ -1411,6 +1411,12 @@ describe('StoryView — the workspace Knowledge panes (T2: R1, R6, R9)', () => {
         );
 
         expect(screen.getByText('No characters yet')).toBeTruthy();
+        // R1/R2 (2026-12-01) — the empty state explains the preset categories in a SECOND muted line, so a new
+        // Author knows what a complete row records without the shelf's existing copy changing.
+        expect(screen.getByTestId('knowledge-empty-presets').textContent).toContain('Appearance');
+        expect(screen.getByTestId('knowledge-empty-presets').textContent).toContain(
+            'Voice (speech patterns plus a dozen sample lines)'
+        );
         await click(screen.getByRole('button', { name: 'Start Characters' }));
         // The directive is story-scoped (the route is `POST /stories/:id/directives`) even though the rows
         // are not: the id is the one story-shaped argument the pane still takes.
@@ -1773,6 +1779,11 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
             <StoryView
                 view={{
                     ...view,
+                    // R2 (2026-12-02) — THE ORIGIN SHEET IS A STARTED RECEIPT, NOT THE UNSTARTED FORM. The cleaned
+                    // Seed leaf no longer renders "Where this Summary Seed came from" (R2.2); the started Summary
+                    // receipt keeps it (R2.4), so this test mounts the receipt and still proves the P5 sheet end to
+                    // end. The unstarted absence is pinned in `PhraseSeedPane.test.tsx`.
+                    phrase_started: { summary: true },
                     seed_brief: {
                         id: 'seed_brief_1',
                         seed_hash: 'seed-hash-current',
@@ -1837,7 +1848,13 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
     it('states a declared chapter count as the declaration it is, and an omitted one as the Editor’s (R4, D-3b)', () => {
         const declared = render(
             <StoryView
-                view={{ ...fixtureView(), story: { ...fixtureView().story, chapter_count_request: 9 } }}
+                view={{
+                    ...fixtureView(),
+                    // R2.4 — the chapter-count sheet lives in the STARTED Summary receipt's origin area now; the
+                    // unstarted Seed form no longer renders it (R2.2). Mounting the receipt keeps this P5/D-3b pin.
+                    phrase_started: { summary: true },
+                    story: { ...fixtureView().story, chapter_count_request: 9 }
+                }}
                 selection={{ panel: 'summary', ref: phraseSeedRef() }}
             />
         );
@@ -1849,7 +1866,12 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
 
         const editorDecides = render(
             <StoryView
-                view={{ ...fixtureView(), story: { ...fixtureView().story, chapter_count_request: null } }}
+                view={{
+                    ...fixtureView(),
+                    // R2.4 — same started receipt as above: the origin sheet is where the count states itself.
+                    phrase_started: { summary: true },
+                    story: { ...fixtureView().story, chapter_count_request: null }
+                }}
                 selection={{ panel: 'summary', ref: phraseSeedRef() }}
             />
         );

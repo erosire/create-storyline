@@ -22,7 +22,6 @@ import { useState } from 'react';
 import { useDashboard, useDashboardStore } from '../state';
 import type { StoryRow } from '../api';
 import type { PendingKind, StoryStatus } from '../../types';
-import { ConfirmButton } from './story-phase-controls';
 import { NewWorkspaceDialog } from './NewWorkspaceDialog';
 
 /** U-1's status badge — the §4.1 enum values verbatim, because the Author learns these words. */
@@ -230,11 +229,33 @@ export function StoriesPanel({ onOpenSettings, settingsOpen = false }: StoriesPa
                     const tone = pendingTone(row);
                     const active = row.id === activeStoryId;
                     const attention = rowAttention(row);
+                    // R1b (2026-12-02) — STOP IS THE DOOR TO DELETE, so every ACTIVE non-stopped workspace must
+                    // reach it: `ready`, `pending` and `completed` alike. The old `ready || active_runs` predicate
+                    // left an active pending/completed workspace with no Stop and a permanently disabled Settings
+                    // Delete ("use the Stop button" pointing at nothing). A stopped row still shows Stop only while
+                    // a run is alive, which is the leftover-run case; otherwise its cord is already pulled.
+                    const stopsHere = active && (row.status !== 'stopped' || row.active_runs > 0);
+                    // R1 — only the statuses with no better mark keep a badge. `ready` no longer says anything
+                    // the row does not already say (Stop sits in that corner when the row is open), and `stopped`
+                    // was deliberately wordless since WORKSPACE SETTINGS (the tone carries it). `pending` without
+                    // an attention chip and `completed` keep theirs, in the trailing cluster before the gear.
+                    const badge =
+                        !stopsHere && attention === undefined && row.status !== 'ready' && row.status !== 'stopped'
+                            ? row.status
+                            : undefined;
+                    // The trailing cluster exists only when it has something to hold: without it the open button
+                    // keeps spanning both columns (`.story-row__open`) as it always did.
+                    const trail = stopsHere || badge !== undefined || onOpenSettings !== undefined;
+                    // R1 — Clear stays where it was, in the controls row below the title. Delete left the row for
+                    // the Settings pane, so a row renders controls only when it really has a Clear to show.
+                    const clearsHere = active && row.status === 'pending' && row.pending_kind !== 'drained';
 
                     return (
                         <li
                             key={row.id}
-                            className={`story-row${onOpenSettings === undefined ? '' : ' story-row--settings'}`}
+                            className={`story-row${onOpenSettings === undefined ? '' : ' story-row--settings'}${
+                                trail ? ' story-row--trail' : ''
+                            }`}
                             data-story={row.id}
                             data-tone={tone}
                             data-phase={row.phase}
@@ -279,69 +300,71 @@ export function StoriesPanel({ onOpenSettings, settingsOpen = false }: StoriesPa
                                     <span className="story-row__attention" data-tone={attention.tone}>
                                         {attention.label}
                                     </span>
-                                ) : row.status === 'stopped' ? null : (
-                                    <span className={`badge badge--${row.status}`} data-tone={tone}>
-                                        {STATUS_LABELS[row.status]}
-                                    </span>
-                                )}
+                                ) : null}
                             </button>
 
-                            {/* WORKSPACE SETTINGS (2026-11-30) — the gear takes the corner the `stopped` badge
-                                used to occupy. It is a sibling of the open button, never a child: a button inside a
-                                button is not a control a browser will fire on its own, and the gear is a verb about
-                                the workspace rather than a second way to open it. */}
-                            {onOpenSettings === undefined ? null : (
-                                <button
-                                    type="button"
-                                    className="story-row__settings"
-                                    data-testid={`story-row-settings-${row.id}`}
-                                    data-active={active && settingsOpen ? 'true' : 'false'}
-                                    aria-label="Settings"
-                                    title={`${row.title} settings — the auto-approve dial, the Editor lock and the Plotlines pipeline`}
-                                    onClick={() => onOpenSettings(row.id)}
-                                >
-                                    <SettingsGear />
-                                </button>
-                            )}
-
-                            {/* U-3 / P1: the row is navigation; its controls are for the Story the
-                                Author has actually opened. A closed Story needs no Stop/Delete row.
-
-                                T4 (2026-11-30) — NO WORKSPACE-LEVEL RESUME. A workspace can be STOPPED as a whole
-                                (the cord halts every piece and materializes every hold), but there is nothing to
-                                "resume everything" back to: each phrase instance and each knowledge shelf is resumed
-                                on its own row in the outline. The old button here re-armed the whole Story, which is
-                                the aggregate resume the request retires. */}
-                            {active ? (
-                                <span className="story-row__controls" data-slot="controls">
-                                    {row.status === 'ready' || row.active_runs > 0 ? (
+                            {/* R1 (2026-12-02) — THE ROW'S VERBS SHARE THE TITLE LINE, in the corner the status
+                                badge used to occupy: an optional compact Stop first, then the badge it displaced
+                                (pending/completed only), then the gear. The cluster is a SIBLING of the open
+                                button, never a child: a button inside a button is not a control a browser will
+                                fire on its own, and these are verbs about the workspace rather than a second way
+                                to open it. Delete no longer lives here at all — it moved to Settings, so no
+                                accidental press on the list can destroy a workspace. */}
+                            {trail ? (
+                                <span className="story-row__trail" data-slot="trail">
+                                    {stopsHere ? (
                                         <button
                                             type="button"
-                                            className="button button--stop"
+                                            className="button button--stop story-row__stop"
+                                            data-testid={`story-row-stop-${row.id}`}
                                             title="halt dispatch and kill in-flight runs (P8)"
                                             onClick={() => void store.stop(row.id)}
                                         >
                                             Stop
                                         </button>
-                                    ) : null}
-                                    {row.status === 'pending' && row.pending_kind !== 'drained' ? (
+                                    ) : badge === undefined ? null : (
+                                        <span className={`badge badge--${badge}`} data-tone={tone}>
+                                            {STATUS_LABELS[badge]}
+                                        </span>
+                                    )}
+                                    {onOpenSettings === undefined ? null : (
                                         <button
                                             type="button"
-                                            className="button button--ghost"
-                                            title="drop the pending hold without changing the Requirements"
-                                            onClick={() => void store.clearPending(row.id)}
+                                            className="story-row__settings"
+                                            data-testid={`story-row-settings-${row.id}`}
+                                            data-active={active && settingsOpen ? 'true' : 'false'}
+                                            aria-label="Settings"
+                                            title={`${row.title} settings — the auto-approve dial, the Editor lock and the Plotlines pipeline`}
+                                            onClick={() => onOpenSettings(row.id)}
                                         >
-                                            Clear
+                                            <SettingsGear />
                                         </button>
-                                    ) : null}
-                                    {/* §10 / P1: deleting the Story deletes its harness — every record,
-                                        the knowledge directory, its sessions and its threads. */}
-                                    <ConfirmButton
-                                        className="button button--delete"
-                                        label="Delete"
-                                        confirmText={`Delete "${row.title}" and everything it owns — every record, its knowledge, sessions and threads? This cannot be undone.`}
-                                        onConfirm={() => void store.deleteStory(row.id)}
-                                    />
+                                    )}
+                                </span>
+                            ) : null}
+
+                            {/* U-3 / P1: the row is navigation; its controls are for the Story the
+                                Author has actually opened. A closed Story needs no Clear row.
+
+                                T4 (2026-11-30) — NO WORKSPACE-LEVEL RESUME. A workspace can be STOPPED as a whole
+                                (the cord halts every piece and materializes every hold), but there is nothing to
+                                "resume everything" back to: each phrase instance and each knowledge shelf is resumed
+                                on its own row in the outline. The old button here re-armed the whole Story, which is
+                                the aggregate resume the request retires.
+
+                                R1 (2026-12-02) — DELETE MOVED TO SETTINGS. The row is now navigation, Stop and the
+                                gear; the destructive verb lives in the pane the gear opens, guarded by the
+                                completely-stopped rule (`SettingsPane`). */}
+                            {clearsHere ? (
+                                <span className="story-row__controls" data-slot="controls">
+                                    <button
+                                        type="button"
+                                        className="button button--ghost"
+                                        title="drop the pending hold without changing the Requirements"
+                                        onClick={() => void store.clearPending(row.id)}
+                                    >
+                                        Clear
+                                    </button>
                                 </span>
                             ) : null}
                         </li>

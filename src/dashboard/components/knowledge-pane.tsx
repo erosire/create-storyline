@@ -17,13 +17,17 @@
 //
 // WHAT THE PANE RENDERS, IN ORDER. An entry is a structured record, not prose:
 //   · its name, summary, importance and attribution;
-//   · `fields` in a DETERMINISTIC order (known keys first, then alphabetical; see `orderedKnowledgeFields`),
-//     each value rendered safely for every `JsonValue` arm — string, number, boolean, null, array, object;
-//   · its citations, one list under the field they back (T-10: a source backs one claim);
+//   · `fields` in a DETERMINISTIC order (the shelf's preset categories first, then legacy keys, then alphabetical;
+//     see `orderedKnowledgeFields`), each value rendered safely for every `JsonValue` arm — string, number, boolean,
+//     null, array, object;
+//   · the quiet preset guidance (R1/R2/R7): a missing-category sentence and a sample-dialogue count for Characters,
+//     never a gate — every recorded field still renders and every control still works;
+//   · its citations, one list under the field they back (T-10: a source backs one claim) — EXCEPT for
+//     Characters/Locations, which hide the inline lists (R3) while the citations stay on the record and in exports;
 //   · its typed `links`, resolved by the EXACT `(target_kind, target_id)` pair, and the derived
 //     backlinks scanned from the loaded frame (never a persisted backlink field);
 //   · per-entity Export and a two-step Delete.
-// The character dialogue block (voice + `dialogue_sample_1..3`) is a card section of its own; the
+// The character dialogue block (voice + `dialogue_sample_1..24`) is a card section of its own; the
 // samples are never repeated as generic fields.
 //
 // WHAT THE PANE NEVER DOES. It never edits a row, never optimistically deletes one, and never
@@ -41,15 +45,20 @@ import type {
     WorkspaceKnowledgeRequestState
 } from '../../types';
 import type { WorkspaceKnowledgeFrame } from '../api';
-import { downloadKnowledgeExport, buildCharacterKnowledgeExport, buildWorkspaceKnowledgeExport } from '../knowledge-export';
+import { downloadKnowledgeExport, buildEntryKnowledgeExport, buildWorkspaceKnowledgeExport } from '../knowledge-export';
 import {
+    KNOWLEDGE_DIALOGUE_SAMPLE_TARGET,
     dialogueSampleFields,
     dialogueVoiceField,
     humanizeKnowledgeKey,
     isDialogueSampleKey,
     knowledgeBacklinks,
+    knowledgePresetsFor,
+    missingPresetFields,
     orderedKnowledgeFields,
-    resolveKnowledgeTarget
+    presetFieldLabel,
+    resolveKnowledgeTarget,
+    showsInlineSources
 } from '../knowledge-links';
 import type { StoryActions } from './story-contract';
 import { ConfirmButton } from './story-phase-controls';
@@ -68,14 +77,22 @@ import { knowledgeCategoryTitle, knowledgeEntries, researchSpecFor } from './sto
  * bell-ringing technique is a skill, and the workspace keeps them apart.
  */
 const KNOWLEDGE_COPY: Record<WorkspaceKnowledgeCategory, { start: string; update: string; empty: string }> = {
+    // R1/R2 (2026-12-01) — the DIRECTIVE sentences name the canonical preset categories, not the legacy
+    // `want`/`need`/`arc` keys: a directive that asks for the old keys steers the Editor to build rows the
+    // missing-preset guidance then reports as incomplete. The legacy keys remain valid on old rows and keep
+    // rendering after the presets (`knowledge-links.LEGACY_FIELD_ORDER`); the instruction just no longer asks
+    // for them. No `references` section is ever requested: citations live in `fields[].sources`.
     characters: {
-        start: 'Build the workspace Characters: for each major figure, record name, want, need, arc, voice, and the state they carry now (D-9).',
-        update: 'Update the workspace Characters from the current Summary: keep every established want, need and arc that still holds, and revise the state each figure carries where the story has moved.',
+        start: 'Build the workspace Characters: for each major figure, record name, description, appearance, temperament, goal, voice (speech patterns and at least a dozen sample dialogue lines), and chronology — the timeline of how they change (D-9).',
+        update: 'Update the workspace Characters from the current Summary: keep every established description, appearance, temperament, goal and chronology that still holds, and revise their voice and the state they carry now where the story has moved.',
         empty: 'Characters are the people the books are written against — invented, adapted, or a portrait of someone alive written as fiction. Type a name or description into Character Request below, or ask the Editor to build the set.'
     },
+    // `population` is scale-aware in the directive (house residents / town demographics and institutions /
+    // continent peoples and nations) because a single demographic checklist cannot fit a room and a continent.
+    // The related fields are named as OPTIONAL context, matching the preset table's `optional` rows.
     locations: {
-        start: 'Build the workspace Locations: for each place the books move through, record what happens there, how it reads and what it forbids.',
-        update: 'Update the workspace Locations from the current Summary: keep every established geography and constraint that still holds, and revise what the places do where the story has moved.',
+        start: 'Build the workspace Locations: for each place the books move through, record description, geography, chronology, and population at the place’s own scale — a house’s residents, a town’s demographics and institutions, a continent’s peoples and nations — plus the related fields it needs: atmosphere, inhabitants, notable sites, access, dangers, rules and economy.',
+        update: 'Update the workspace Locations from the current Summary: keep every established description, geography, chronology and population that still holds, and revise the related fields — atmosphere, access, dangers, rules and economy — where the story has moved.',
         empty: 'Locations are the places the books move through — real, invented, or a room that exists only as a metaphor. Type a name or description into Location Request below, or ask the Editor to build the set.'
     },
     items: {
@@ -97,6 +114,28 @@ const KNOWLEDGE_SINGULAR: Record<WorkspaceKnowledgeCategory, string> = {
     items: 'item',
     skills: 'skill'
 };
+
+/**
+ * The muted sentence that explains a shelf's preset categories in its empty state (R1/R2).
+ *
+ * IT IS DERIVED FROM THE ONE PRESET TABLE (`knowledge-links.KNOWLEDGE_PRESETS`), so the labels the Author
+ * reads here cannot drift from the labels the card prints. It is a SEPARATE paragraph after `.kn-empty-hint`
+ * on purpose: the existing copy sentence is pinned by the pane's tests and states what the shelf IS, while
+ * this line states what a complete row needs. Items/Skills have no presets and get no line.
+ */
+function presetEmptyHint(category: WorkspaceKnowledgeCategory): string | null {
+    const presets = knowledgePresetsFor(category);
+
+    if (presets.length === 0) return null;
+
+    // The canonical presets carry their hint in parentheses; the related fields are only named.
+    const canonical = presets
+        .filter((preset) => preset.optional !== true)
+        .map((preset) => (preset.hint === undefined ? preset.label : `${preset.label} (${preset.hint})`));
+    const related = presets.filter((preset) => preset.optional === true).map((preset) => preset.label);
+
+    return `Presets: ${canonical.join(' · ')}.${related.length === 0 ? '' : ` Related: ${related.join(' · ')}.`}`;
+}
 
 /** One human-readable word for the wire's importance ladder. */
 function importanceLabel(importance: WorkspaceKnowledgeEntry['importance']): string {
@@ -209,20 +248,28 @@ function KnowledgeSourceRow({ source }: { source: KnowledgeSource }) {
 /**
  * One entry's fields, their values and their citations, in the desk's deterministic order.
  *
- * T6 (2026-12-01) — THE DIALOGUE SAMPLES ARE NOT GENERIC FIELDS. `dialogue_sample_1..3` are strings the card's
+ * T6 (2026-12-01) — THE DIALOGUE SAMPLES ARE NOT GENERIC FIELDS. `dialogue_sample_1..24` are strings the card's
  * `Sample dialogue` block renders (quoted, numbered, with their evidence labels), so printing them again here would
  * show every spoken line twice — once as prose and once as a raw JSON row. They are filtered out unconditionally; a
  * row that carries nothing else still renders the dialogue block and no "No fields recorded" claim (the caller says
  * `dialogueShown`). `voice` joins the block only when samples exist, because the block is where voice is the STYLE of
  * those lines; a voice-only character from before the samples keeps the field exactly where it always was.
+ *
+ * R3 (2026-12-01) — `showSources` IS THE CALLER'S HIDE SWITCH. Characters and Locations pass `false`
+ * (`showsInlineSources`): the source list under each field is not rendered, so the entry reads as the
+ * self-contained prose the brief asks for. The citations are untouched on the record and in every export; only
+ * this inline `<ul>` is suppressed. Items and Skills keep it.
  */
 function KnowledgeFields({
     entry,
-    dialogueShown = false
+    dialogueShown = false,
+    showSources = true
 }: {
     entry: WorkspaceKnowledgeEntry;
     /** True when the card renders a `Sample dialogue` block, which already carries `voice` and the samples. */
     dialogueShown?: boolean;
+    /** False hides the per-field citation lists (Characters/Locations); the values always render. */
+    showSources?: boolean;
 }) {
     const fields = orderedKnowledgeFields(entry)
         .filter((field) => !isDialogueSampleKey(field.key))
@@ -244,10 +291,14 @@ function KnowledgeFields({
         <dl className="kn-fields">
             {fields.map((field, index) => (
                 <div className="kn-field" key={`${field.key}:${index}`} data-field-key={field.key}>
-                    <dt className="kn-field-key">{humanizeKnowledgeKey(field.key)}</dt>
+                    {/* A preset key prints its canonical label (`Notable sites`); any other key keeps the generic
+                        humanizer, so an unknown field is still readable rather than blank. */}
+                    <dt className="kn-field-key">
+                        {presetFieldLabel(entry.kind, field.key) ?? humanizeKnowledgeKey(field.key)}
+                    </dt>
                     <dd className="kn-field-value">
                         <KnowledgeValue value={field.value} />
-                        {Array.isArray(field.sources) && field.sources.length > 0 ? (
+                        {showSources && Array.isArray(field.sources) && field.sources.length > 0 ? (
                             <ul className="kn-sources" data-testid={`knowledge-field-sources-${field.key}`}>
                                 {field.sources.map((source, sourceIndex) => (
                                     <KnowledgeSourceRow key={`${source.url_or_title}:${sourceIndex}`} source={source} />
@@ -266,7 +317,7 @@ function KnowledgeFields({
  *
  * WHY IT EXISTS AT ALL. The Author asked for character knowledge to read like a character: "sample dialog style,
  * adjusted to them if they are new character or if they existing character". The wire already carries that — `voice`
- * is the style and `dialogue_sample_1..3` are short lines — but as generic fields they read as three more JSON values.
+ * is the style and `dialogue_sample_1..24` are short lines — but as generic fields they read as more JSON values.
  * This block presents them as what they are: the voice stated once, then a numbered list of quoted lines.
  *
  * THE EVIDENCE LABEL IS THE HONEST HALF (agreed contract with the wire wave): a sample with explicit field-level
@@ -275,13 +326,25 @@ function KnowledgeFields({
  * block-level word would flatten that difference. Sources print through the SAME `KnowledgeSourceRow` the fields use,
  * so a title/claim/accessed triple reads identically everywhere.
  *
+ * R3 (2026-12-01) — ON A CHARACTER THE CITATION LISTS ARE HIDDEN, THE EVIDENCE WORD IS NOT. `showSources` is passed
+ * `false` by the card for Characters/Locations, so the `sourced`/`derived` chip still tells the Author whether the
+ * line was researched, while the title/claim/accessed list stays out of the prose. The per-line `sources` arrays are
+ * untouched on the record and in the export.
+ *
  * LEGACY OBJECT VALUES ARE PRINTED, NOT REINTERPRETED. The agreed contract stores samples as strings; a row written by
  * an older build may carry an object. It goes through `KnowledgeValue` (a deterministic key/value list — never
  * `[object Object]`), keeps its derived/sourced label, and is NOT treated as a second schema (`{line, source}` is not
  * unpacked, because that would invent a contract the wire never agreed to). Only a string is wrapped in the quotation
  * marks, and the marks are typographic (`“…”`) so a sample that itself contains a quote still reads.
  */
-function KnowledgeDialogue({ entry }: { entry: WorkspaceKnowledgeEntry }) {
+function KnowledgeDialogue({
+    entry,
+    showSources = true
+}: {
+    entry: WorkspaceKnowledgeEntry;
+    /** False hides the voice/sample citation lists (Characters/Locations); the evidence chip always prints. */
+    showSources?: boolean;
+}) {
     const samples = dialogueSampleFields(entry);
     const voice = dialogueVoiceField(entry);
 
@@ -302,7 +365,7 @@ function KnowledgeDialogue({ entry }: { entry: WorkspaceKnowledgeEntry }) {
                     <span className="kn-dialogue-voice-value">
                         <KnowledgeValue value={voice.value} />
                     </span>
-                    {Array.isArray(voice.sources) && voice.sources.length > 0 ? (
+                    {showSources && Array.isArray(voice.sources) && voice.sources.length > 0 ? (
                         <ul className="kn-sources" data-testid={`knowledge-dialogue-voice-sources-${entry.id}`}>
                             {voice.sources.map((source, sourceIndex) => (
                                 <KnowledgeSourceRow key={`${source.url_or_title}:${sourceIndex}`} source={source} />
@@ -352,7 +415,7 @@ function KnowledgeDialogue({ entry }: { entry: WorkspaceKnowledgeEntry }) {
                             >
                                 {sourced ? 'sourced' : 'derived'}
                             </span>
-                            {sourced ? (
+                            {showSources && sourced ? (
                                 <ul
                                     className="kn-sources"
                                     data-testid={`knowledge-dialogue-sources-${entry.id}-${position}`}
@@ -544,14 +607,18 @@ function KnowledgeEntryActions({
     const [busy, setBusy] = useState(false);
     const singular = KNOWLEDGE_SINGULAR[category] ?? 'entry';
 
-    /** The export is data, not DOM: the loaded surface and the requests list are what the Author sees. */
+    /**
+     * The export is data, not DOM: the loaded surface and the requests list are what the Author sees. The
+     * scope word comes from the ENTRY's own kind (`buildEntryKnowledgeExport`), so a Location download is
+     * labelled `location` and its filename says so; before R8 every shelf's download said `character`.
+     */
     const exportEntry = (): void => {
         const surface = knowledge?.entries;
 
         if (surface === null || surface === undefined) return;
 
         downloadKnowledgeExport(
-            buildCharacterKnowledgeExport(
+            buildEntryKnowledgeExport(
                 workspaceId,
                 entry,
                 surface,
@@ -622,7 +689,16 @@ function KnowledgeEntryActions({
     );
 }
 
-/** One knowledge row as the pane shows it: structured fields, typed edges, and the entry's controls. */
+/**
+ * One knowledge row as the pane shows it: structured fields, preset guidance, typed edges, and the entry's
+ * controls.
+ *
+ * R1/R2/R3/R7 (2026-12-01) — THE PRESET GUIDANCE IS QUIET AND NEVER BLOCKS. For Characters and Locations the
+ * card prints `Missing preset categories: …` after the facts (only the canonical presets, never the optional
+ * related fields), a second line counts sample dialogue under the 12-line guidance target, and the inline
+ * citation lists are hidden (`showsInlineSources`). Items and Skills keep their sources and get no preset
+ * lines. Nothing here disables a control or filters a field: every recorded fact still renders.
+ */
 function KnowledgeEntryCard({
     entry,
     category,
@@ -643,6 +719,11 @@ function KnowledgeEntryCard({
     // T6 (2026-12-01) — THE SAMPLE DIALOGUE, read once and used twice: the block renders the lines, and the generic
     // field list drops `voice` only when that block is on screen (so a voice-only row keeps the field it always had).
     const dialogue = dialogueSampleFields(entry);
+    // R7 — the quiet guidance is derived from the one preset table, so it cannot drift from the display order.
+    const missingPresets = missingPresetFields(entry);
+    const sampleHint = entry.kind === 'characters' && dialogue.length < KNOWLEDGE_DIALOGUE_SAMPLE_TARGET;
+    // R3 — Characters/Locations read as self-contained prose; their citations live on the record/export, not inline.
+    const showSources = showsInlineSources(entry.kind);
 
     return (
         <article
@@ -673,9 +754,35 @@ function KnowledgeEntryCard({
 
             {entry.summary ? <p className="kn-card-summary">{entry.summary}</p> : null}
 
-            <KnowledgeFields entry={entry} dialogueShown={dialogue.length > 0} />
+            <KnowledgeFields entry={entry} dialogueShown={dialogue.length > 0} showSources={showSources} />
+
+            {/* R7 — the missing-preset sentence is GUIDANCE, printed after the facts it refers to. It names the
+                canonical categories only (the optional related fields are never nagged about), and it is muted:
+                the card below it is still a complete, saved record. */}
+            {missingPresets.length === 0 ? null : (
+                <p
+                    className="kn-preset-missing"
+                    data-testid={`knowledge-missing-presets-${entry.id}`}
+                    title="guidance only — nothing here blocks a save"
+                >
+                    {`Missing preset categories: ${missingPresets.map((preset) => preset.label).join(', ')}.`}
+                </p>
+            )}
+
+            {/* R7 — the sample-dialogue count, for Characters only and only under the 12-line aim. The number is
+                the same count the dialogue block prints; it is a nudge, not a warning. */}
+            {sampleHint ? (
+                <p
+                    className="kn-preset-sample-hint"
+                    data-testid={`knowledge-sample-hint-${entry.id}`}
+                    title={`the guidance asks for at least ${KNOWLEDGE_DIALOGUE_SAMPLE_TARGET} sample lines`}
+                >
+                    {`Sample dialogue: ${dialogue.length} (aim for ${KNOWLEDGE_DIALOGUE_SAMPLE_TARGET}+).`}
+                </p>
+            ) : null}
+
             {/* T6 — the samples are their own block, after the facts they qualify and before the edges. */}
-            {dialogue.length === 0 ? null : <KnowledgeDialogue entry={entry} />}
+            {dialogue.length === 0 ? null : <KnowledgeDialogue entry={entry} showSources={showSources} />}
             <KnowledgeLinks entry={entry} knowledge={knowledge} onSelect={onSelect} />
 
             <footer className="kn-card-footer">
@@ -989,6 +1096,8 @@ export function KnowledgePane({
         update: `Update the workspace ${title}.`,
         empty: `${title} are what the workspace knows about this shelf. Ask for a row, or ask the Editor to build the set.`
     };
+    // R1/R2 — the preset sentence is derived once; null for Items/Skills, which have no preset categories.
+    const emptyPresetHint = presetEmptyHint(category);
     const landed = knowledge !== undefined && knowledge.entries !== null && knowledge.entries !== undefined;
     const entries = knowledgeEntries(knowledge, category);
     // A ref the frame cannot name is not a filter: the pane shows the whole shelf rather than an
@@ -1093,6 +1202,14 @@ export function KnowledgePane({
                 <div className="kn-empty" data-testid="knowledge-empty">
                     <h4 className="kn-empty-title">{emptyTitle}</h4>
                     <p className="kn-empty-hint">{copy.empty}</p>
+                    {/* R1/R2 — what a complete row for this shelf records. It is a separate muted line so the
+                        shelf's own copy above stays exactly as the Author knows it, and Items/Skills (no presets)
+                        render nothing here. */}
+                    {emptyPresetHint === null ? null : (
+                        <p className="kn-empty-presets" data-testid="knowledge-empty-presets">
+                            {emptyPresetHint}
+                        </p>
+                    )}
 
                     <button
                         type="button"

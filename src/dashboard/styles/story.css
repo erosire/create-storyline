@@ -4104,6 +4104,17 @@
     line-height: 1.55;
 }
 
+/* R1/R2 (2026-12-01) — the preset sentence under `.kn-empty-hint`: what a complete row for this shelf records.
+   Deliberately quieter (`--dim`) and a step smaller than the shelf's own hint, because it is guidance on the
+   shape of an entry, not a claim about the workspace. Items/Skills render no such line. */
+.kn-empty-presets {
+    max-width: 34rem;
+    margin: 0;
+    color: var(--dim);
+    font-size: 0.72rem;
+    line-height: 1.55;
+}
+
 /* The two directive buttons. They were `.char-start`/`.char-update`; the pair stays identical because the
    four subdirectories offer the same two affordances and nothing else. */
 .kn-start,
@@ -4293,7 +4304,7 @@
 
 /* ---- sample dialogue (T6, 2026-12-01)
 
-   The character card's `voice` + `dialogue_sample_1..3`, rendered as what they are rather than three more JSON rows.
+   The character card's `voice` + `dialogue_sample_1..24`, rendered as what they are rather than more JSON rows.
    The block is one recessed card inside the entry card: a left accent rule marks it as the spoken half of the record,
    the voice line states the style once, and each line carries its own number, its quote and its evidence word. The
    evidence colours are the rail's own tones (`--finished` for sourced, `--dim` for derived) so the label survives
@@ -4385,6 +4396,8 @@
     font-style: italic;
     line-height: 1.55;
     overflow-wrap: anywhere;
+    /* R5 (2026-12-01) — a multi-line sample keeps its breaks instead of collapsing into one paragraph. */
+    white-space: pre-wrap;
 }
 
 .kn-dialogue-evidence {
@@ -4742,6 +4755,49 @@
     border-left: 3px solid var(--accent);
 }
 
+/* R2 (2026-12-02) — THE CLEANED UNSTARTED SEED LEAF. The Author asked for four things and nothing else: the pane
+   title, the source select, the Seed field, and one Start. This wrapper is the vertical stack that carries them, and
+   the two control rules below only make the existing `.sv-summary-field` usable as a form control: that class was a
+   two-column definition row (`display:grid`), which is right for the Summary's field list and wrong for a select or
+   a textarea. The receipt branches keep their old classes untouched. */
+.sv-seed-clean {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+}
+
+.sv-seed-clean select.sv-summary-field,
+.sv-seed-clean textarea.sv-summary-field {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.75rem;
+}
+
+.sv-seed-clean textarea.sv-summary-field {
+    resize: vertical;
+}
+
+.sv-seed-clean .sv-summary-actions {
+    margin-top: 0;
+}
+
+/* The one conditional line the clean leaf keeps: a real read failure, compact. It is not one of the retired blue
+   guides — no notice box, no background — just the store's sentence under the select. */
+.sv-seed-clean-error {
+    margin: 0.25rem 0 0;
+    color: var(--amber);
+    font-size: 0.7rem;
+    line-height: 1.4;
+}
+
 /* SEED-ONE-PRESS (2026-11-30 / R1, R4) — THE COLLAPSED LINES UNDER A SEED FIELD: `PhraseSeedPane`'s copy-a-Seed
    presses and its premise sheet. They used to sit ABOVE the field, which is the arrangement that made the surface
    read as a wall of prose with a form buried in it. They keep the pane's collapsed-line idiom (`CrewPanel`'s
@@ -4830,6 +4886,17 @@
     line-height: 1.5;
 }
 
+/* R1 (2026-12-02) — the one destructive Setting. Its name carries the urgent colour the Delete button already
+   uses, and the button gets the note's breathing room, so the section reads as the dangerous one before the
+   press is reached. */
+.sv-setting--danger .sv-setting-name {
+    color: var(--urgent);
+}
+
+.sv-setting--danger .button--delete {
+    margin-top: 0.45rem;
+}
+
 /* ---- T11 structured knowledge: fields, links, provenance and the two new controls
 
    The card keeps the `.kn-card` frame the prose sheet used, so the shelf still reads as the same
@@ -4905,6 +4972,24 @@
     margin: 0.35rem 0 0;
     color: var(--dim);
     font-size: 0.7rem;
+}
+
+/* R7 (2026-12-01) — the preset guidance on a Character/Location card: the missing categories, then the sample
+   dialogue count under the 12-line aim. Both are muted single lines UNDER the facts, so the entry still reads as
+   a record first; neither is a warning colour and neither disables anything. Line 1 and line 2 share the rule so
+   they scan as one quiet note. */
+.kn-preset-missing,
+.kn-preset-sample-hint {
+    margin: 0.35rem 0 0;
+    color: var(--dim);
+    font-size: 0.68rem;
+    line-height: 1.45;
+}
+
+/* Long preset prose (Appearance, Temperament, Voice, Chronology) keeps the Author's own line breaks. Only the
+   string VALUE is wrapped this way — the citation lists beside it keep normal list whitespace. */
+.kn-field-value .kn-value--string {
+    white-space: pre-wrap;
 }
 
 .kn-value-list {

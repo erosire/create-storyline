@@ -300,6 +300,14 @@ export function criteriaOps(current: Criterion[], next?: Criterion[]): GoalCrite
 export interface ShellActions {
     stop(storyId?: string): Promise<unknown>;
     /**
+     * R1 (2026-12-02) — DELETE THE WHOLE WORKSPACE (`DELETE /stories/:id`), now reached from the Settings pane.
+     *
+     * The pane gates the press on the workspace being completely stopped; this binding only resolves the scope
+     * (the Settings pane always knows its own Story) and returns the store's answer, the same `{deleted}` /
+     * `null` shape as `state.ts:deleteStory`. It adds no guard of its own, on the server or here.
+     */
+    deleteStory?(storyId?: string): Promise<{ deleted: string } | null>;
+    /**
      * T4 (2026-11-30) — the per-piece lifecycle verbs, tolerant in the table's two shapes: pinned `(storyId, id)`
      * and the local `(id)` with the Story being the shell's scope. The id is the phrase instance's row id or the
      * knowledge category — never a kind shared by two phrase rows, and never an individual knowledge entry.
@@ -466,6 +474,17 @@ export interface ShellActions {
         input?: PhraseStartInput
     ): Promise<unknown>;
     /**
+     * SEED PICKER (2026-12-01) — THE SEED PANE'S READ-BEFORE-PRESS verb: the authoritative text ONE phrase hands on
+     * (`GET /stories/:id/phrases/:key?phrase=`, field `compiled_text`).
+     *
+     * THE THREE STRINGS ARE THE PINNED CALL — story, kind, row — and there is no local shape: a read that guessed
+     * the Story or the row would fill the Author's field with a sibling phrase's text, which is the mis-slot class
+     * this desk keeps being told about. `state.ts:loadPhraseSeedText` reads and commits nothing (it must not move
+     * `phraseDetails[storyId]` from under the rail), so the promise's value IS the answer and a rejection is the
+     * failure the pane prints quietly beside its select.
+     */
+    loadPhraseSeedText?(storyId: string, phraseKey: string, phraseId: string): Promise<string>;
+    /**
      * R7 / R6 (W2) — the Author asks the Editor to PROOFREAD the pending Seed
      * (`POST /stories/:id/phrases/:key/seed/cleanup`, body `{ seed }`).
      * Pinned `(storyId, key, seed)`; the local shape is the draft ALONE, because the Story is the shell's scope and
@@ -621,6 +640,10 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
 
     return {
         stop: (id) => store.stop(scopeOf(id)),
+        // R1 (2026-12-02) — the workspace hard delete, bound for the Settings pane. The row no longer renders the
+        // verb; the pane refuses the press until the workspace is completely stopped, and the store clears
+        // `activeStoryId` on success, which is what returns the desk to the home surface.
+        deleteStory: (id) => store.deleteStory(scopeOf(id)),
         // T4 (2026-11-30) — ONE PIECE AT A TIME. `scoped` reads the pinned `(storyId, id)` and local `(id)` shapes
         // exactly like the finding verbs; the id travels verbatim, so a Stop on Summary 2 cannot land on Summary 1
         // and a Resume on Locations cannot touch Characters.
@@ -1015,6 +1038,20 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
             return store
                 .submitPhraseSeed(call.storyId, call.key, call.body)
                 .then((result) => phraseOpened(result, call.key as StoryPhraseKey));
+        },
+        // SEED PICKER (2026-12-01) — the picker's read, passed straight through: no landing hook (nothing started),
+        // no refetch (the store caches nothing for this read), and no reshaping of the answer — the pane puts the
+        // string in its field and keeps its own loading/error state. The three arguments are pinned, so a call that
+        // names fewer is L-13's named refusal: `?phrase=` would otherwise fall back to the kind's default row and
+        // fill the field with a sibling's text instead of the row the Author picked.
+        loadPhraseSeedText: (first, second, third) => {
+            if (first === undefined || second === undefined || third === undefined) {
+                // The read's own refusal channel is a rejection (the pane prints it beside the select), and a
+                // `Promise<never>` keeps the member's `Promise<string>` promise honest.
+                return Promise.reject(new Error('loadPhraseSeedText was called without the phrase row the route needs'));
+            }
+
+            return store.loadPhraseSeedText(scopeOf(first), second, third);
         },
         // R7 — the Seed proofread, passed straight through. Pinned `(storyId, key, seed)` when three strings are
         // named; the LOCAL shape is the draft alone, with the shell's Story and Phrase ② implied (the desk's card is

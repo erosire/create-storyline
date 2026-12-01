@@ -69,10 +69,12 @@ lives in the separate `@underload/storyline` package/repository and is never imp
   it lists every request and its state (with the brief it was filed under), and a fulfilled row opens the
   entry it produced by exact `(kind, id)`. The requests read has its own frame state (`requestsLanded` /
   `requestsError`), so an entries refusal never hides the queue and a requests refusal prints the request
-  route's sentence rather than an empty list. A character card reads `voice` and `dialogue_sample_1..3` as a
-  **Sample dialogue** block — quoted, numbered, keys matched case-insensitively against the server's three
-  slots (a fourth slot stays a generic field), each line `sourced` when the field carries its own citations
-  and `derived` when it does not — and the same fields ride the workspace export unchanged. The Author may
+  route's sentence rather than an empty list. A character card reads `voice` and `dialogue_sample_1..24` as a
+  **Sample dialogue** block — quoted, numbered, keys matched case-insensitively against the server's 24
+  slots (the profile guidance asks for at least a dozen, and every present sample renders; the server's
+  prompt/directory may show a subset), a key past the 24th stays a generic field, each line `sourced` when
+  the field carries its own citations and `derived` when it does not — and the same fields ride the
+  workspace export unchanged. The Author may
   ask for research (`POST /knowledge/requests`), export one entity
   or the whole workspace as JSON, and delete one entry through a two-step Confirm; a delete re-reads the
   shelf instead of optimistically removing a row. The chapter-count

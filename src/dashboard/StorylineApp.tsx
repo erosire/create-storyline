@@ -34,7 +34,7 @@ import { StoriesPanel } from './components/StoriesPanel';
 import { StoryOutline } from './components/StoryOutline';
 import { StoryView } from './components/StoryView';
 import { TopBar } from './components/TopBar';
-import { DEFAULT_STORY_SELECTION, phraseLandingSelection, phraseSpecFor } from './components/story-nav';
+import { DEFAULT_STORY_SELECTION, isPhraseSeedRef, phraseLandingSelection, phraseSpecFor } from './components/story-nav';
 import type { StoryPhraseKey, StorySelection } from './components/story-nav';
 import { DashboardContext, defaultDashboardStore, useDashboard, useDashboardStore, type DashboardStore } from './state';
 import { shellActions, storyFrame, storyViewData } from './shell-binding';
@@ -226,6 +226,24 @@ function Shell() {
               activeStoryId ? activePhraseIds[activeStoryId] : undefined
           ) as unknown as StoryViewData)
         : undefined;
+    /**
+     * R2b (2026-12-02) — AN UNSTARTED SEED LEAF HAS NO DIRECTIVE BAR.
+     *
+     * The Seed pane itself was reduced to the title, the source picker, the field and one Start. The directive bar
+     * below it still printed the disabled `Seed → Editor` field and its "This phrase has no Seed yet…" hint for the
+     * same unstarted leaf, so the screen contradicted the four-element rule even though the bar was inert.
+     *
+     * THE CONDITION IS DELIBERATELY NARROW:
+     *   - `isPhraseSeedRef(selection.ref)` proves the rail is standing on a Seed child, so every regular pane and
+     *     every group/chapter row keeps its bar;
+     *   - `phrase_started?.[selection.panel] === false` is the projection's explicit "this phrase has not started".
+     *     An ABSENT key is unknown, not false (the same rule `story-nav.selectionFocus` follows), so an older payload
+     *     or a kind the map does not cover keeps the bar rather than hiding a live control.
+     * A STARTED Seed leaf reads `true` and keeps its bar; the HomeDesk and employee-thread branches never consult
+     * this flag and keep theirs unconditionally.
+     */
+    const unstartedSeedLeaf =
+        isPhraseSeedRef(selection.ref) && storyData?.phrase_started?.[selection.panel] === false;
     const now = new Date().toISOString();
     /**
      * WORKSPACE (2026-11-29) — THE FRAME THE OPEN WORKSPACE HAS, and the unread frame when it has none.
@@ -501,7 +519,11 @@ function Shell() {
                                     <p className="panel__empty">reading the story…</p>
                                 )}
                             </div>
-                            <DirectiveBar selection={selection} homeTab={homeTab} />
+                            {/* R2b — an unstarted Seed leaf is the clean four-element form, and the bar's own
+                                disabled `Seed → Editor` field + "no Seed yet" hint were the last remaining text on
+                                that screen. Started Seed receipts and every regular pane keep the bar (see
+                                `unstartedSeedLeaf`). */}
+                            {unstartedSeedLeaf ? null : <DirectiveBar selection={selection} homeTab={homeTab} />}
                         </>
                     ) : (
                         <>

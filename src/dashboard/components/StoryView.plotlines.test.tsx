@@ -57,10 +57,17 @@ function phraseTwoView(
 
 function renderView(selection: StorySelection, view: StoryViewData = phraseTwoView()) {
     const harness = fixtureActions();
+    // SEED PICKER (2026-12-01) — the pane's read verb rides the same action object `shellActions` binds in the app
+    // (`shell-binding.ts:loadPhraseSeedText`); without it the primary Seed pane renders no select by design, so a
+    // routing test that wanted to assert the visible picker would be asserting a shell the desk never ships.
+    const actions = {
+        ...harness.actions,
+        loadPhraseSeedText: async () => 'A smuggler pays the tide to cross the salt road, and the road collects.'
+    };
 
     return {
         ...harness,
-        ...render(<StoryView view={view} actions={harness.actions} now={NOW} selection={selection} />)
+        ...render(<StoryView view={view} actions={actions} now={NOW} selection={selection} />)
     };
 }
 
@@ -308,19 +315,45 @@ describe('StoryView — a phrase’s Seed row opens that phrase’s Seed pane (U
         expect(container.textContent).not.toContain(SEED_IDEA);
     });
 
-    it('offers the Start choice from the Seed pane while the phrase has not started', () => {
+    it('offers the cleaned Seed leaf while the phrase has not started (R2)', () => {
         const { container } = renderView(
             { panel: 'plotlines', ref: phraseSeedRef() },
-            phraseTwoView({ started: false, compiled: true })
+            { ...phraseTwoView({ started: false, compiled: true }), phraseInstances: fixturePhraseInstances() }
         );
 
-        expect(screen.getByTestId('phrase-seed-compiled')).toBeTruthy();
-        // SEED-ONE-PRESS (2026-11-30 / R1) — the field and its one Start are ON SCREEN, not one click away: this row
-        // exists for the Seed the Author writes. The compiled copy is still one press, one line below, collapsed.
+        // R2.1 — the four things: the title, the picker, the field and one Start. The chip and the static copy are
+        // gone from the unstarted leaf, as is the separate compiled press (R2.2).
+        expect(screen.queryByTestId('phrase-seed-state')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-compiled')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-note')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-origin')).toBeNull();
         expect(screen.getByTestId('phrase-seed-custom-text')).toBeTruthy();
         expect(container.querySelector('textarea')).not.toBeNull();
-        expect(screen.getByTestId('phrase-seed-alternatives').getAttribute('data-open')).toBe('false');
-        expect(screen.getByTestId('phrase-seed-note').textContent).toContain('has no Seed yet');
+        expect(screen.getByTestId('phrase-seed-custom-submit').textContent).toBe('Start Plotlines from this Seed');
+        // SEED PICKER (2026-12-01) — AND THE SOURCE SELECT IS ON SCREEN TOO, ABOVE THE FIELD. The Author's report was
+        // this exact frame: a Seed pane with a hint and no visible dropdown.
+        const source = screen.getByTestId('phrase-seed-source');
+        expect(source).toBeTruthy();
+        expect(source.getAttribute('aria-label')).toBe('Take the Seed from another phrase');
+        expect(
+            source.compareDocumentPosition(screen.getByTestId('phrase-seed-custom-text')) &
+                Node.DOCUMENT_POSITION_FOLLOWING
+        ).not.toBe(0);
+        expect(container.querySelector('[data-testid="phrase-seed-alternatives"]')).toBeNull();
+        // Every started row except the one under the cursor is an option, Summary first, with the placeholder
+        // carrying the picker's name.
+        expect(
+            Array.from((source as HTMLSelectElement).querySelectorAll('option')).map(
+                (option) => option.textContent ?? ''
+            )
+        ).toEqual([
+            'Take the Seed from another phrase…',
+            'Summary · Summary 1 — signed off',
+            'Summary · Summary 2 — open',
+            'Plotlines · Plotlines 1 — open',
+            'Plotlines · Plotlines 2 — open',
+            'Plotlines · Plotlines 3 — open'
+        ]);
     });
 
     it('leaves the cast sheet alone, because Characters has no Seed row to open', () => {

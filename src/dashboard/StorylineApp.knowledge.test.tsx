@@ -368,6 +368,56 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
         expect(Object.keys(store.getSnapshot().storyViews)).toEqual(['story_1', 'story_2']);
     });
 
+    // R1/R2/R3/R7/R8 (2026-12-01) — THE AUTHOR'S CARD, END TO END. The real rail opens Locations, the card sorts
+    // the canonical presets before the legacy keys, the location's inline citation is hidden, the per-entry export
+    // names its own shelf, and the legacy-only salt road gets the quiet missing-preset sentence. None of this is
+    // pane-local: it crosses the rail, the shell binding and the frame.
+    it('paints location presets first, hides its citation and names a location export', async () => {
+        const { container, store } = await mountDesk();
+
+        await act(async () => {
+            await store.openStory('story_1');
+        });
+        await openSubdirectory(container, 'locations');
+
+        await click(container.querySelector('[data-testid="outline-knowledge-entry-kn-loc-stack"]') as HTMLElement);
+
+        const card = screen.getByTestId('knowledge-entry-kn-loc-stack');
+
+        expect(
+            Array.from(card.querySelectorAll<HTMLElement>('.kn-field')).map((field) => field.dataset.fieldKey)
+        ).toEqual([
+            'description',
+            'geography',
+            'chronology',
+            'population',
+            'atmosphere',
+            'inhabitants',
+            'notable_sites',
+            'access',
+            'dangers',
+            'rules',
+            'economy',
+            'what_happens',
+            'how_it_reads',
+            'forbids',
+            'hours'
+        ]);
+        expect(card.querySelector('[data-testid="knowledge-field-sources-geography"]')).toBeNull();
+        expect(screen.getByTestId('knowledge-export-kn-loc-stack').textContent).toBe('Export location');
+        // The stack carries every canonical location preset, so no notice; a location never gets the sample hint.
+        expect(screen.queryByTestId('knowledge-missing-presets-kn-loc-stack')).toBeNull();
+        expect(screen.queryByTestId('knowledge-sample-hint-kn-loc-stack')).toBeNull();
+
+        // The salt road is the legacy-only row: the notice is quiet guidance, and the row still renders.
+        await click(container.querySelector('[data-testid="outline-knowledge-entry-kn-loc-road"]') as HTMLElement);
+
+        expect(screen.getByTestId('knowledge-missing-presets-kn-loc-road').textContent).toBe(
+            'Missing preset categories: Description, Geography, Chronology, Population.'
+        );
+        expect(screen.getByTestId('knowledge-entry-kn-loc-road').querySelector('[data-field-key="what_happens"]')).toBeTruthy();
+    });
+
     // THE READ IS NOT DEFERRED TO THE PANE. The rail's Knowledge section is on screen beside every workspace, so
     // the workspace's rows arrive when the workspace opens; an Author who never clicks the rail row still gets
     // the badge counts, and a frame that stayed unread would render "no rows" instead.

@@ -377,6 +377,17 @@ export interface StoryActions {
     /** P8 / D-37 — halt dispatch and kill in-flight runs. Also the Author's Pause & edit. */
     stop?: (storyId: string) => Promise<unknown> | unknown;
     /**
+     * R1 (2026-12-02) — DELETE THE WHOLE WORKSPACE (`DELETE /stories/:id`), the one destructive verb on the
+     * Settings pane.
+     *
+     * IT MOVED OUT OF THE WORKSPACE ROW so a misplaced press on the navigation list cannot destroy a workspace.
+     * The pane gates it on the workspace being COMPLETELY stopped — `story.status === 'stopped'` and no live run
+     * (`isLiveRun`) — and states the reason the press is shut otherwise (U-16). The verb itself is unchanged:
+     * `state.ts:deleteStory` clears `activeStoryId` when the open workspace goes, drops its caches and refetches,
+     * so the shell's existing selection reset returns the Author to the home desk with no extra navigation here.
+     */
+    deleteStory?: (storyId: string) => Promise<unknown> | unknown;
+    /**
      * T4 (2026-11-30) — STOP ONE PHRASE INSTANCE (`POST /stories/:id/phrases/:phraseId/stop`).
      *
      * THE PER-PIECE HALF OF STOP. The workspace Stop remains the whole-book cord; this verb names the ONE rail row
@@ -650,6 +661,37 @@ export interface StoryActions {
     approveFinding?: (storyId: string, findingId: string, why: string) => Promise<unknown> | unknown;
     discardFinding?: (storyId: string, findingId: string, why: string) => Promise<unknown> | unknown;
 }
+
+/**
+ * SEED PICKER (2026-12-01) — THE SEED PANE'S READ-BEFORE-PRESS VERB, kept as its own interface.
+ *
+ * WHAT IT DOES: `loadPhraseSeedText(storyId, phraseKey, phraseId)` answers the AUTHORITATIVE text one phrase
+ * hands on — the server's `PhraseDetailView.compiled_text`, i.e. `compiledPhraseOf`'s answer, the same bytes the
+ * start route's `source:'phrase'` arm copies. The pane calls it when the Author picks a phrase in the Seed-source
+ * select and puts the answer in the field FOR REVIEW; nothing is started by the read.
+ *
+ * WHY A SEPARATE INTERFACE AND NOT A MEMBER OF `StoryActions`. It is optional, so a host that binds no read is
+ * handled by the pane exactly like every other unbound verb (the picker is not rendered). The type lives beside
+ * `StoryActions` because `PhraseSeedPane`'s prop is their intersection (`StorySeedActions`), which keeps the
+ * existing `Required<StoryActions>` test fixture (`testing/story-fixtures.ts`, owned by the test workstream)
+ * assignable without editing that file. The runtime object is richer: `shell-binding.ts:shellActions` binds this
+ * member on every shell, and `StoryView` forwards the SAME object to the pane — so the read is present wherever
+ * the rail is.
+ */
+export interface StorySeedTextActions {
+    /**
+     * The authoritative text of ONE phrase instance, for the Seed field to review before a Start.
+     *
+     * REJECTION IS THE FAILURE CHANNEL: unlike the write verbs (whose `null` is a refusal recorded on the shell's
+     * error line), this is a read with no store cache to poison, so `state.ts:loadPhraseSeedText` lets the client's
+     * `ApiError` travel. The pane catches it, keeps the Author's field unchanged, and prints the quiet failure
+     * line beside the select.
+     */
+    loadPhraseSeedText?: (storyId: string, phraseKey: string, phraseId: string) => Promise<string> | string;
+}
+
+/** The Seed pane's action surface: the pinned verbs plus the picker's read (see `StorySeedTextActions`). */
+export type StorySeedActions = StoryActions & StorySeedTextActions;
 
 // ---------------------------------------------------------------------------
 // Phase model (U-12a, U-16, D-25/L-31)
@@ -1840,6 +1882,11 @@ export function isPresetPhraseKind(key: string): boolean {
  * THE ORDER IS STILL THE AUTHOR'S: catalog order, then ordinal, so "Summary 1, Summary 2" reads down the list in
  * the order the tree draws them. A candidate is excluded when it IS the instance being seeded (an instance seeds
  * another phrase, never itself) — which is what a re-start of the row under the cursor would otherwise allow.
+ *
+ * SEED PICKER (2026-12-01) — THE SEED PANE USES {@link allPhraseSeedCandidates} INSTEAD. The gate is identical; the
+ * difference is the ORDER, and the pane's picker must put a clean/signed-off Summary first. This function stays as
+ * the gate's own statement (and its tests), so a surface that needs the rail order is not forced onto the picker's
+ * sort.
  */
 export function phraseSeedCandidates(
     instances: PhraseInstanceRow[] | null | undefined,
@@ -1862,6 +1909,116 @@ export function phraseSeedCandidateLabel(row: PhraseInstanceRow): string {
     if (hash.length === 0) return label;
 
     return `${label} — seed ${hash.slice(0, 7)}`;
+}
+
+/**
+ * SEED PICKER (2026-12-01) — THE STATE A CANDIDATE IS IN, in the one word the picker prints beside its label.
+ *
+ * WHY THE ROW'S OWN FLAGS DECIDE, and not the phrase's compiled read: the picker lists `PhraseInstanceRow`s, and
+ * a row's state is what the server put on the wire (`signed_off`, `stopped`, `entries`). The four words are the
+ * four states the Author needs to tell apart BEFORE choosing a text:
+ *   - `signed off` — the phrase's accept landed; its compiled result is the text the crew stands behind, which is
+ *     why the list puts these first;
+ *   - `stopped` — the crew hold is on (`api.ts:PhraseInstanceRow.stopped`); the text exists, but a live handoff
+ *     starts a child from a row whose work is paused, so the state is named rather than hidden;
+ *   - `open` — started, has entries, not signed off: the ordinary work-in-progress row;
+ *   - `empty` — started, no entries yet: the row exists and the copy is legal, but the Author should not expect
+ *     more prose than the Seed that was copied.
+ * Precedence is signed off → stopped → open/empty: a signed-off row that is stopped is still the row whose text
+ * the crew accepted, and the stronger fact wins.
+ */
+export function phraseSeedCandidateStatus(row: PhraseInstanceRow): string {
+    if (row.signed_off === true) return 'signed off';
+    if (row.stopped === true) return 'stopped';
+    if ((row.entries ?? 0) > 0) return 'open';
+
+    return 'empty';
+}
+
+/**
+ * SEED PICKER — THE KIND WORD an option starts with (`Summary`, `Plotlines`, `Narrative`).
+ *
+ * WHY NOT `row.title`: the projection's title is the kind's phrase name ("Summary Phrase"), which reads as a
+ * second name beside the row's label and makes the option `Summary Phrase · Summary 1`. The picker addresses the
+ * KIND and the ROW, so it prints the catalog's own word for the key. A key the desk does not ship (impossible in
+ * today's picker, whose list is preset-only) falls back to its trimmed title so no option renders blank.
+ */
+export function phraseSeedCandidateKind(row: PhraseInstanceRow): string {
+    if (row.key === PHRASE_SUMMARY_KEY) return 'Summary';
+    if (row.key === PHRASE_PLOTLINES_KEY) return 'Plotlines';
+    if (row.key === PHRASE_NARRATIVE_KEY) return 'Narrative';
+
+    const title = (row.title ?? '').trim();
+
+    return title.length === 0 ? row.key : title;
+}
+
+/** SEED PICKER — `Summary · the salt road`, the option's first half (kind and row, no state word). */
+export function phraseSeedCandidateTitle(row: PhraseInstanceRow): string {
+    return `${phraseSeedCandidateKind(row)} · ${phraseInstanceLabel(row)}`;
+}
+
+/**
+ * SEED PICKER — THE OPTION TEXT the Author chooses by: `Summary · the salt road — signed off`.
+ *
+ * WHY THE STATUS IS IN THE LABEL. The requirement is "all started phrases, status-labelled, clean Summary first":
+ * two rows can carry the same kind and a similar name, and the difference that matters to the Author — one is
+ * accepted, one is still open, one has nothing written into it — is exactly what the old label (name + seed hash)
+ * withheld. The hash is deliberately NOT printed here: it is a provenance detail the handoff receipt still shows
+ * (`phraseSeedCandidateLabel`), and putting it beside the status made a nine-word option out of one choice.
+ */
+export function phraseSeedCandidateOptionLabel(row: PhraseInstanceRow): string {
+    return `${phraseSeedCandidateTitle(row)} — ${phraseSeedCandidateStatus(row)}`;
+}
+
+/**
+ * SEED PICKER (2026-12-01) — THE PANE'S CANDIDATE LIST: EVERY started phrase in this workspace, Summary first,
+ * signed-off rows first within a kind, and the row under the cursor excluded.
+ *
+ * WHY A SECOND HELPER BESIDE `phraseSeedCandidates`. That one answers the older question ("which rows may seed
+ * one another?") in rail order, and its callers pin that order. The pane's picker must now also SORT by what the
+ * Author needs first — a clean, signed-off Summary above a sibling wait-and-see row — which would silently move
+ * a list three other surfaces read. So the gate is shared (preset kind + started + not itself) and only the
+ * ORDER is new here.
+ *
+ * WHY THE LIST IS PRESET-ONLY, AND WHY THAT IS "EVERY PHRASE" RATHER THAN A NARROWING. The Author's words are "any
+ * other phrases they want", and the phrases this desk EXPOSES are exactly `PRESET_PHRASE_KEYS` (Summary, Plotlines,
+ * Narrative). A custom/legacy instance row is not a surface the desk can open or seed: `story-nav.railPhraseTree`
+ * filters such rows out of the rail (a pre-upgrade custom lane paints no row), `StoryOutline`'s start form offers the
+ * three presets only, and a custom phrase gets NO Seed child at all — "it has no Start and no copied Seed (nothing
+ * wrote its text)" (`StoryOutline.tsx:1241-1248`). Offering one here would be a press whose source row the Author
+ * cannot see, open, or start from — the C3 blank-surface class again. The row itself stays on the wire; only this
+ * picker omits it. If a future build exposes custom phrase instances as real rail surfaces with a Seed pane, this
+ * filter is the one line to revisit (broaden it to `phraseInstanceStarted` alone), and
+ * `story-contract.instances.test.ts` pins the current exclusion so that change is deliberate.
+ *
+ * THE EXCLUSION IS THE SAME FACT AS BEFORE: a phrase seeds ANOTHER phrase, never itself (D-72 — a copied Seed is
+ * never re-seeded), so the row being started is dropped by id before sorting.
+ *
+ * THE SORT IS TOTAL AND STABLE: kind rank (Summary 0, the other presets 1 — `phraseInstancesInOrder` already
+ * orders Plotlines before Narrative by catalog order), then signed-off before the rest, then the base index. No
+ * comparator subtracts an absent number, so a payload without `order` cannot shuffle the list (`api.ts`'s U4
+ * note is the same rule).
+ */
+export function allPhraseSeedCandidates(
+    instances: PhraseInstanceRow[] | null | undefined,
+    excludeId?: string
+): PhraseInstanceRow[] {
+    return phraseInstancesInOrder(instances)
+        .filter((row) => row.id !== excludeId && isPresetPhraseKind(row.key) && phraseInstanceStarted(row))
+        .map((row, index) => ({ row, index }))
+        .sort(
+            (left, right) =>
+                seedCandidateKindRank(left.row) - seedCandidateKindRank(right.row) ||
+                (left.row.signed_off === true ? 0 : 1) - (right.row.signed_off === true ? 0 : 1) ||
+                left.index - right.index
+        )
+        .map((entry) => entry.row);
+}
+
+/** The picker's kind rank: a Summary before every other preset, and no other opinion (see `allPhraseSeedCandidates`). */
+function seedCandidateKindRank(row: PhraseInstanceRow): number {
+    return row.key === PHRASE_SUMMARY_KEY ? 0 : 1;
 }
 
 /**

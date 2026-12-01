@@ -28,6 +28,17 @@ import {
     phraseInstancesInOrder,
     phraseSeedCandidateLabel,
     phraseSeedCandidates,
+    // SEED PICKER (2026-12-01) — the visible picker's helpers: the list, its state word, its kind word and the whole
+    // option text. Pinned here because this is the module that owns them; a pane that re-derived any of the three
+    // would drift from every other surface the moment a row gained a state.
+    allPhraseSeedCandidates,
+    phraseSeedCandidateKind,
+    phraseSeedCandidateOptionLabel,
+    phraseSeedCandidateStatus,
+    phraseSeedCandidateTitle,
+    // SEED PICKER (2026-12-01b) — the gate's own predicate, read directly in the custom-row pin below so the test
+    // proves the exclusion is the KIND's and not about the row's text.
+    phraseInstanceStarted,
     // C3 (2026-11-29) — the trio every phrase surface filters against, pinned here because this is the module that
     // owns it: a fourth key in the list, or a gate that stopped consulting it, fails in this file first.
     PRESET_PHRASE_KEYS,
@@ -219,6 +230,113 @@ describe('story-contract — phrase instance rows (S2)', () => {
         expect(phraseSeedCandidateLabel(ROWS[1])).toBe('Plotlines 1 — seed ab12cd3');
         expect(phraseSeedCandidateLabel(ROWS[2])).toBe('Plotlines 2 — seed ab12cd3');
         expect(phraseSeedCandidateLabel(ROWS[4])).toBe('Plotlines 3 — seed 9f8e7d6');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// SEED PICKER (2026-12-01) — THE PANE'S VISIBLE LIST: ALL started phrases, status-labelled, Summary first.
+//
+// The Author's requirement: the Plotlines Seed pane must show a real dropdown of every started phrase in the
+// workspace, each option saying what state that phrase is in, with a clean/signed-off Summary first. Two helpers
+// carry it and are pinned here because the pane, the rail and any future surface read the SAME answers:
+//   `allPhraseSeedCandidates` — the gate is the old one (preset kind, started, not itself) and only the ORDER is
+//   new: kind rank (Summary before the rest), signed-off first within a rank, then the rail's own order;
+//   `phraseSeedCandidateOptionLabel` — `Summary · Summary 1 — signed off`, the option text.
+// ---------------------------------------------------------------------------
+describe('story-contract — the Seed picker’s visible list (SEED PICKER)', () => {
+    it('ranks a Summary above every other kind and a signed-off row above an open one, stably', () => {
+        // Rail order deliberately starts with a Plotlines row: the sort has to move the Summary up, not merely
+        // preserve an input that already happened to be ordered.
+        const rows = phraseInstancesInOrder([ROWS[4], ROWS[3], ROWS[0]]);
+
+        expect(rows.map((row) => row.id)).toEqual(['ph_summary_1', 'ph_summary_2', 'ph_plotlines_3']);
+        // Summary 1 (signed off) first, Summary 2 (open) second, then the Plotlines row — and within one rank the
+        // base index decides, so two equally-startable rows cannot swap between renders.
+        expect(allPhraseSeedCandidates(rows).map((row) => row.id)).toEqual([
+            'ph_summary_1',
+            'ph_summary_2',
+            'ph_plotlines_3'
+        ]);
+        // No comparator subtracts an absent number: a payload with no `order` (the older build) keeps the same
+        // answer rather than shuffling on `NaN`.
+        const withoutOrder = rows.map((row) => ({ ...row, order: undefined }));
+
+        expect(allPhraseSeedCandidates(withoutOrder).map((row) => row.id)).toEqual([
+            'ph_summary_1',
+            'ph_summary_2',
+            'ph_plotlines_3'
+        ]);
+    });
+
+    it('keeps the old gate — preset kinds, started rows, never the row under the cursor', () => {
+        // Every started preset EXCEPT the one being seeded; the unstarted and legacy-custom cases are pinned in
+        // `phraseSeedCandidates` above and share the gate here.
+        expect(allPhraseSeedCandidates(ROWS).map((row) => row.id)).toEqual([
+            'ph_summary_1',
+            'ph_summary_2',
+            'ph_plotlines_1',
+            'ph_plotlines_2',
+            'ph_plotlines_3'
+        ]);
+        expect(allPhraseSeedCandidates(ROWS, 'ph_plotlines_1').map((row) => row.id)).toEqual([
+            'ph_summary_1',
+            'ph_summary_2',
+            'ph_plotlines_2',
+            'ph_plotlines_3'
+        ]);
+        // Unread and empty are the same answer here: no candidates, never an invented list.
+        expect(allPhraseSeedCandidates(null)).toEqual([]);
+        expect(allPhraseSeedCandidates(undefined)).toEqual([]);
+        expect(allPhraseSeedCandidates([])).toEqual([]);
+    });
+
+    it('omits a custom/legacy instance row, because the desk exposes no surface it could be copied from', () => {
+        // THE KIND QUESTION, PINNED (SEED PICKER, 2026-12-01b). The Author asked for "any other phrases", and every
+        // phrase the desk EXPOSES is a preset: `story-nav.railPhraseTree` paints no custom instance row, the start form
+        // offers the three presets, and a custom phrase gets no Seed leaf (`StoryOutline.tsx:1241-1248`). A row with
+        // text but no surface would be a press the Author cannot see the source of — so the gate keeps it out.
+        const customRow: PhraseInstanceRow = {
+            ...ROWS[0],
+            id: 'ph_world_bible_1',
+            key: 'world-bible',
+            title: 'World Bible',
+            label: 'World Bible 1',
+            order: 4
+        };
+
+        // The row passes every OTHER candidate test — started, signed off, has entries — which is what makes the
+        // exclusion about the KIND and not about the text.
+        expect(phraseInstanceStarted(customRow)).toBe(true);
+        expect(phraseSeedCandidates([customRow])).toEqual([]);
+        expect(allPhraseSeedCandidates([customRow])).toEqual([]);
+        // Mixed into the branched family it is skipped, and the preset answer is byte-identical — the row is not
+        // sorted to the end of the list, it paints no option at all.
+        expect(allPhraseSeedCandidates([...ROWS, customRow]).map((row) => row.id)).toEqual(
+            allPhraseSeedCandidates(ROWS).map((row) => row.id)
+        );
+    });
+
+    it('names a row as `kind · label — state`, the status being the row’s own strongest fact', () => {
+        // The four states, each from the row's own wire fields and in the documented precedence.
+        expect(phraseSeedCandidateStatus(ROWS[0])).toBe('signed off');
+        expect(phraseSeedCandidateStatus({ ...ROWS[1], stopped: true })).toBe('stopped');
+        // A signed-off row that is ALSO stopped is still the text the crew accepted: the stronger fact wins.
+        expect(phraseSeedCandidateStatus({ ...ROWS[0], stopped: true })).toBe('signed off');
+        expect(phraseSeedCandidateStatus(ROWS[1])).toBe('open');
+        // STARTED AND EMPTY is the row's `entries: 0` (the fixture family's third Plotlines row is started with
+        // text; this is the same row with the counter the wire sends for "copied, nothing written yet").
+        expect(phraseSeedCandidateStatus({ ...ROWS[1], entries: 0 })).toBe('empty');
+        // Key → the catalog's word, not the projection's title (`'Summary Phrase'` would read as a second name).
+        expect(phraseSeedCandidateKind(ROWS[0])).toBe('Summary');
+        expect(phraseSeedCandidateKind(ROWS[1])).toBe('Plotlines');
+        expect(phraseSeedCandidateKind({ ...ROWS[1], key: 'narrative', title: 'Narrative Phrase' })).toBe('Narrative');
+        // A key the desk does not ship falls back to its trimmed title, so an option can never render half-blank.
+        expect(phraseSeedCandidateKind({ ...ROWS[1], key: 'world-bible', title: ' World Bible ' })).toBe('World Bible');
+        // And the whole option text, which is what the Author reads in the select.
+        expect(phraseSeedCandidateTitle(ROWS[0])).toBe('Summary · Summary 1');
+        expect(phraseSeedCandidateOptionLabel(ROWS[0])).toBe('Summary · Summary 1 — signed off');
+        expect(phraseSeedCandidateOptionLabel(ROWS[1])).toBe('Plotlines · Plotlines 1 — open');
+        expect(phraseSeedCandidateOptionLabel({ ...ROWS[1], entries: 0 })).toBe('Plotlines · Plotlines 1 — empty');
     });
 });
 

@@ -1195,6 +1195,20 @@ export interface PhraseDetailView extends Omit<PhraseView, 'mode' | 'review'> {
      * never reconstructed from the head — a prefix is a prefix (R6's absent-means-absent rule).
      */
     seed?: string;
+    /**
+     * THE TEXT THIS PHRASE HANDS ON when another phrase starts from it — `projections.ts:compiledPhraseOf`'s
+     * answer, the same read the start route's `source:'phrase'` arm copies.
+     *
+     * WHY THE SEED PANE READS IT. The pane's picker lists the workspace's started phrases, and the Author's
+     * requirement is that choosing one FILLS the field for review instead of firing an unseen start. The field
+     * may not be filled from `seed`: that is the text this phrase was STARTED from, whereas a child copies the
+     * phrase's compiled result once one exists (chosen vector → clean selection → composed Overview → Seed).
+     * Reading the same field the route copies is what makes the reviewed text and the copied text one string.
+     *
+     * OPTIONAL UNDER THE STANDING ADDITIVE-FIELD RULE: a build that does not answer it leaves the key off, and
+     * the pane falls back to `seed` rather than inventing text (`compiled_text ?? seed ?? ''`).
+     */
+    compiled_text?: string;
     /** The Plotlines structure brief, or `null` for any other phrase and for a phrase nobody structured. */
     brief: PhraseBriefView | null;
     /**

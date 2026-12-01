@@ -23,7 +23,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, screen, type RenderResult } from '@testing-library/react';
 
 import { StorylineApp } from './StorylineApp';
-import { click, fakeHarness, renderWithStore, storyRow } from './testing/shell-fakes';
+import { click, fakeHarness, renderWithStore, storyRow, storyView } from './testing/shell-fakes';
 import { PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW } from './testing/product-values';
 import type { ApiClient, PhraseCatalogEntry, PhraseCreateInput } from './api';
 
@@ -95,6 +95,18 @@ async function pressPhrase(container: HTMLElement, title: string): Promise<void>
     ) as HTMLElement;
 
     await click(row);
+}
+
+/** The Seed child under one phrase row: its `li` owns the header button and the seed button as siblings. */
+function seedRowFor(container: HTMLElement, title: string): HTMLElement {
+    const row = Array.from(container.querySelectorAll<HTMLElement>('.outline-item--phrase')).find((element) =>
+        element.textContent?.includes(title)
+    );
+    const seed = row?.closest('li')?.querySelector<HTMLElement>('[data-testid="outline-seed"]') ?? null;
+
+    if (seed === null) throw new Error(`no Seed row under ${title}`);
+
+    return seed;
 }
 
 describe('the desk — the workspace ships three phrase kinds (WORKSPACE)', () => {
@@ -181,5 +193,51 @@ describe('the desk — the workspace ships three phrase kinds (WORKSPACE)', () =
         for (const retired of ['Digest', 'Ideas', 'Continuity', 'Goal']) {
             expect(screen.queryByRole('region', { name: retired })).toBeNull();
         }
+    });
+});
+
+// R2b (2026-12-02) — THE DIRECTIVE BAR MAY NOT CONTRADICT THE CLEAN SEED LEAF.
+//
+// The pane is four elements now: title, source picker, field, one Start. The bar below it still printed a disabled
+// `Seed → Editor` field and the “This phrase has no Seed yet…” hint for the same unstarted leaf. It was inert, but
+// it was visible, so the screen did not match the requirement. The shell now skips the ACTIVE-STORY bar only when
+// the selection is a Seed child AND the projection explicitly says that phrase has not started.
+describe('the desk — the directive bar keeps the Seed leaf honest (R2b)', () => {
+    it('hides the bar on an unstarted Seed leaf, and keeps it on a started Seed and a regular pane', async () => {
+        // The projection is the one fact the shell reads: Summary has started, Narrative has not. `narrative: false`
+        // is the EXPLICIT unstarted answer the requirement hinges on. An absent key stays visible by construction —
+        // the condition compares with `=== false`, never with a falsy read — and every existing bar test on a regular
+        // pane leaves `phrase_started` off the wire and still sees the bar.
+        const { container } = await mountDesk({
+            getStory: vi.fn(async () => ({
+                ...storyView(storyRow('story_1', { title: 'Hollow Sea' })),
+                phrase_started: { summary: true, plotlines: true, narrative: false }
+            }))
+        });
+
+        // A REGULAR PANE STILL HAS ITS BAR. Plotlines 1 is a phrase landing, not a Seed leaf, so the shell must not
+        // hide the bar for it. (Its row does not sit above the Summary/Narrative Seed rows, so folding it here cannot
+        // remove the Seed buttons the next assertions press.)
+        await pressPhrase(container, 'Plotlines 1');
+        expect(screen.getByTestId('directive-bar')).toBeTruthy();
+
+        // THE UNSTARTED SEED LEAF. The Narrative kind row has no instance, so its Seed pane is the live form rather
+        // than a receipt. The pane renders; the bar and its hint do not.
+        await click(seedRowFor(container, 'narrative'));
+        expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
+        expect(screen.getByTestId('phrase-seed-custom-text')).toBeTruthy();
+        expect(screen.queryByTestId('directive-bar')).toBeNull();
+        expect(screen.queryByTestId('directive-seed-hint')).toBeNull();
+        expect(container.querySelector('.directive-bar')).toBeNull();
+
+        // A STARTED SEED LEAF KEEPS THE BAR. Summary 1's Seed is a receipt, and `phrase_started.summary` is `true`,
+        // so the shell's condition is false.
+        await click(seedRowFor(container, 'Summary'));
+        expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
+        expect(screen.getByTestId('directive-bar')).toBeTruthy();
+
+        // And a regular pane after the Seed leaves still has it too.
+        await pressPhrase(container, 'Summary');
+        expect(screen.getByTestId('directive-bar')).toBeTruthy();
     });
 });

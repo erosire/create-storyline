@@ -143,11 +143,14 @@ export const BUILT_IN_CRITERIA: Criterion[] = [
         fix_hint: 'Show the declared change happening on the page by the chapter\u2019s final section.'
     },
     {
-        // §5.2 C-9 — D-9: behaviour is checked against `arc` + `state_now`, not vibes.
+        // §5.2 C-9 — D-9: behaviour is checked against the character's `goal` + `current_state`, not
+        // vibes. T1 (2026-12-01) made those the canonical preset spellings while the legacy `arc`/
+        // `state_now` keys stay legal on older sheets, so the wording names both — the fallbacks the
+        // Digest reads are `current_state → state_now` and `goal → arc → want` (`shared/criteria.ts:143-155`).
         id: 'C-9',
-        label: 'no character acts against `arc` + `state_now` without a scene that owns the change',
+        label: 'no character acts against their `goal` + `current_state` without a scene that owns the change',
         question:
-            'Does every character act consistently with their arc and state_now, or is there a scene that owns the change when they do not?',
+            'Does every character act consistently with their goal and current state — or the legacy `arc` and `state_now` keys where a sheet still carries those — or is there a scene that owns the change when they do not?',
         checker: 'judge',
         hard: false,
         // T2 (2026-11-28) — the sentence used to point at "the cast record", the per-Story sheet that left with

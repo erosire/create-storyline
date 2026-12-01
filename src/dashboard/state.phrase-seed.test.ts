@@ -25,7 +25,7 @@
 // the pair would refetch a third time and stamp a second error over the sentence the refused leg just raised.
 import { describe, expect, it, vi } from 'vitest';
 
-import { ApiError, type ApiClient, type PhraseInstanceRow, type PhraseStartInput, type PhraseStartResult, type StoryPatch } from './api';
+import { ApiError, type ApiClient, type PhraseDetailView, type PhraseInstanceRow, type PhraseStartInput, type PhraseStartResult, type StoryPatch } from './api';
 import { fakeHarness, phraseDetailView, storyRow, storyView } from './testing/shell-fakes';
 import { PHRASE_INSTANCE_ROWS } from './testing/product-values';
 
@@ -80,9 +80,20 @@ function harness(
         instances?: PhraseInstanceRow[];
         failPatch?: boolean;
         failStart?: boolean;
+        /** SEED PICKER (2026-12-01) — the phrase-detail answer the picker's read receives. */
+        detail?: PhraseDetailView;
+        failDetail?: string;
     } = {}
 ) {
-    const { idea = '', phraseStarted, instances = [], failPatch = false, failStart = false } = options;
+    const {
+        idea = '',
+        phraseStarted,
+        instances = [],
+        failPatch = false,
+        failStart = false,
+        detail,
+        failDetail
+    } = options;
     const row = storyRow('s1', { title: 'Salt and Signal' });
     // THE BOOK, held in one object the two verbs share: `patchStory` moves the premise and `getStory` answers it,
     // which is what makes a retry measurable at all.
@@ -99,6 +110,13 @@ function harness(
         getStory: vi.fn(async () => ({ ...view, story: { ...view.story } })),
         // The rail's rows: `[]` is the name-only workspace's honest answer, not a read that failed.
         getStoryPhraseInstances: vi.fn(async () => instances.map((instance) => ({ ...instance }))),
+        // SEED PICKER (2026-12-01) — the picker's read. A rejection is the failure channel the pane prints beside its
+        // select (the store caches nothing for this read, so there is no slot to poison).
+        getPhraseDetail: vi.fn(async () => {
+            if (failDetail !== undefined) throw new ApiError(404, failDetail);
+
+            return detail ?? phraseDetailView('s1');
+        }),
         patchStory: vi.fn(async (storyId: string, body: StoryPatch) => {
             order.push('patch');
             if (failPatch) {
@@ -289,5 +307,69 @@ describe('the store — every other Seed press keeps its single Start call (R3)'
         expect(order).toEqual(['start']);
         expect(callsOf(client, 'patchStory')).toEqual([]);
         expect(callsOf(client, 'startPhrase')).toEqual([['s9', 'summary', CUSTOM]]);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// SEED PICKER (2026-12-01) — THE PICKER'S READ: one phrase row's authoritative text, and NOTHING cached.
+//
+// The Seed pane fills its field from the phrase the Author picks, and the requirement is that the text reviewed is
+// the text a `source:'phrase'` Start would copy: that is `PhraseDetailView.compiled_text`, read at `?phrase=<row>`.
+// The three rules pinned here are the store's whole part of it:
+//
+//   1. THE ROW IS THE ADDRESS. The read is `getPhraseDetail(storyId, key, {phraseId})` — never the kind's default
+//      row, because two Plotlines instances answer two different texts;
+//   2. THE ANSWER IS THE COPY TEXT. `compiled_text` is returned as it is; `seed` is the fallback for a build that
+//      predates the field; `''` is the honest answer for a row with nothing to hand on;
+//   3. NOTHING IS COMMITTED. `phraseDetails[storyId]` is the FOCUSED surface's cache (`refreshPhraseDetail`), and a
+//      picker read that filed itself there would move the pane under the cursor (D-71's mis-slot class). A failure
+//      travels as a rejection instead — the pane prints it beside the select.
+// ---------------------------------------------------------------------------
+describe('the store — the Seed picker’s read (SEED PICKER)', () => {
+    it('reads the picked row and answers its compiled text, filing nothing into the focused cache', async () => {
+        const compiled = '## Premise\nThe compiled Overview of Summary 1.';
+        const { client, store } = harness({
+            detail: phraseDetailView('s1', { compiled_text: compiled })
+        });
+
+        const text = await store.loadPhraseSeedText('s1', 'summary', 'ph_summary_1');
+
+        expect(text).toBe(compiled);
+        // THE ADDRESS: story, kind and ROW — the same three the pane's select sends.
+        expect(callsOf(client, 'getPhraseDetail')).toEqual([['s1', 'summary', { phraseId: 'ph_summary_1' }]]);
+        // THE NO-CACHE RULE, as a fact about the snapshot: the focused read's slots are exactly what they were.
+        expect(store.getSnapshot().phraseDetails).toEqual({});
+        expect(store.getSnapshot().phraseDetailErrors).toEqual({});
+        expect(store.getSnapshot().error).toBeNull();
+        // And no write verb was reached: a read is a read.
+        expect(callsOf(client, 'startPhrase')).toEqual([]);
+        expect(callsOf(client, 'patchStory')).toEqual([]);
+    });
+
+    it('falls back to `seed` when the build answers no compiled text, and to an empty string when it has neither', async () => {
+        // The additive-field rule: an older server answers `seed` (the phrase's own copied text) and the pane would
+        // rather review the closest authoritative text than nothing. `phraseDetailView`'s own seed is the fixture's.
+        const withSeed = harness({ detail: { ...phraseDetailView('s1'), compiled_text: undefined } });
+
+        await expect(withSeed.store.loadPhraseSeedText('s1', 'plotlines', 'ph_plotlines_1')).resolves.toBe(
+            'A smuggler pays the tide to cross the salt road, and the road collects.'
+        );
+
+        const empty = harness({ detail: { ...phraseDetailView('s1'), compiled_text: undefined, seed: undefined } });
+
+        await expect(empty.store.loadPhraseSeedText('s1', 'plotlines', 'ph_plotlines_3')).resolves.toBe('');
+    });
+
+    it('lets the read’s failure travel — no cached sentence, no blanked focused slot', async () => {
+        const { store } = harness({ failDetail: 'that phrase is not readable' });
+
+        // The read has no `mutate` wrapper and no error slot: the pane owns the sentence and keeps the field. A
+        // rejection is the only answer that lets it do that without this store inventing an outcome.
+        await expect(store.loadPhraseSeedText('s1', 'plotlines', 'ph_plotlines_2')).rejects.toThrow(
+            'that phrase is not readable'
+        );
+        expect(store.getSnapshot().phraseDetails).toEqual({});
+        expect(store.getSnapshot().phraseDetailErrors).toEqual({});
+        expect(store.getSnapshot().error).toBeNull();
     });
 });

@@ -182,6 +182,25 @@ describe('shell-binding — the wire shape becomes panel props', () => {
         expect(client.acceptProposal).toHaveBeenLastCalledWith('story_1', 'proposal_9');
     });
 
+    it('binds the workspace delete to the shell’s scope, named or omitted (R1)', async () => {
+        const { actions, client } = await bound();
+
+        // The Settings pane calls with its own Story id; the binding passes that exact workspace to the store.
+        await actions.deleteStory?.('story_1');
+        expect(client.deleteStory).toHaveBeenLastCalledWith('story_1');
+
+        // A call that names another string is still THIS shell's workspace: the pane is mounted inside one
+        // workspace, so a foreign id is not an address the binding may delete.
+        await actions.deleteStory?.('some_id');
+        expect(client.deleteStory).toHaveBeenLastCalledWith('story_1');
+
+        // The omitted-id shape falls back to the shell's active Story on the same rule.
+        await actions.deleteStory?.();
+        expect(client.deleteStory).toHaveBeenLastCalledWith('story_1');
+
+        expect((client.deleteStory as unknown as { mock: { calls: unknown[][] } }).mock.calls).toHaveLength(3);
+    });
+
     it("turns the Goal panel's list into ops on the route, resolving the goal id to its Story (G-1)", async () => {
         const { actions, client, store } = await bound();
         const goalId = store.selectedStory()?.goal.goal.id ?? '';

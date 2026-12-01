@@ -401,17 +401,31 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
                 'Hale',
                 'The archivist who sealed the index and now has to read it.',
                 [
+                    // R1/R2 (2026-12-01) — the canonical character presets, in the product's reading order. The
+                    // card MUST sort them before the legacy `want`/`need`/`arc` keys below, so this row is the
+                    // preset-complete exemplar: it carries every required category and the three related ones.
+                    field('description', 'The archivist who sealed the index and now has to read it.'),
+                    // A newline proves the field-value CSS keeps an Author's own line breaks (`.kn-value--string`
+                    // is pre-wrap); `textContent` still carries the `\n`, which is what the test pins.
+                    field('appearance', 'Tall, ink to the wrist.\nWears the old badge on the wrong shoulder.'),
+                    field('temperament', 'Precise, guarded, slow to trust a badge she did not stamp herself.'),
+                    field('goal', 'Open the sealed stack without becoming the next refusal citation.'),
+                    field('voice', 'Clipped, technical, cites everything, goes quiet when frightened.'),
+                    field('chronology', '1889 — signs the index shut.\n1911 — strikes the flood year from the record.\nNow — reads what she sealed.'),
+                    field('current_state', 'Reads the index herself; the badge no longer answers her.'),
+                    field('relationships', ['The Curator — warden of the stack', 'Professor Vance — the surveyor she cites']),
+                    field('aliases', ['H. Vale', 'the reader', 'the second archivist']),
+                    // The LEGACY keys follow the presets: an old entry still reads naturally, and none of them is
+                    // reported by the missing-preset notice.
                     field('want', 'Wants the sealed stack opened.'),
                     field('need', 'Needs to admit she wrote the index herself.'),
                     field('arc', 'archivist → trespasser → author of the record'),
-                    field('voice', 'Clipped, technical, cites everything, goes quiet when frightened.'),
                     field(
                         'state_now',
                         'holds the refusal citation and no longer trusts the badge system'
                     ),
-                    // Every JSON arm in one fixture: a list of strings, an object with mixed values, a
-                    // boolean and a null. A renderer that only handles strings fails visibly here.
-                    field('aliases', ['H. Vale', 'the reader', 'the second archivist']),
+                    // Every JSON arm in one fixture: an object with mixed values, a boolean and a null. A renderer
+                    // that only handles strings fails visibly here. (The array arm is `aliases` above.)
                     field('marks', { left_hand: 'ink stain', badge_revoked: true, clearance: null }),
                     field('secret', null),
                     field('case_open', true)
@@ -493,14 +507,36 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
                 'The sealed stack',
                 'The lower cathedral, bricked up after the flood.',
                 [
+                    // R1/R2 (2026-12-01) — the canonical location presets, in reading order. The card must sort
+                    // these before the legacy `what_happens`/`how_it_reads`/`forbids`/`hours` keys below; this row
+                    // carries every preset, so it is also the location-order exemplar.
+                    field('description', 'The lower cathedral, bricked up after the flood.'),
+                    // A field-level source proves location citations are STORED even though the card hides the
+                    // inline list (R3) — the export still carries it.
+                    field('geography', 'Under the nave, one hatch above the waterline, no windows.', [
+                        {
+                            url_or_title: 'Cathedral Fabric Survey 1888',
+                            claim: 'The lower cathedral was bricked up above the flood line.',
+                            accessed_at: ago(70)
+                        }
+                    ]),
+                    field('chronology', 'The flood year — bricked up.\nOne reopening, for Hale.\nSealed again at dawn.'),
+                    field('population', 'None — the stack is sealed; the Curator answers from inside it.'),
+                    field('atmosphere', 'Dry air, cold stone, a held breath.'),
+                    field('inhabitants', ['The Curator']),
+                    field('notable_sites', ['the hatch', 'the sealed index shelves']),
+                    field('access', null),
+                    field('dangers', ['the hatch opens only from outside', 'a second entry after dusk']),
+                    field('rules', ['no fire', 'no second entry after dusk']),
+                    field('economy', 'none — nothing is bought or sold inside the stack'),
+                    // The LEGACY keys follow the presets; `access` and `geography` above are the canonical copies.
                     field('what_happens', 'Hale is refused entry and names the refusal.'),
                     field(
                         'how_it_reads',
                         'Dry air, no windows, one hatch that only opens from outside.'
                     ),
                     field('forbids', ['any fire', 'any second entry after dusk']),
-                    field('hours', { opens: 'dusk', closes: 'dawn', exceptions: ['flood year'] }),
-                    field('access', null)
+                    field('hours', { opens: 'dusk', closes: 'dawn', exceptions: ['flood year'] })
                 ],
                 [link('holds', 'items', 'kn-item-citation')],
                 'critical',
@@ -558,7 +594,15 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
                 'The harbour tide bell',
                 'Rung from the harbour mouth to warn the salt road.',
                 [
-                    field('what_it_is', 'A bronze bell on the harbour mouth.'),
+                    // R3 (2026-12-01) — Items keep their inline citations, so this field's source must render on
+                    // the card (the counterpart of the Character/Location hiding pinned in the pane test).
+                    field('what_it_is', 'A bronze bell on the harbour mouth.', [
+                        {
+                            url_or_title: 'Harbour Foundry Ledger 1888',
+                            claim: 'The second foundry cast the tide bell in 1888.',
+                            accessed_at: ago(60)
+                        }
+                    ]),
                     field('held_by', 'the harbourmaster'),
                     field('can', ['warn the salt road', 'ring on the wrong tide once per chapter']),
                     field('cannot', ['be rung from inland']),
@@ -602,7 +646,13 @@ export function fixtureKnowledgeEntries(): WorkspaceKnowledgeSurface {
                 'Tide surveying',
                 'The ability to read a tide table against a drowned shoreline.',
                 [
-                    field('ability', 'Reads a tide table against a shoreline that has moved.'),
+                    field('ability', 'Reads a tide table against a shoreline that has moved.', [
+                        {
+                            url_or_title: 'Tide Survey Primer',
+                            claim: 'A moved shoreline is read against the 1911 gauge table.',
+                            accessed_at: ago(55)
+                        }
+                    ]),
                     field('trained_by', 'Professor Vance'),
                     field('limits', ['needs the 1911 gauge table', 'useless in fresh water']),
                     field('cost', null),
@@ -2073,6 +2123,10 @@ export function fixtureActions() {
 
     const actions: Required<StoryActions> = {
         stop: record('stop'),
+        // R1 (2026-12-02) — the workspace hard delete, now a Settings verb. Recorded like every other verb so the
+        // Settings pane's confirm asserts the exact story id (`calls.deleteStory === [['s1']]`) rather than a
+        // boolean, and so the "nothing before the confirming click" pin has a recorder to read.
+        deleteStory: record('deleteStory'),
         // T4 (2026-11-30) — the per-piece lifecycle verbs, recorded like every other verb. A lifecycle test asserts
         // the exact row id or knowledge category the press produced (`stopPhrase: [['s1', 'ph_summary_2']]`).
         stopPhrase: record('stopPhrase'),

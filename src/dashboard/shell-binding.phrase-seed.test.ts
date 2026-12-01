@@ -72,6 +72,15 @@ async function bound(options: { failPatch?: boolean; failStart?: boolean } = {})
     const overrides: Partial<ApiClient> = {
         getStory: vi.fn(async (storyId: string) => storyView(storyRow(storyId, { phase: 'summary' }), { idea: '' })),
         getStoryPhraseInstances: vi.fn(async (): Promise<PhraseInstanceRow[]> => []),
+        // SEED PICKER (2026-12-01) — the picker's read, answered with a text that is distinguishable from every other
+        // field: a binding that returned the Seed instead of `compiled_text` would fail on the value below.
+        getPhraseDetail: vi.fn(async (_storyId: string, key: string, options?: { phraseId?: string }) =>
+            phraseDetailView('story_1', {
+                key,
+                compiled_text: `compiled text of ${options?.phraseId ?? 'no row'}`,
+                seed: 'the seed, which is NOT what a child copies'
+            })
+        ),
         patchStory: vi.fn(async (storyId: string, body: StoryPatch) => {
             order.push('patch');
             if (options.failPatch) {
@@ -182,5 +191,51 @@ describe('shell-binding — the Seed leaf submits to the composed verb (R2)', ()
         expect(order).toEqual(['patch']);
         expect(callsOf(client, 'startPhrase')).toEqual([]);
         expect(opened).toEqual([]);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// SEED PICKER (2026-12-01) — THE PICKER'S READ IN THE SHELL: three pinned strings, the store's own read, no landing.
+//
+// The Seed pane's select sends `(storyId, phraseKey, phraseId)` and the binding's one job is to reach
+// `store.loadPhraseSeedText` with those three values, in that order. The read starts nothing, writes nothing and
+// caches nothing, so there is no `onPhraseOpened` here — only the route call and the string it answered with.
+// ---------------------------------------------------------------------------
+describe('shell-binding — the Seed picker’s read (SEED PICKER)', () => {
+    it('reads the exact row the pane picked, and answers the compiled text rather than the Seed', async () => {
+        const { client, opened, actions } = await bound();
+
+        const text = await actions.loadPhraseSeedText?.('story_1', 'plotlines', 'ph_plotlines_2');
+
+        // THE ADDRESS, at the wire: story, kind and ROW (`?phrase=` travels in the options object). A binding that
+        // dropped the third argument would answer the KIND's default row, and the field would hold a sibling's text.
+        expect(callsOf(client, 'getPhraseDetail')).toEqual([['story_1', 'plotlines', { phraseId: 'ph_plotlines_2' }]]);
+        // THE VALUE: `compiled_text` — not `seed`, which the fixture deliberately makes different.
+        expect(text).toBe('compiled text of ph_plotlines_2');
+        // A read opens no phrase and starts nothing (R4's landing rule is about presses, not reads).
+        expect(opened).toEqual([]);
+        expect(callsOf(client, 'startPhrase')).toEqual([]);
+    });
+
+    it('reads the shell’s Story when the leading id is not a Story the shell knows', async () => {
+        const { client, actions } = await bound();
+
+        // The pinned shape's first argument is a Story id, and `scopeOf` keeps a call whose id the shell cannot match
+        // inside the shell's own scope: the route is never addressed with `/stories/plotlines`-shaped garbage.
+        await actions.loadPhraseSeedText?.('plotlines', 'plotlines', 'ph_plotlines_1');
+
+        expect(callsOf(client, 'getPhraseDetail')).toEqual([['story_1', 'plotlines', { phraseId: 'ph_plotlines_1' }]]);
+    });
+
+    it('refuses a call that names no row, rather than reading the kind’s default instance', async () => {
+        const { client, actions } = await bound();
+
+        // L-13's named refusal, on the read's own channel (a rejection the pane prints beside its select). Sending
+        // `?phrase=undefined` would let the route answer the kind's default row — the mis-slot this verb exists to
+        // avoid — so the binding never dials.
+        await expect(
+            actions.loadPhraseSeedText?.('story_1', 'plotlines', undefined as unknown as string)
+        ).rejects.toThrow('loadPhraseSeedText was called without the phrase row the route needs');
+        expect(callsOf(client, 'getPhraseDetail')).toEqual([]);
     });
 });

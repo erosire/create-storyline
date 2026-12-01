@@ -22,7 +22,7 @@
 //     "compiled arm only" rule this suite used to pin);
 //   · a plotlines accept's receipt prints under the Plotlines pane alone, and not on the ③ pane the pointer moved to.
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { StoryView } from './StoryView';
 import { narrativeGroupRef, phraseSeedRef } from './story-nav';
@@ -78,9 +78,16 @@ function readyFrame(extra: Partial<StoryViewData> = {}) {
 
 function mount(view: StoryViewData, selection: { panel: string; ref?: string } = { panel: 'narrative' }) {
     const harness = fixtureActions();
+    // SEED PICKER (2026-12-01) — the pane's read verb; `shellActions` binds it in the app, and the visible select
+    // renders only where the shell can answer it. The text is one fixed sentence, so a case that loads it can assert
+    // the exact field.
+    const actions = {
+        ...harness.actions,
+        loadPhraseSeedText: async () => 'the flood, indexed from another phrase'
+    };
 
     const rendered = render(
-        <StoryView view={view} actions={harness.actions} now={NOW} selection={selection as never} />
+        <StoryView view={view} actions={actions} now={NOW} selection={selection as never} />
     );
 
     return { ...rendered, ...harness };
@@ -360,41 +367,40 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         expect(screen.getByTestId('phrase-seed-oneway')).toBeTruthy();
     });
 
-    it('offers the phrase its own words when it has not been opened, and sends the compiled arm', async () => {
-        const { calls } = mount(readyFrame(), { panel: 'narrative', ref: phraseSeedRef() });
+    it('offers the cleaned Seed leaf when the phrase has not been opened — no composed press (R2)', () => {
+        mount(readyFrame(), { panel: 'narrative', ref: phraseSeedRef() });
 
-        expect(screen.getByTestId('phrase-seed-state').textContent).toBe('ready to open');
-        // THE SENTENCE IS THE OPEN CARD'S, word for word: two panes, one press, one account of what it does.
-        expect(screen.getByTestId('phrase-seed-note').textContent).toBe(
-            'Opening Narrative composes this phrase’s Seed out of its Plotlines sign-off — the accepted Summary that sign-off froze, then every chapter’s contract, in chapter order — and writes one chapter entry per chapter the contracts declare, each expanded into full prose beat for beat, so the Seed the prose is written from carries the Overview AND the contracts; the Critic verifies every chapter against that whole Seed, so the prose has to hold the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). The plotlines are signed off, so this press only opens the phrase and moves the loop’s pointer into phase 3. That composed Seed is the default, not the only Seed: the phrase’s Seed row offers the other two arms as well — start the phrase from another phrase’s text, or write a Seed of your own (S3).'
-        );
-        const button = screen.getByTestId('phrase-seed-compiled');
+        // R2.1/R2.2 — the unstarted Narrative leaf is the title, the picker, the field and one Start. The state word,
+        // the open-statement and the separate composed press are gone from this branch.
+        expect(screen.queryByTestId('phrase-seed-state')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-note')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-compiled')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-refusal')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-origin')).toBeNull();
+        expect(screen.getByTestId('phrase-seed-custom-text')).toBeTruthy();
+        expect(screen.getByTestId('phrase-seed-custom-submit').textContent).toBe('Start Narrative from this Seed');
+        // The picker is visible even while its instance read has not landed; its placeholder says it is reading, and
+        // it is disabled rather than offering a one-option list that would read as an empty workspace.
+        const source = screen.getByTestId('phrase-seed-source') as HTMLSelectElement;
 
-        expect(button.textContent).toBe('Open Narrative from the Summary and contracts');
-        expect(button.hasAttribute('disabled')).toBe(false);
-
-        fireEvent.click(button);
-        await Promise.resolve();
-
-        expect(calls.startPhrase).toEqual([['s1', 'narrative', { source: 'compiled' }]]);
+        expect(source.disabled).toBe(true);
+        expect(source.querySelector('option')?.textContent).toBe('Reading other phrases…');
     });
 
-    it('starts the classic-lane phrase from the Seed row — the composed press is shut, the text arms are not (C5)', () => {
+    it('starts the classic-lane phrase from the Seed row — the text arms are the path (C5, R2)', async () => {
         // THE FRAME THE REVIEW NAMES: a book whose phase ③ is the classic chapters pipeline, opened on the ③ row's
         // own Seed. The pane used to print a lane sentence and no press at all.
         const view = classicFrame({ phraseInstances: fixturePhraseInstances() });
         const { calls } = mount(view, { panel: 'narrative', ref: phraseSeedRef() });
 
-        // The state word still names the lane — this book really has no Narrative phrase yet.
-        expect(screen.getByTestId('phrase-seed-state').textContent).toBe('no Narrative phrase');
-        expect(screen.getByTestId('phrase-seed-refusal').textContent).toBe(
-            'This Story signs its Plotlines on the classic lane, so phase 3 is the classic chapters pipeline and this press has no composed Seed to copy (L-25a). Only the composed arm is shut: a Narrative phrase still starts on this book, from another phrase’s text or from a Seed you write.'
-        );
-        expect(screen.getByTestId('phrase-seed-compiled').hasAttribute('disabled')).toBe(true);
+        // R2.2 — the lane's state word and the composed press/refusal are gone from the unstarted leaf. What is left
+        // is the picker, the field and the one Start.
+        expect(screen.queryByTestId('phrase-seed-state')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-refusal')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-compiled')).toBeNull();
         // THE ARM THAT USED TO BE HIDDEN HERE. The lane answers which SURFACE phase ③ is; it never decided which
         // start the route takes, and `routes.ts` (S3) takes `custom` and `phrase` on this kind like any other.
-        // SEED-ONE-PRESS (R1) — on this lane the text arm is not an arm, it is the path: the field is open, and its
-        // submit is shut by nothing but its own empty content.
+        // SEED-ONE-PRESS (R1) — the field is the path: its submit is shut by nothing but its own empty content.
         expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(true);
         fireEvent.change(screen.getByTestId('phrase-seed-custom-text'), { target: { value: 'the flood, indexed' } });
         expect((screen.getByTestId('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(false);
@@ -404,9 +410,17 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
             ).map((option) => option.value)
         ).toEqual(['', 'ph_summary_1', 'ph_summary_2', 'ph_plotlines_1', 'ph_plotlines_2', 'ph_plotlines_3']);
 
-        // THE PRESS GOES OUT, on the prose phrase's own key and the arm the Author picked.
+        // SEED PICKER (2026-12-01) — THE PICK FILLS THE FIELD (it does not start anything), and the removed composed
+        // press has nothing to do with this press: the picked row's text is the Seed. The ONE submit then sends the
+        // route's phrase arm.
         fireEvent.change(screen.getByTestId('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
-        fireEvent.click(screen.getByTestId('phrase-seed-compiled'));
+
+        const field = screen.getByTestId('phrase-seed-custom-text') as HTMLTextAreaElement;
+
+        await waitFor(() => expect(field.value).toBe('the flood, indexed from another phrase'));
+        expect(calls.startPhrase).toBeUndefined();
+
+        fireEvent.click(screen.getByTestId('phrase-seed-custom-submit'));
 
         expect(calls.startPhrase).toEqual([
             ['s1', 'narrative', { source: 'phrase', from_phrase_id: 'ph_summary_1' }]
