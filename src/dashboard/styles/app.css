@@ -1521,6 +1521,46 @@
     cursor: text;
 }
 
+/* R3 (2026-12-01) — the generic Research Requests composer's shelf selector. It is a compact metadata row,
+   not a second form: the label sits beside the native select so "Auto — infer from the question" is the
+   visible default and an explicit shelf is one click away. It appears ONLY on that destination. */
+.directive-bar__kind {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.directive-bar__kind-label {
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.directive-bar__kind-select {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 3px 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text-strong);
+    font: inherit;
+    font-size: 12px;
+}
+
+.directive-bar__kind-select:hover {
+    border-color: var(--dim);
+}
+
+.directive-bar__kind-select:focus {
+    border-color: var(--accent);
+}
+
 /* Positioning context for the docked arrow, and the row the well fills. */
 .directive-bar__field {
     position: relative;

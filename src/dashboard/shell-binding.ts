@@ -883,10 +883,16 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
             // changes. The category-only press omits the key entirely (the server records no target
             // rather than a literal empty one), so a shelf-level question stays byte-identical.
             const targetId = (input?.target_id ?? '').trim();
+            // R3 (2026-12-01) — NO SHELF IS INVENTED HERE. The binding used to default a missing kind to
+            // `characters`, which filed a general question on the wrong shelf before anyone had a chance to
+            // classify it. It now passes the kind only when the press supplies one; the store resolves a
+            // missing kind from the question, and its ambiguity refusal is the same for this binding and the
+            // generic composer (`state.ts:requestKnowledge`).
+            const kind = input?.kind;
 
             return store.requestKnowledge({
                 story_id: scopeOf(),
-                kind: input?.kind ?? 'characters',
+                ...(kind === undefined ? {} : { kind }),
                 subject,
                 ...(targetId.length > 0 ? { target_id: targetId } : {}),
                 ...(brief.length > 0 ? { brief } : {})

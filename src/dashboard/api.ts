@@ -2158,10 +2158,19 @@ export interface KnowledgeRequestInput {
  * `story_id` stays OPTIONAL HERE, and not as the old hedge: a press may name a workspace — the row under the
  * cursor, a restored frame — and when it does, that id wins over the one on screen (the desk re-reads the frame
  * the ask belongs to, not whatever is active when the answer lands).
+ *
+ * R3 (2026-12-01) — `kind` IS OPTIONAL HERE TOO. The cross-kind Research Requests destination asks a question
+ * with no shelf open, and the store resolves the missing kind from the question (`knowledge-request-kind.ts`)
+ * before it builds the wire body. An explicit kind always wins and is forwarded untouched; an omitted one is
+ * inferred, and if the question names no single shelf the store commits an error and files nothing. The wire body
+ * (`KnowledgeRequestInput`) keeps `kind` REQUIRED, because the route still validates one — only the press may
+ * leave it open.
  */
-export type KnowledgeRequestPress = Omit<KnowledgeRequestInput, 'story_id'> & {
+export type KnowledgeRequestPress = Omit<KnowledgeRequestInput, 'story_id' | 'kind'> & {
     /** The workspace the press NAMES, when its caller knows one; the store falls back to the one on screen. */
     story_id?: string;
+    /** The shelf the press names, when it has one; omitted means "infer this from the question". */
+    kind?: WorkspaceKnowledgeCategory;
 };
 
 /**

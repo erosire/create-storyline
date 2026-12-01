@@ -10,6 +10,13 @@
 // Researcher" form; this bar is that form now, so the Author types a name or description and the
 // Researcher resolves the proper name and the research notes.
 //
+// R3 (2026-12-01) — AND ON THE CROSS-KIND RESEARCH REQUESTS DESTINATION THE SAME BAR ASKS GENERALLY.
+// No shelf is open there, so the focus carries `genericKnowledgeRequest` instead of a wire kind: the
+// line is a question, the store infers its shelf from the question, and the small selector above the
+// well offers "Auto — infer from the question" or an explicit Characters/Locations/Items/Skills
+// override. An ambiguous question posts nothing and asks the Author to choose; the bar restores the
+// text exactly as it does for a refused directive.
+//
 // IT SPEAKS FOR THE PANE (U-4 / U-9): on a Story the label and artifact refs follow the rail's
 // selection, so "make it colder" while looking at chapter 4 reaches the Editor as a direction
 // about chapter 4. On the home desk the label is the action: `Create New Story` on the create tab.
@@ -31,7 +38,10 @@ import type { ChangeEvent, KeyboardEvent } from 'react';
 // whole `story_id -> frame` record the store keeps.
 import { UNREAD_WORKSPACE_KNOWLEDGE } from '../api';
 import { useDashboard, useDashboardStore } from '../state';
-import { DEFAULT_STORY_SELECTION, directiveFocus } from './story-nav';
+// R3 (2026-12-01) — the wire's shelf list and the rail's own labels, so the generic composer's selector cannot
+// drift from the four shelves the rest of the desk speaks.
+import { WORKSPACE_KNOWLEDGE_CATEGORIES, type WorkspaceKnowledgeCategory } from '../../types';
+import { DEFAULT_STORY_SELECTION, directiveFocus, knowledgeCategoryTitle } from './story-nav';
 import type { DirectiveFocusView, StorySelection } from './story-nav';
 import type { HomeTab } from './HomeDesk';
 
@@ -81,6 +91,11 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
     const { activeStoryId, storyViews, phrases, phraseDetails, workspaceKnowledge, phraseCatalog } = useDashboard();
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
+    // R3 (2026-12-01) — the generic Research Requests composer's explicit shelf. The empty string is the default
+    // and means "Auto — infer from the question"; any category is sent verbatim as the wire `kind`, so an Author
+    // who picks a shelf is never overruled by the cue table. The control is mounted only on the generic view
+    // (below), and a shelf pane keeps routing by selection alone.
+    const [requestKind, setRequestKind] = useState<'' | WorkspaceKnowledgeCategory>('');
     const view = activeStoryId ? storyViews[activeStoryId] : undefined;
     // R6: the directive's artifact refs come from the phrase read, because a Summary GROUP is addressed by its
     // uuid — the Story payload alone cannot name one. So the bar reads the phrase the store cached beside the
@@ -139,7 +154,7 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
     const placeholder = activeStoryId
         ? seedPending
             ? seedPlaceholder
-            : focus?.knowledge !== undefined
+            : focus?.knowledge !== undefined || focus?.genericKnowledgeRequest === true
               ? focus.placeholder
               : 'Tell the Editor what to change…'
         : 'Describe the Story you want…';
@@ -169,20 +184,32 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
         setText('');
 
         let landed: boolean;
-        if (focus?.knowledge !== undefined) {
-            // WORKSPACE REQUEST (2026-11-30) — ON A KNOWLEDGE PANE THE LINE IS A SUBJECT, NOT A DIRECTIVE. The
-            // pane's own "Ask the Researcher" form is gone: the bar's label ("Character Request") and this
-            // press are that form, and the kind is the subdirectory the Author is standing in. The store stamps
-            // the workspace on screen (`state.ts:requestKnowledge`), so the press is workspace-scoped even
-            // though this bar usually writes to the open Story.
-            landed =
-                (await store
-                    .requestKnowledge({
-                        kind: focus.knowledge,
-                        subject: line,
-                        ...(focus.target_id === undefined ? {} : { target_id: focus.target_id })
-                    })
-                    .catch(() => null)) !== null;
+        if (focus?.knowledge !== undefined || focus?.genericKnowledgeRequest === true) {
+            // WORKSPACE REQUEST (2026-11-30) / R3 (2026-12-01) — ON A KNOWLEDGE SURFACE THE LINE IS A SUBJECT,
+            // NOT A DIRECTIVE. A shelf focus names its kind ("Character Request"); the cross-kind focus names
+            // none and lets the store infer one from the question, unless the Author picked a shelf in the
+            // selector above. The store stamps the workspace on screen (`state.ts:requestKnowledge`), and both
+            // shapes go through that one verb, so explicit-wins and the ambiguity refusal cannot diverge.
+            const kind = focus.knowledge ?? (requestKind === '' ? undefined : requestKind);
+
+            const created = await store
+                .requestKnowledge({
+                    ...(kind === undefined ? {} : { kind }),
+                    subject: line,
+                    ...(focus.target_id === undefined ? {} : { target_id: focus.target_id })
+                })
+                .catch(() => null);
+
+            landed = created !== null;
+
+            // T9 (2026-12-01) — THE MANUAL SHELF IS A DECISION FOR THIS REQUEST, NOT A STICKY MODE. After a
+            // successful generic ask the selector returns to Auto, so the NEXT question is classified on its own
+            // words instead of silently reusing the previous question's shelf. Only this branch (generic request,
+            // not a shelf pane) and only success resets it; a `null`/refused press keeps the chosen shelf beside
+            // the restored text for an immediate retry.
+            if (landed && focus.genericKnowledgeRequest === true) {
+                setRequestKind('');
+            }
         } else if (activeStoryId) {
             landed = (await store.sendDirective(activeStoryId, line, focus?.refs ?? [])) !== null;
         } else {
@@ -232,6 +259,35 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
             <label className="directive-bar__label" htmlFor="directive-input">
                 {label}
             </label>
+            {/* R3 (2026-12-01) — THE GENERIC COMPOSER'S ONLY EXTRA CONTROL. On the cross-kind Research Requests
+                view the question has no shelf, so the store infers one; this selector is the immediate remedy when
+                the Author wants a specific shelf (or when inference refuses a genuinely ambiguous question). It is
+                mounted ONLY here: a shelf pane already knows its kind, and a second selector there would invite a
+                mismatch between the pane and the press. */}
+            {focus?.genericKnowledgeRequest === true ? (
+                <div className="directive-bar__kind">
+                    <label className="directive-bar__kind-label" htmlFor="knowledge-request-kind">
+                        Shelf
+                    </label>
+                    <select
+                        id="knowledge-request-kind"
+                        className="directive-bar__kind-select"
+                        data-testid="directive-knowledge-kind"
+                        aria-label="Knowledge shelf"
+                        value={requestKind}
+                        onChange={(event) =>
+                            setRequestKind(event.target.value as '' | WorkspaceKnowledgeCategory)
+                        }
+                    >
+                        <option value="">Auto — infer from the question</option>
+                        {WORKSPACE_KNOWLEDGE_CATEGORIES.map((kind) => (
+                            <option key={kind} value={kind}>
+                                {knowledgeCategoryTitle(kind)}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            ) : null}
             <div className="directive-bar__field">
                 <textarea
                     ref={fieldRef}
@@ -262,7 +318,7 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
                     className="directive-bar__send"
                     data-testid="directive-send"
                     aria-label={
-                        focus?.knowledge !== undefined
+                        focus?.knowledge !== undefined || focus?.genericKnowledgeRequest === true
                             ? `Send the ${label} to the Researcher`
                             : 'Send the directive to the Editor'
                     }

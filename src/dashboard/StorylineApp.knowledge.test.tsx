@@ -231,30 +231,97 @@ describe('the desk — the Knowledge section opens the workspace subdirectories 
         );
     });
 
-    // T6 (2026-12-01) — THE BAR ON THIS VIEW IS A TRUTHFUL EDITOR FOCUS, not a request for one shelf. The queue spans
-    // all four kinds, so there is no valid `kind` to file under; the line therefore goes to the Story's Editor and no
-    // knowledge request is ever posted from this destination.
-    it('sends the bar’s line to the Editor from the requests view, never as a knowledge request', async () => {
+    // T6 (2026-12-01) / R3 (2026-12-01) — THE BAR ON THIS VIEW IS A GENERIC KNOWLEDGE REQUEST COMPOSER, not a
+    // request for one shelf and not a directive to the Editor. The queue spans all four kinds, so the bar asks a
+    // question, the store infers the shelf from it, and the request appears on the very list the Author is reading.
+    it('asks a general knowledge question from the requests view and files it under the inferred shelf', async () => {
         const { client, container } = await mountDesk();
 
         await openResearchRequests(container);
 
         expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe(
-            'Research Requests → Editor'
+            'Knowledge Request'
         );
-        // DirectiveBar prints its generic Editor prompt for every non-knowledge focus; the label is what names this
-        // destination. Pinned so a later change to the focus object cannot silently claim a shelf here.
         expect(screen.getByTestId('directive-input').getAttribute('placeholder')).toBe(
-            'Tell the Editor what to change…'
+            'Ask about a character, location, item, or skill…'
         );
+        expect(screen.getByTestId('directive-knowledge-kind')).toBeTruthy();
 
         fireEvent.change(screen.getByTestId('directive-input'), {
-            target: { value: 'research the tide survey' }
+            target: { value: 'Who is the harbour keeper?' }
+        });
+        await click(screen.getByTestId('directive-send'));
+
+        // THE INFERRED KIND IS THE WIRE KIND, the workspace on screen is the first key, and the line is the
+        // subject alone. This destination posts a request; it never sends the sentence to the Editor.
+        expect(
+            (client.createKnowledgeRequest as unknown as { mock: { calls: KnowledgeRequestInput[][] } }).mock.calls
+        ).toEqual([
+            [
+                {
+                    story_id: 'story_2',
+                    kind: 'characters',
+                    subject: 'Who is the harbour keeper?'
+                }
+            ]
+        ]);
+        expect(client.sendDirective).not.toHaveBeenCalled();
+
+        // The request the route answered is on the list the Author is already looking at, under that shelf.
+        const row = screen.getByTestId('knowledge-request-kreq_new') as HTMLElement;
+        expect(row.dataset.kind).toBe('characters');
+        expect(row.querySelector('.kn-request-subject')?.textContent).toBe('Who is the harbour keeper?');
+    });
+
+    // R3 — EXPLICIT WINS END TO END. The same question that inference would refuse ("character" + "sword") is
+    // filed under the shelf the Author picks in the selector, because a manual choice is not re-classified.
+    it('files under the shelf the selector names, even when the question would be ambiguous', async () => {
+        const { client, container } = await mountDesk();
+
+        await openResearchRequests(container);
+
+        fireEvent.change(screen.getByTestId('directive-knowledge-kind'), {
+            target: { value: 'items' }
+        });
+        fireEvent.change(screen.getByTestId('directive-input'), {
+            target: { value: 'Which character found the sword?' }
+        });
+        await click(screen.getByTestId('directive-send'));
+
+        expect(
+            (client.createKnowledgeRequest as unknown as { mock: { calls: KnowledgeRequestInput[][] } }).mock.calls
+        ).toEqual([
+            [
+                {
+                    story_id: 'story_2',
+                    kind: 'items',
+                    subject: 'Which character found the sword?'
+                }
+            ]
+        ]);
+        expect(client.sendDirective).not.toHaveBeenCalled();
+    });
+
+    // R3 — AMBIGUITY KEEPS THE QUESTION AND POSTS NOTHING. The store's refusal is the Author's remedy prompt, and
+    // the bar's selector sits immediately above the field that restored the text.
+    it('keeps an ambiguous question, posts nothing, and shows the shelf choice error', async () => {
+        const { client, container } = await mountDesk();
+
+        await openResearchRequests(container);
+
+        fireEvent.change(screen.getByTestId('directive-input'), {
+            target: { value: 'Which character found the sword?' }
         });
         await click(screen.getByTestId('directive-send'));
 
         expect(client.createKnowledgeRequest).not.toHaveBeenCalled();
-        expect(callsOf(client, 'sendDirective')).toEqual([['story_2', 'research the tide survey', []]]);
+        expect(client.sendDirective).not.toHaveBeenCalled();
+        expect((screen.getByTestId('directive-input') as HTMLTextAreaElement).value).toBe(
+            'Which character found the sword?'
+        );
+        expect(
+            screen.getByTestId('error-line').querySelector('.topbar__error-text')?.textContent
+        ).toBe('a knowledge request has to name a shelf — choose Characters, Locations, Items, or Skills');
     });
 
     // THE PER-WORKSPACE PROOF (D4). Both workspaces were opened before the desk mounted and each answered with

@@ -907,12 +907,13 @@ export function ResearchRequestsPane({ knowledge, onSelect }: ResearchRequestsPa
             <header className="sv-pane-head">
                 <h3 className="sv-pane-title">{title}</h3>
                 {/* NO EXPORT AND NO DIRECTIVE BUTTON HERE. The export names one shelf or the whole workspace, and the
-                    shelves own it; the bar at the foot of the column is where a new line is typed, and this view has
-                    no single kind to file against (see `story-nav.directiveFocus`). The badge says what the list IS,
+                    shelves own it; the bar at the foot of the column is where a new line is typed. R3 (2026-12-01) —
+                    the bar asks a GENERAL Knowledge question here: its kind is inferred from the question (or picked
+                    in the bar's selector), so this view is a filing surface as well as a list. The badge says both,
                     because a screen with one list needs one sentence about it. */}
                 <span className="sv-pane-badge">
-                    every shelf&apos;s requests in one list · filed from a shelf, answered by the Researcher · not a
-                    signed phrase
+                    every shelf&apos;s requests in one list · filed from a shelf or a general question, answered by
+                    the Researcher · not a signed phrase
                 </span>
             </header>
 

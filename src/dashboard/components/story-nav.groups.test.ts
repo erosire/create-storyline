@@ -1057,10 +1057,12 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         ).toBe('Items');
     });
 
-    // T6 (2026-12-01) — THE CROSS-KIND RESEARCH DESTINATION IS A PANEL, NOT A KNOWLEDGE KIND. The rail's four
-    // shelves stay exactly `STORY_KNOWLEDGE`; the fifth row is its own table; its title is its row's words; and its
-    // directive is the truthful generic Editor focus — no `knowledge` field, so the bar can never file a request with
-    // an invalid kind or silently default the view to whichever shelf branch ran first.
+    // T6 (2026-12-01) / R3 (2026-12-01) — THE CROSS-KIND RESEARCH DESTINATION IS A PANEL, NOT A KNOWLEDGE KIND. The
+    // rail's four shelves stay exactly `STORY_KNOWLEDGE`; the fifth row is its own table; its title is its row's
+    // words; and its bar is a GENERIC KNOWLEDGE REQUEST composer — no `knowledge` field (so the bar can never file a
+    // request with an invalid kind or silently default the view to whichever shelf branch ran first) and the explicit
+    // `genericKnowledgeRequest` flag instead, which routes the line to the store's infer-or-refuse press rather than
+    // to the Editor.
     it('titles and addresses the Research Requests destination without inventing a knowledge kind', () => {
         const view = fixtureView();
         const selection: StorySelection = { panel: 'research-requests' };
@@ -1078,10 +1080,11 @@ describe('story-nav — Phrase ② addresses a chapter entry, and the rail reads
         expect(selectionExists(view, selection)).toBe(true);
 
         expect(directiveFocus(view, selection)).toEqual({
-            label: 'Research Requests → Editor',
-            target: 'the workspace’s own research requests',
-            placeholder: 'e.g. research what the next chapter needs · leave the settled shelves alone',
-            refs: []
+            label: 'Knowledge Request',
+            target: 'the workspace’s knowledge, any shelf',
+            placeholder: 'Ask about a character, location, item, or skill…',
+            refs: [],
+            genericKnowledgeRequest: true
         });
     });
 

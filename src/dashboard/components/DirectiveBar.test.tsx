@@ -267,6 +267,153 @@ describe('DirectiveBar — a knowledge pane asks the Researcher (WORKSPACE REQUE
     });
 });
 
+// R3 (2026-12-01) — THE CROSS-KIND DESTINATION'S COMPOSER. The Research Requests view spans all four shelves, so
+// the bar asks a general question and the store infers the shelf; the selector is the explicit override, and an
+// ambiguous question must leave the text in the field and post nothing.
+describe('DirectiveBar — the Research Requests destination asks a general knowledge question (R3)', () => {
+    const crossKind = { panel: 'research-requests' as const };
+
+    it('labels the composer as a Knowledge Request and infers the shelf from the question', async () => {
+        const { client } = await renderShell(<DirectiveBar selection={crossKind} />, rows(), [], {}, 'story_3');
+
+        const input = screen.getByTestId('directive-input');
+        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Knowledge Request');
+        expect(input.getAttribute('placeholder')).toBe(
+            'Ask about a character, location, item, or skill…'
+        );
+        expect(screen.getByTestId('directive-send').getAttribute('aria-label')).toBe(
+            'Send the Knowledge Request to the Researcher'
+        );
+
+        // The selector is present ONLY in this generic mode, and its default is Auto — no shelf is invented.
+        const select = screen.getByTestId('directive-knowledge-kind') as HTMLSelectElement;
+        expect(select.value).toBe('');
+        expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+            'Auto — infer from the question',
+            'Characters',
+            'Locations',
+            'Items',
+            'Skills'
+        ]);
+
+        await type(input, 'Where is the drowned city?');
+        await click(screen.getByTestId('directive-send'));
+
+        // The inferred shelf travels as the canonical wire kind; the store stamps the workspace, and no
+        // Editor directive is sent from this destination.
+        expect(client.createKnowledgeRequest).toHaveBeenCalledTimes(1);
+        expect(client.createKnowledgeRequest).toHaveBeenCalledWith({
+            story_id: 'story_3',
+            kind: 'locations',
+            subject: 'Where is the drowned city?'
+        });
+        expect(client.sendDirective).not.toHaveBeenCalled();
+        expect((screen.getByTestId('directive-input') as HTMLTextAreaElement).value).toBe('');
+    });
+
+    it('sends an explicitly selected shelf verbatim, even when the question names another one', async () => {
+        const { client } = await renderShell(<DirectiveBar selection={crossKind} />, rows(), [], {}, 'story_3');
+
+        const select = screen.getByTestId('directive-knowledge-kind') as HTMLSelectElement;
+        await act(async () => {
+            fireEvent.change(select, { target: { value: 'characters' } });
+        });
+        expect(select.value).toBe('characters');
+
+        await type(screen.getByTestId('directive-input'), 'Where is the drowned city?');
+        await click(screen.getByTestId('directive-send'));
+
+        // The selector is the Author's instruction, not a hint: the store forwards it untouched.
+        expect(client.createKnowledgeRequest).toHaveBeenCalledTimes(1);
+        expect(client.createKnowledgeRequest).toHaveBeenCalledWith({
+            story_id: 'story_3',
+            kind: 'characters',
+            subject: 'Where is the drowned city?'
+        });
+
+        // T9 — A SUCCESSFUL MANUAL CHOICE IS NOT STICKY. The selector returns to Auto, and the next question is
+        // inferred from its own words instead of silently reusing the previous shelf.
+        expect(select.value).toBe('');
+        await type(screen.getByTestId('directive-input'), 'Where is the drowned city?');
+        await click(screen.getByTestId('directive-send'));
+
+        expect(client.createKnowledgeRequest).toHaveBeenCalledTimes(2);
+        expect(client.createKnowledgeRequest).toHaveBeenLastCalledWith({
+            story_id: 'story_3',
+            kind: 'locations',
+            subject: 'Where is the drowned city?'
+        });
+
+        // A shelf pane never grows the selector: its kind already comes from the rail.
+        const shelf = await renderShell(
+            <DirectiveBar selection={{ panel: 'items' }} />,
+            rows(),
+            [],
+            {},
+            'story_3'
+        );
+        expect(shelf.container.querySelector('[data-testid="directive-knowledge-kind"]')).toBeNull();
+    });
+
+    it('posts nothing, keeps the question, and names the choice when the question is ambiguous', async () => {
+        const { client, store } = await renderShell(
+            <DirectiveBar selection={crossKind} />,
+            rows(),
+            [],
+            {},
+            'story_3'
+        );
+
+        await type(screen.getByTestId('directive-input'), 'Which character found the sword?');
+        await click(screen.getByTestId('directive-send'));
+
+        expect(client.createKnowledgeRequest).not.toHaveBeenCalled();
+        expect(client.sendDirective).not.toHaveBeenCalled();
+        expect((screen.getByTestId('directive-input') as HTMLTextAreaElement).value).toBe(
+            'Which character found the sword?'
+        );
+        expect(store.getSnapshot().error).toBe(
+            'a knowledge request has to name a shelf — choose Characters, Locations, Items, or Skills'
+        );
+    });
+
+    // T9 — A REFUSED PRESS KEEPS THE MANUAL SHELF. Only success resets the selector to Auto; a route refusal has to
+    // leave both the text and the chosen shelf ready for an immediate retry.
+    it('keeps the explicit selection and the question when the request is refused', async () => {
+        const refusal = new Error('a request for that subject is already open');
+        const { client, store } = await renderShell(
+            <DirectiveBar selection={crossKind} />,
+            rows(),
+            [],
+            {
+                createKnowledgeRequest: vi.fn(async () => {
+                    throw refusal;
+                })
+            },
+            'story_3'
+        );
+
+        const select = screen.getByTestId('directive-knowledge-kind') as HTMLSelectElement;
+        await act(async () => {
+            fireEvent.change(select, { target: { value: 'locations' } });
+        });
+
+        await type(screen.getByTestId('directive-input'), 'the harbour tide bell');
+        await click(screen.getByTestId('directive-send'));
+
+        expect(client.createKnowledgeRequest).toHaveBeenCalledWith({
+            story_id: 'story_3',
+            kind: 'locations',
+            subject: 'the harbour tide bell'
+        });
+        expect(select.value).toBe('locations');
+        expect((screen.getByTestId('directive-input') as HTMLTextAreaElement).value).toBe(
+            'the harbour tide bell'
+        );
+        expect(store.getSnapshot().error).toBe('a request for that subject is already open');
+    });
+});
+
 // ---------------------------------------------------------------------------
 // SEED-ONE-PRESS (2026-11-30 / R4) — the composer steps aside when the Seed is the sentence.
 // The defect was the affordance, not the wording: on a phrase's Seed row with nothing written in

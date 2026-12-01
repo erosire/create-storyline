@@ -173,16 +173,42 @@ describe('shell-binding — a knowledge request carries its workspace in the bod
         expect((client.deleteKnowledge as unknown as { mock: { calls: unknown[][] } }).mock.calls).toEqual([]);
     });
 
-    it('defaults the kind when a caller names only a subject', async () => {
+    // R3 (2026-12-01) — A MISSING KIND IS PASSED THROUGH, NOT DEFAULTED. The old binding filled `characters` into
+    // every subject-only press, which is how a general location question landed on the Characters shelf. Now the
+    // store infers the kind from the question, and this binding only omits the key; the POST still carries the
+    // canonical wire kind and the shell scope.
+    it('infers a missing kind from the question instead of defaulting the first shelf', async () => {
         const { client, actions } = await bound();
 
-        // The pane always names a kind (its selector is defaulted to the subdirectory); this is the tolerant
-        // shape for any other caller, and the default is the section's first kind rather than a guess at a story.
-        // CAST, not spelled: the contract requires a `kind` because the route validates one, so this case is the
-        // runtime tolerance for a caller that skips it — which is exactly what the binding's default is for.
-        await actions.requestKnowledge?.({ subject: 'the salt road' } as KnowledgeRequestInput);
+        await actions.requestKnowledge?.({ subject: 'the salt road' });
 
-        expect(posted(client)).toEqual([{ story_id: 'story_1', kind: 'characters', subject: 'the salt road' }]);
+        expect(posted(client)).toEqual([{ story_id: 'story_1', kind: 'locations', subject: 'the salt road' }]);
+    });
+
+    // R3 — AN EXPLICIT KIND BEATS THE QUESTION'S CUES. The binding forwards the shelf the caller chose unchanged,
+    // even when the subject names another shelf, because the Author's selection is not a hint to classify over.
+    it('forwards an explicit kind verbatim even when the subject names another shelf', async () => {
+        const { client, actions } = await bound();
+
+        await actions.requestKnowledge?.({ kind: 'characters', subject: 'the sword on the wall' });
+
+        expect(posted(client)).toEqual([
+            { story_id: 'story_1', kind: 'characters', subject: 'the sword on the wall' }
+        ]);
+    });
+
+    // R3 — AN AMBIGUOUS QUESTION FILES NOTHING. A character's sword is both shelves, so the store refuses before
+    // the wire and commits the choice the Author has to make; the shell's one error line carries it.
+    it('files no request and names the choice when the question names two shelves', async () => {
+        const { client, actions, store } = await bound();
+
+        const created = await actions.requestKnowledge?.({ subject: 'which character found the sword?' });
+
+        expect(created).toBeNull();
+        expect(posted(client)).toEqual([]);
+        expect(store.getSnapshot().error).toBe(
+            'a knowledge request has to name a shelf — choose Characters, Locations, Items, or Skills'
+        );
     });
 });
 

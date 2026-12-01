@@ -96,6 +96,10 @@ import { type Cost, type Template, type WorkspaceKnowledgeCategory, type Workspa
 // desk's other phrase rules live there, and that module imports only `./api` and `../../types` — so this edge cannot
 // cycle back into the store. The store is its only caller: the pane never re-decides the plan.
 import { isFirstSummarySeedPress } from './components/story-contract';
+// R3 (2026-12-01) — the pure question→shelf resolver. It is imported here, in the store, because both callers
+// that can omit a kind (the shell binding and the generic Research Requests composer) go through this one verb,
+// so inference cannot drift into two implementations.
+import { knowledgeKindFromQuestion } from './knowledge-request-kind';
 
 /** Everything a render may read. One immutable object, replaced wholesale on every change. */
 export interface DashboardSnapshot {
@@ -2312,13 +2316,39 @@ export function createDashboardStore(client: ApiClient = api) {
          *
          * THE ANSWER IS THE REQUEST, NOT AN ENTRY. It comes back with a status, and the pane shows that
          * status in the requests list until a research pass lands a row — the desk never invents the entry.
+         *
+         * R3 (2026-12-01) — A MISSING KIND IS RESOLVED HERE, ONCE. The cross-kind Research Requests destination
+         * asks a general question with no shelf open, and the wire still needs a kind. This verb is the single
+         * place that resolves one: an explicit `input.kind` is forwarded VERBATIM (the Author's shelf always
+         * wins), while an omitted kind is inferred by `knowledgeKindFromQuestion` from the question the press
+         * actually carries — subject plus the optional brief, because the brief is part of the ask. The inference
+         * is deliberately not a fallback: when the question names no shelf, or names two, the store commits a
+         * clear error asking the Author to choose one, files nothing, re-reads nothing, and returns `null` so the
+         * composer restores its text. Such a press must never reach the Editor either; the generic focus routes
+         * through this same verb.
          */
         requestKnowledge: async (input: KnowledgeRequestPress): Promise<WorkspaceKnowledgeRequest | null> => {
             const scope = (input.story_id ?? snapshot.activeStoryId ?? '').trim();
 
             if (scope === '') return null;
 
-            const created = await mutate(() => client.createKnowledgeRequest({ ...input, story_id: scope }));
+            // EXPLICIT WINS. No classification, no re-spelling: the shelf the caller chose is the shelf the route
+            // receives. Inference reads the whole question, not just the subject, so a brief's context counts.
+            const question = `${input.subject ?? ''} ${input.brief ?? ''}`.trim();
+            const kind = input.kind ?? knowledgeKindFromQuestion(question);
+
+            if (kind === undefined) {
+                const error =
+                    'a knowledge request has to name a shelf — choose Characters, Locations, Items, or Skills';
+
+                commit({ error });
+
+                return null;
+            }
+
+            const created = await mutate(() =>
+                client.createKnowledgeRequest({ ...input, story_id: scope, kind })
+            );
 
             if (created) {
                 await Promise.all([refreshKnowledgeRequests(scope), refreshWorkspaceKnowledge(scope)]);

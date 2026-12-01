@@ -2494,6 +2494,18 @@ export interface DirectiveFocus {
      */
     knowledge?: WorkspaceKnowledgeCategory;
     /**
+     * R3 (2026-12-01) — THE CROSS-KIND RESEARCH REQUESTS COMPOSER. When true, the bar's input is a general
+     * knowledge request: it calls `store.requestKnowledge` without a shelf, the store infers the shelf from the
+     * question, and the bar offers an "Auto — infer from the question" selector for an explicit override.
+     *
+     * WHY A SEPARATE FLAG AND NOT `knowledge`. `knowledge` is the WIRE kind of one shelf, and every consumer of
+     * it — the shelf press, `target_id` routing, the `POST /knowledge/requests` body — expects exactly one of the
+     * four categories. This view spans all four, so putting a category here would either invent a shelf the
+     * Author did not choose or leave the field `undefined` and be mistaken for "not a knowledge focus". A boolean
+     * says what the view is without pretending to know which shelf the question belongs to.
+     */
+    genericKnowledgeRequest?: boolean;
+    /**
      * T11 — THE ENTRY THE REQUEST IS ABOUT, when the rail has one open.
      *
      * It is the `target_id` half of the exact `(kind, target_id)` address, and it is set ONLY when the
@@ -2543,27 +2555,28 @@ export type DirectiveFocusView = Pick<StoryViewData, 'story' | 'summary' | 'plot
 
 /** The focus the directive bar should show for the rail's current selection. */
 export function directiveFocus(view: DirectiveFocusView, selection: StorySelection): DirectiveFocus {
-    // T6 (2026-12-01) — THE RESEARCH REQUESTS VIEW HAS NO SINGLE KNOWLEDGE KIND, so its bar is the truthful generic
-    // Editor focus rather than a request for one shelf. The rules that make this the honest answer, and not a
-    // placeholder:
-    //   - NO `knowledge` FIELD. The bar routes a `knowledge` focus to `POST /knowledge/requests`, and that route takes
-    //     a wire kind (`characters`/`locations`/`items`/`skills`); this view spans all four, so there is no valid kind
-    //     to send and the bar must not file a request nobody asked for. It also must NOT fall through to the shelf
-    //     branches below, which would silently default the view to whichever kind the branch order reached first —
-    //     the "Location Request" lie this branch exists to prevent.
-    //   - NO REFS. The list is not one artifact row, and a directive that named every request id would be addressed to
-    //     rows the Editor does not rewrite. The sentence the Author types goes to this Story's Editor as a plain
-    //     direction, which is what the bar does on any view with no narrower target.
+    // T6 (2026-12-01) / R3 (2026-12-01) — THE RESEARCH REQUESTS VIEW HAS NO SINGLE KNOWLEDGE KIND, so its bar is a
+    // GENERIC KNOWLEDGE REQUEST COMPOSER, not a request for one shelf and not a directive to the Editor. The rules
+    // that make this the honest answer, and not a placeholder:
+    //   - NO `knowledge` FIELD. That field names one wire kind (`characters`/`locations`/`items`/`skills`), and this
+    //     view spans all four. The `genericKnowledgeRequest` flag tells the bar to call `store.requestKnowledge`
+    //     without a shelf; the store infers the shelf from the question or refuses and asks the Author to choose.
+    //     It also must NOT fall through to the shelf branches below, which would silently default the view to
+    //     whichever kind the branch order reached first — the "Location Request" lie this branch exists to prevent.
+    //   - NO REFS. The list is not one artifact row, and a request that named every request id would be addressed to
+    //     rows the Researcher does not research. The question the Author types is about the workspace's knowledge
+    //     generally; the shelf selector in the bar is the explicit override when inference would be a guess.
     // Checked FIRST: `StoryPhraseKey` accepts arbitrary keys, so a catalog row keyed `research-requests` would
     // otherwise let the custom-phrase branch near the foot of this function claim the view.
     const researchSpec = researchSpecFor(selection.panel);
 
     if (researchSpec !== undefined) {
         return {
-            label: `${researchSpec.title} → Editor`,
-            target: 'the workspace’s own research requests',
-            placeholder: 'e.g. research what the next chapter needs · leave the settled shelves alone',
-            refs: []
+            label: 'Knowledge Request',
+            target: 'the workspace’s knowledge, any shelf',
+            placeholder: 'Ask about a character, location, item, or skill…',
+            refs: [],
+            genericKnowledgeRequest: true
         };
     }
 

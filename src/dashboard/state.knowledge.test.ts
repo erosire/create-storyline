@@ -502,6 +502,63 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
             ]);
         });
 
+        // R3 (2026-12-01) — EXPLICIT WINS. A shelf the caller names is the shelf the route receives, even when
+        // the question's own words point at another one. The desk does not re-classify an Author's choice.
+        it('forwards an explicit kind verbatim even when the question names another shelf', async () => {
+            const { client, store } = knowledgeHarness();
+
+            await store.openStory('s1');
+            await flush();
+
+            await store.requestKnowledge({ kind: 'characters', subject: 'the sword on the wall' });
+            await flush();
+
+            expect(callsOf(client, 'createKnowledgeRequest')).toEqual([
+                [{ kind: 'characters', subject: 'the sword on the wall', story_id: 's1' }]
+            ]);
+        });
+
+        // R3 — A MISSING KIND IS INFERRED FROM THE QUESTION, and the inferred shelf travels as the canonical wire
+        // kind. The store still re-reads the workspace the request names, exactly as it does for an explicit shelf.
+        it('infers a missing kind from the question and re-reads the workspace', async () => {
+            const { client, store } = knowledgeHarness();
+
+            await store.openStory('s1');
+            await flush();
+
+            const created = await store.requestKnowledge({ subject: 'Where is the sealed stack?' });
+            await flush();
+
+            expect(callsOf(client, 'createKnowledgeRequest')).toEqual([
+                [{ subject: 'Where is the sealed stack?', story_id: 's1', kind: 'locations' }]
+            ]);
+            expect(created?.kind).toBe('locations');
+            expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1'], ['s1']]);
+            expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s1']]);
+        });
+
+        // R3 — AMBIGUITY IS A REFUSAL, NOT A GUESS. Two shelves named in one question post nothing, re-read nothing,
+        // and put the choice on the shell's error line; the caller gets `null` so the composer restores its text.
+        it('files nothing and names the choice when the question names two shelves', async () => {
+            const { client, store } = knowledgeHarness();
+
+            await store.openStory('s1');
+            await flush();
+
+            const created = await store.requestKnowledge({ subject: 'which character found the sword?' });
+            await flush();
+
+            expect(created).toBeNull();
+            expect(callsOf(client, 'createKnowledgeRequest')).toEqual([]);
+            // Only the open's own two reads — the refusal added no frame read.
+            expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1']]);
+            expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1']]);
+            expect(store.getSnapshot().error).toBe(
+                'a knowledge request has to name a shelf — choose Characters, Locations, Items, or Skills'
+            );
+            expect(store.getSnapshot().workspaceKnowledge.s1).toEqual(frame('s1'));
+        });
+
         it('files nothing when no workspace is open, and re-reads nothing', async () => {
             const { client, store } = knowledgeHarness();
 

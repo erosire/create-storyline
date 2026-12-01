@@ -71,6 +71,10 @@ import type {
     // invention rather than the string the projection sends.
     PhraseInstanceRow
 } from '../api';
+// R3 (2026-12-01) — the request stub answers a WIRE row, which requires a kind, while a press may now omit one.
+// It resolves the missing kind with the same pure resolver the store uses, so the fixture cannot silently
+// reintroduce the old `characters` default the production path retired.
+import { knowledgeKindFromQuestion } from '../knowledge-request-kind';
 // R6 — the five Summary groups come from the catalog module, not from a copy: the rail, the panes and these
 // fixtures all read the same product data, so a test cannot pin a group set the server does not send (R1).
 // R7 — the stub's `source_hash` is the same 8 hex digits the server journals for these bytes
@@ -2165,12 +2169,25 @@ export function fixtureActions() {
         requestKnowledge: async (input: KnowledgeRequestPress): Promise<WorkspaceKnowledgeRequest> => {
             (calls.requestKnowledge ??= []).push([input]);
 
+            // R3 — a press may omit the shelf; the fixture resolves it exactly as the store does, and refuses an
+            // ambiguous question rather than choosing a shelf for the test. A row needs a kind, so there is no
+            // honest `undefined` to return.
+            const kind =
+                input.kind ??
+                knowledgeKindFromQuestion(`${input.subject ?? ''} ${input.brief ?? ''}`.trim());
+
+            if (kind === undefined) {
+                throw new Error(
+                    'a knowledge request has to name a shelf — choose Characters, Locations, Items, or Skills'
+                );
+            }
+
             return {
                 id: 'kreq_new',
                 rev: 1,
                 created_at: NOW,
                 updated_at: NOW,
-                kind: input.kind,
+                kind,
                 subject: input.subject,
                 ...(input.target_id === undefined ? {} : { target_id: input.target_id }),
                 ...(input.brief === undefined ? {} : { brief: input.brief }),
