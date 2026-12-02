@@ -1054,6 +1054,19 @@ export function createDashboardStore(client: ApiClient = api) {
     const stopStory = (storyId: string) => mutate(() => client.stop(storyId), storyId);
 
     /**
+     * AUTO-RESUME (2026-12-02) — ONE SHELF'S scoped resume, declared here for the same reason `stopStory` is:
+     * `requestKnowledge` below has to run THE SAME VERB the rail's Resume button runs, and a
+     * `store.resumeKnowledge` self-reference inside the object initializer is the TS7022 cycle the comment
+     * above describes.
+     *
+     * `mutate`'s choreography is the point, not a bare `client.resumeKnowledge`: its re-reads move the rail's
+     * Resume back to Stop and let the next sweep pick up the request in the frame the press happened in. A
+     * refusal lands on the shell's one error line and answers `null`, exactly like the rail's own press.
+     */
+    const resumeKnowledgeOf = (storyId: string, kind: WorkspaceKnowledgeCategory) =>
+        mutate(() => client.resumeKnowledge(storyId, kind), storyId);
+
+    /**
      * R1 — the refreshed phrase read out of a lock/unlock response, TOLERANT BY CONSTRUCTION.
      *
      * The revise and choose routes both answer `{…, view}` and the store commits that object (R2/D-68). The lock
@@ -1837,8 +1850,9 @@ export function createDashboardStore(client: ApiClient = api) {
         loadPhraseVersions: (storyId: string, phraseId: string) => client.getPhraseVersions(storyId, phraseId),
         stopKnowledge: (storyId: string, kind: WorkspaceKnowledgeCategory) =>
             mutate(() => client.stopKnowledge(storyId, kind), storyId),
-        resumeKnowledge: (storyId: string, kind: WorkspaceKnowledgeCategory) =>
-            mutate(() => client.resumeKnowledge(storyId, kind), storyId),
+        // AUTO-RESUME (2026-12-02) — the rail's Resume press routes through the SAME helper `requestKnowledge`
+        // uses to hand a held shelf back after filing a request, so the two paths cannot drift apart.
+        resumeKnowledge: (storyId: string, kind: WorkspaceKnowledgeCategory) => resumeKnowledgeOf(storyId, kind),
         clearPending: (storyId: string) => mutate(() => client.clearPending(storyId), storyId),
         // Phase ①'s "not final yet": queue another three-draft round without touching history. This is
         // the WHOLE-Summary verb, so it belongs to a `summary_mode:'sampling'` book only — the route 409s
@@ -2451,6 +2465,32 @@ export function createDashboardStore(client: ApiClient = api) {
             );
 
             if (created) {
+                // AUTO-RESUME (R1, 2026-12-02) — A REQUEST IS THE AUTHOR ASKING FOR THAT SHELF, so filing one
+                // against a HELD shelf hands the shelf back in the same press instead of making the Author find
+                // the rail's Resume. The hold is read from the ROW's EFFECTIVE list (`StoryRow.stopped_knowledge`,
+                // the server projection's read — `server/api/projections.ts` via `holds.ts`), never derived here:
+                // while the Story is globally stopped/author_stop every kind is in that list, so this one check
+                // also covers the D-37 whole-Story pause (all four shelves) without the desk re-reading
+                // `status`/`author_stop` itself. R2 — nothing resumes unless the route ANSWERED (`created`) and the
+                // row still says THIS canonical kind is held.
+                //
+                // THE REQUEST IS FILED BEFORE THE RESUME RUNS, and the resume runs BEFORE the two knowledge
+                // re-reads below: the request row exists either way, and the re-reads see the released shelf the
+                // server just wrote. R3 — `resumeKnowledgeOf` is the server's SCOPED verb (the rail's Resume); it
+                // is not an aggregate resume and the engine's "a stopped Story never auto-resumes" rule is
+                // untouched, because nothing but this Author press reaches it.
+                //
+                // R4 — a resume refusal is swallowed by `mutate` into the shell's `error` line and answers `null`.
+                // `created` is already the route's answer, so the request is still returned below and is NEVER
+                // re-sent: a failed resume costs the Author the shelf release, not the request they typed.
+                const held = (snapshot.stories.find((row) => row.id === scope)?.stopped_knowledge ?? []).includes(
+                    created.kind
+                );
+
+                if (held) {
+                    await resumeKnowledgeOf(scope, created.kind);
+                }
+
                 await Promise.all([refreshKnowledgeRequests(scope), refreshWorkspaceKnowledge(scope)]);
             }
 

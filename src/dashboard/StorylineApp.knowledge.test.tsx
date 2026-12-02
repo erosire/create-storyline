@@ -17,7 +17,7 @@
 //      REQUEST WITH ITS STATUS — not an entry the desk invented. That chain crosses several files, and every one
 //      of them can drop a link silently.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, type RenderResult } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, type RenderResult } from '@testing-library/react';
 
 import { StorylineApp } from './StorylineApp';
 import { click, fakeHarness, renderWithStore, storyRow } from './testing/shell-fakes';
@@ -919,6 +919,54 @@ describe('the desk — the rail lists entity rows and selects one by id (T11)', 
         );
 
         expect(callsOf(resuming.client, 'resumeKnowledge')).toEqual([['story_2', 'skills']]);
+    });
+
+    // AUTO-RESUME (2026-12-02) — THE PRESS THE USER MAKES IN THE SCREENSHOT'S FRAME. Every shelf is held, the
+    // Author types in the shelf's request bar, and the shelf must come back WITHOUT a second click on the rail's
+    // Resume: the store runs the same scoped verb that button runs, after the request is filed. The fake server
+    // applies the resume to the SAME holds array the list row carries, so the rail's Resume -> Stop flip is the
+    // store's own post-mutate row re-read (`state.ts:requestKnowledge` -> `resumeKnowledgeOf` -> `mutate`).
+    it('resumes the held shelf the Author files a request from, with no separate Resume press', async () => {
+        const holds: WorkspaceKnowledgeCategory[] = ['characters', 'locations', 'items', 'skills'];
+        const { client, container } = await mountDesk(
+            {
+                resumeKnowledge: vi.fn(async (_storyId: string, kind: WorkspaceKnowledgeCategory) => {
+                    const index = holds.indexOf(kind);
+
+                    if (index >= 0) holds.splice(index, 1);
+                })
+            },
+            holds
+        );
+
+        await openSubdirectory(container, 'characters');
+
+        expect(container.querySelector('[data-testid="outline-knowledge-lifecycle-characters"]')?.textContent).toBe(
+            'Resume'
+        );
+
+        fireEvent.change(screen.getByTestId('directive-input'), { target: { value: 'Marlow' } });
+        await click(screen.getByTestId('directive-send'));
+
+        // The store's re-read of the rows is what flips the control — the desk never hand-patches a hold. Waiting
+        // on the rail's own label therefore proves the whole chain (create -> scoped resume -> refresh) landed.
+        await waitFor(() =>
+            expect(
+                container.querySelector('[data-testid="outline-knowledge-lifecycle-characters"]')?.textContent
+            ).toBe('Stop')
+        );
+
+        // The request went out first and the shelf was handed back once, by the canonical kind and scope.
+        expect(
+            (client.createKnowledgeRequest as unknown as { mock: { calls: KnowledgeRequestInput[][] } }).mock.calls
+        ).toEqual([[{ story_id: 'story_2', kind: 'characters', subject: 'Marlow' }]]);
+        expect(callsOf(client, 'resumeKnowledge')).toEqual([['story_2', 'characters']]);
+        // SCOPED, not aggregate: the other three shelves the paused Story holds are still held.
+        for (const kind of ['locations', 'items', 'skills'] as const) {
+            expect(
+                container.querySelector(`[data-testid="outline-knowledge-lifecycle-${kind}"]`)?.textContent
+            ).toBe('Resume');
+        }
     });
 
     it('files a Skills request from the bar with no target when only the shelf is selected', async () => {

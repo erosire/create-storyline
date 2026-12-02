@@ -44,6 +44,14 @@ function callsOf(client: ApiClient, method: keyof ApiClient): unknown[][] {
     return (client[method] as unknown as { mock: { calls: unknown[][] } }).mock.calls;
 }
 
+/**
+ * The order in which one mocked route was invoked (Vitest's own per-mock counter). A test that has to pin
+ * "the request was filed BEFORE the shelf was resumed" compares two of these arrays' numbers directly.
+ */
+function orderOf(client: ApiClient, method: keyof ApiClient): number[] {
+    return (client[method] as unknown as { mock: { invocationCallOrder: number[] } }).mock.invocationCallOrder;
+}
+
 /** The store's chain settles one microtask at a time; a write's refresh needs both ticks. */
 async function flush(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -577,6 +585,128 @@ describe('the store — one knowledge frame per workspace (WORKSPACE)', () => {
             expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([]);
             expect(callsOf(client, 'listKnowledgeRequests')).toEqual([]);
             expect(store.getSnapshot().workspaceKnowledge).toEqual({});
+        });
+    });
+
+    /**
+     * AUTO-RESUME (2026-12-02) — A REQUEST FILED AGAINST A HELD SHELF HANDS THAT SHELF BACK.
+     *
+     * The desk's request bar files the ask through `state.ts:requestKnowledge`, and a held shelf never runs it
+     * (`server/loop/work.ts` skips held shelves), so the press used to leave a request nobody would pick up
+     * until the Author found the rail's Resume. The store now runs the SAME scoped verb the rail runs
+     * (`state.ts:resumeKnowledge` -> `POST /stories/:id/knowledge/:kind/resume`) after the request is created,
+     * and only for the canonical kind the row's EFFECTIVE hold list says is held.
+     *
+     * The engine is untouched (P8): `resumeKnowledge` on a globally stopped Story opens the gate and clears
+     * only that shelf, which is why this one check covers the D-37 whole-Story pause (all four kinds held) as
+     * well as a single-shelf Stop.
+     */
+    describe('the research request resumes the held shelf it was filed against (AUTO-RESUME)', () => {
+        /** One book whose row carries the effective holds the projection would send. */
+        function heldHarness(stopped: WorkspaceKnowledgeCategory[], overrides: Partial<ApiClient> = {}) {
+            return fakeHarness([storyRow('s1', { stopped_knowledge: stopped })], [], overrides);
+        }
+
+        it('files the request, resumes exactly the held shelf with the rail’s scoped verb, then re-reads', async () => {
+            // THE D-37 SHAPE: a globally paused Story projects all four shelves as held, and the request names
+            // one of them. The store reads the row's EFFECTIVE list, so this needs no `status`/`author_stop` test.
+            const { client, store } = fakeHarness([
+                storyRow('s1', {
+                    status: 'stopped',
+                    stopped_knowledge: ['characters', 'locations', 'items', 'skills']
+                })
+            ]);
+
+            await store.openStory('s1');
+            await flush();
+
+            const created = await store.requestKnowledge({ kind: 'characters', subject: 'Marlow' });
+            await flush();
+
+            expect(callsOf(client, 'createKnowledgeRequest')).toEqual([
+                [{ kind: 'characters', subject: 'Marlow', story_id: 's1' }]
+            ]);
+            // ONE shelf, by canonical kind, on the Story the body named — never the other three holds.
+            expect(callsOf(client, 'resumeKnowledge')).toEqual([['s1', 'characters']]);
+            // R3 — this is not an aggregate resume and never the whole-Story Stop.
+            expect(callsOf(client, 'stop')).toEqual([]);
+            // R1's ordering: the row is filed first, the shelf is released after it, and only then do the two
+            // knowledge re-reads run (the released shelf's sweep is what those reads are for).
+            const createdOrder = orderOf(client, 'createKnowledgeRequest');
+            const resumeOrder = orderOf(client, 'resumeKnowledge');
+            const readOrder = orderOf(client, 'getWorkspaceKnowledge');
+
+            expect(createdOrder).toHaveLength(1);
+            expect(resumeOrder).toHaveLength(1);
+            // Two reads: the open's, and the press's (the resume's own mutate never reads workspace knowledge).
+            expect(readOrder).toHaveLength(2);
+            expect(createdOrder[0]).toBeLessThan(resumeOrder[0]!);
+            expect(resumeOrder[0]).toBeLessThan(readOrder[1]!);
+            // The success path left no refusal behind, and the request is still the answer.
+            expect(created?.id).toBe('kreq_new');
+            expect(store.getSnapshot().error).toBe(null);
+        });
+
+        it('resumes nothing when the row does not hold the requested shelf', async () => {
+            // A sibling shelf is held. A Characters request must not touch it: the check is per canonical kind.
+            const { client, store } = heldHarness(['locations']);
+
+            await store.openStory('s1');
+            await flush();
+
+            await store.requestKnowledge({ kind: 'characters', subject: 'Marlow' });
+            await flush();
+
+            expect(callsOf(client, 'createKnowledgeRequest')).toEqual([
+                [{ kind: 'characters', subject: 'Marlow', story_id: 's1' }]
+            ]);
+            expect(callsOf(client, 'resumeKnowledge')).toEqual([]);
+            // The request list was still re-read: the press succeeded, it simply had no hold to clear.
+            expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s1']]);
+        });
+
+        it('resumes nothing when the request was refused', async () => {
+            const { client, store } = heldHarness(['characters'], {
+                createKnowledgeRequest: vi.fn(async () => {
+                    throw new ApiError(400, 'a request for that subject is already open');
+                })
+            });
+
+            await store.openStory('s1');
+            await flush();
+
+            const created = await store.requestKnowledge({ kind: 'characters', subject: 'Marlow' });
+            await flush();
+
+            // R2 — a press that filed nothing has no shelf to hand back, and the refusal is the shell's line.
+            expect(created).toBeNull();
+            expect(callsOf(client, 'resumeKnowledge')).toEqual([]);
+            // No knowledge re-read either: the `if (created)` arm is the whole lifecycle gate.
+            expect(callsOf(client, 'getWorkspaceKnowledge')).toEqual([['s1']]);
+            expect(store.getSnapshot().error).toBe('a request for that subject is already open');
+        });
+
+        it('returns the filed request when the resume itself is refused, and never re-files it', async () => {
+            const { client, store } = heldHarness(['characters'], {
+                resumeKnowledge: vi.fn(async () => {
+                    throw new ApiError(503, 'the shelf cannot be resumed right now');
+                })
+            });
+
+            await store.openStory('s1');
+            await flush();
+
+            const created = await store.requestKnowledge({ kind: 'characters', subject: 'Marlow' });
+            await flush();
+
+            // R4 — the request landed once and is still the answer; a failed resume is not a failed request.
+            expect(created?.id).toBe('kreq_new');
+            expect(callsOf(client, 'createKnowledgeRequest')).toHaveLength(1);
+            expect(callsOf(client, 'resumeKnowledge')).toEqual([['s1', 'characters']]);
+            // The request list re-read still ran, so the pane shows the filed row even while the hold stays.
+            expect(callsOf(client, 'listKnowledgeRequests')).toEqual([['s1'], ['s1']]);
+            // The store's existing error convention carries the resume's own sentence.
+            expect(store.getSnapshot().error).toBe('the shelf cannot be resumed right now');
         });
     });
 
