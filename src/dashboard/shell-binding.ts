@@ -58,6 +58,7 @@ import type {
     // `phrase_id`) instead of only the note string it used to accept.
     PhraseReviewedChooseInput,
     PhraseStartInput,
+    PhraseVersionsResult,
     PhraseView,
     // T4 — the accept's receipt. The lock verb's RESULT is a `PhaseLockResult` (the Story row the desk already
     // reads, plus `lock_receipt` beside it), and two places in this file read that key: the landing hook, which
@@ -314,6 +315,19 @@ export interface ShellActions {
      */
     stopPhrase?(storyIdOrPhraseId?: string, phraseId?: string): Promise<unknown>;
     resumePhrase?(storyIdOrPhraseId?: string, phraseId?: string): Promise<unknown>;
+    /**
+     * B4 (2026-12-02) — the per-instance SIGN-OFF and HARD DELETE, tolerant in the table's two shapes (pinned
+     * `(storyId, phraseId)` and the local `(phraseId)` with the Story being the shell's scope). Both address ONE row
+     * (`PhraseInstanceRow.id`); neither is the catalog's key-addressed `deletePhrase`.
+     */
+    signOffPhrase?(storyIdOrPhraseId?: string, phraseId?: string): Promise<PhraseInstanceRow | null>;
+    deletePhraseInstance?(storyIdOrPhraseId?: string, phraseId?: string): Promise<{ deleted: string } | null>;
+    /**
+     * B4 — THE SEED PICKER'S VERSION READ. Pinned `(storyId, phraseId)`; the one-argument call is the local shape
+     * (the phrase row), with the Story being the shell's scope. The promise's value is the answer — this read commits
+     * nothing, so a caller that guesses a scope would fill the field with a sibling's versions under the wrong row.
+     */
+    loadPhraseVersions?(storyIdOrPhraseId?: string, phraseId?: string): Promise<PhraseVersionsResult>;
     stopKnowledge?(storyIdOrKind?: string, kind?: WorkspaceKnowledgeCategory): Promise<unknown>;
     resumeKnowledge?(storyIdOrKind?: string, kind?: WorkspaceKnowledgeCategory): Promise<unknown>;
     /**
@@ -547,8 +561,8 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
      * be assumed to be the other.
      *
      * So a Summary lock on a book whose Plotlines nobody started and whose receipt says so still leaves the
-     * Author on Phrase ① — and now reads WHY, in the receipt line under the control it pressed
-     * (`story-contract.phaseLockReceiptNotice`), rather than watching a desk that appears not to have answered.
+     * Author on Phrase ① — and the receipt on the frame carries WHY, rather than the desk appearing not to have
+     * answered.
      */
     const phraseOpened = <T>(result: T | null, phrase: StoryPhraseKey, receipt?: PhaseLockReceipt): T | null => {
         if (result !== null) hooks.onPhraseOpened?.(phrase, receipt);
@@ -651,6 +665,42 @@ export function shellActions(store: DashboardStore, storyId: string, hooks: Shel
             scoped('stopPhrase', first, second, (id, phraseId) => store.stopPhrase(id, phraseId)),
         resumePhrase: (first, second) =>
             scoped('resumePhrase', first, second, (id, phraseId) => store.resumePhrase(id, phraseId)),
+        // B4 — ONE INSTANCE'S SIGN-OFF. `idOr` gives the pinned `(storyId, phraseId)` and the local `(phraseId)`
+        // shape one answer; a call naming no row is a NAMED refusal, never `POST …/phrases/undefined/signoff`.
+        signOffPhrase: (first, second) => {
+            const phraseId = idOr(first, second);
+
+            if (phraseId === undefined) {
+                return Promise.reject(new Error('signOffPhrase was called without the phrase row the route needs'));
+            }
+
+            return store.signOffPhrase(scopeOf(first), phraseId);
+        },
+        // B4 — ONE INSTANCE'S HARD DELETE. Same two shapes and the same named refusal; NOT the catalog's
+        // `deletePhrase(key)` (that one removes a phrase KIND and lives on the workspace's own verb).
+        deletePhraseInstance: (first, second) => {
+            const phraseId = idOr(first, second);
+
+            if (phraseId === undefined) {
+                return Promise.reject(
+                    new Error('deletePhraseInstance was called without the phrase row the route needs')
+                );
+            }
+
+            return store.deletePhraseInstance(scopeOf(first), phraseId);
+        },
+        // B4 — THE VERSION READ. Pinned `(storyId, phraseId)` when both are named; a one-argument call is the local
+        // shape and the shell's Story is the scope. Empty is the read's own rejection channel (the pane prints it
+        // beside the select), never a request to `/phrases//versions`.
+        loadPhraseVersions: (first, second) => {
+            const phraseId = (second ?? first ?? '').trim();
+
+            if (phraseId.length === 0) {
+                return Promise.reject(new Error('loadPhraseVersions was called without the phrase row the route needs'));
+            }
+
+            return store.loadPhraseVersions(second === undefined ? storyId : scopeOf(first), phraseId);
+        },
         stopKnowledge: (first, second) =>
             scoped('stopKnowledge', first, second, (id, kind) =>
                 store.stopKnowledge(id, kind as WorkspaceKnowledgeCategory)

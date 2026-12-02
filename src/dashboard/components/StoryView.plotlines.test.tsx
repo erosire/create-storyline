@@ -12,7 +12,7 @@
 //      the Summary, and a second copy of the verb under a group would be two buttons for one decision;
 //   4. the numbering the Author reads matches the rail's: Chapters is Phrase 3, and Characters — off the
 //      numbered rail — carries no number at all.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import { StoryView } from './StoryView';
@@ -57,17 +57,14 @@ function phraseTwoView(
 
 function renderView(selection: StorySelection, view: StoryViewData = phraseTwoView()) {
     const harness = fixtureActions();
-    // SEED PICKER (2026-12-01) — the pane's read verb rides the same action object `shellActions` binds in the app
-    // (`shell-binding.ts:loadPhraseSeedText`); without it the primary Seed pane renders no select by design, so a
-    // routing test that wanted to assert the visible picker would be asserting a shell the desk never ships.
-    const actions = {
-        ...harness.actions,
-        loadPhraseSeedText: async () => 'A smuggler pays the tide to cross the salt road, and the road collects.'
-    };
+    // B4 — the Summary's handoff is a DOOR to the Plotlines Seed pane now, so the shell's navigation is what makes
+    // it live. A spy here proves both halves: the control renders, and its press addresses the Seed row.
+    const onSelect = vi.fn();
 
     return {
         ...harness,
-        ...render(<StoryView view={view} actions={actions} now={NOW} selection={selection} />)
+        onSelect,
+        ...render(<StoryView view={view} actions={harness.actions} now={NOW} selection={selection} onSelect={onSelect} />)
     };
 }
 
@@ -128,19 +125,25 @@ describe('StoryView — the Plotlines panel opens the surface the Setting chose 
     });
 });
 
-describe('StoryView — the handoff has one home: the main Summary item (R5)', () => {
-    it('renders the one start button under the Overview, and not under a group or a revision', () => {
-        // The compiled flag is what enables the button, so this case names it: the default fixture's Summary is
-        // not compiled, and a button over it would be shut (the other test in this file pins that state).
+describe('StoryView — the handoff has one home: the main Summary item (R5, B4)', () => {
+    it('renders the one door under the Overview, and not under a group or a revision', () => {
+        // B4 — THE CARD IS A NAVIGATION, NOT A START. It used to fire a hardcoded `{source:'compiled'}` body; the
+        // press below opens the Plotlines Seed pane, whose source + clean-version choice is the one start surface.
         const main = renderView({ panel: 'summary' }, phraseTwoView({ compiled: true }));
 
         expect(screen.getByTestId('plotlines-handoff')).toBeTruthy();
-        expect(main.getByTestId('plotlines-handoff-start').hasAttribute('disabled')).toBe(false);
-        expect(main.getByTestId('plotlines-handoff-start').textContent).toBe('Start Plotlines');
+        const button = main.getByTestId('plotlines-handoff-start');
+
+        expect(button.hasAttribute('disabled')).toBe(false);
+        expect(button.textContent).toBe('New Plotlines instance — choose its Seed');
+        expect(button.getAttribute('title')).toBe(
+            'Open Plotlines’s Seed pane: choose any started phrase and one of its clean compiled versions for the new instance’s Seed.'
+        );
+        fireEvent.click(button);
+        expect(main.onSelect).toHaveBeenCalledWith({ panel: 'plotlines', ref: phraseSeedRef() });
         main.unmount();
 
-        // A group pane: the gate that decides the button is the same one the phase controls use, and a group ref
-        // fails it — one verb, one place.
+        // A group pane: the door belongs to the Summary as a whole, and a group ref fails it — one verb, one place.
         const group = renderView(
             { panel: 'summary', ref: 'summary-group:grp-premise' },
             phraseTwoView({ compiled: true })
@@ -149,14 +152,17 @@ describe('StoryView — the handoff has one home: the main Summary item (R5)', (
         expect(group.container.querySelector('[data-testid="plotlines-handoff"]')).toBeNull();
         group.unmount();
 
-        // A started Plotlines phrase does not replace the button with a receipt: the press creates a NEW instance,
-        // so the same one-button surface is still the way to mint another.
+        // ONCE A PLOTLINES INSTANCE EXISTS the door is gone: sending the Author to an existing instance's receipt
+        // would promise a start that surface does not offer. The rail's + beside the kind is the new-instance form.
         const started = renderView(
             { panel: 'summary' },
-            phraseTwoView({ started: true, compiled: true, detail: phraseDetailView('s1') })
+            {
+                ...phraseTwoView({ started: true, compiled: true, detail: phraseDetailView('s1') }),
+                phraseInstances: fixturePhraseInstances()
+            }
         );
 
-        expect(started.getByTestId('plotlines-handoff-start').hasAttribute('disabled')).toBe(false);
+        expect(started.container.querySelector('[data-testid="plotlines-handoff"]')).toBeNull();
         expect(started.container.querySelector('[data-testid="plotlines-handoff-started"]')).toBeNull();
     });
 
@@ -253,9 +259,14 @@ describe('StoryView — the headings the rail’s numbering has to agree with (T
 // selection shape that has no rail row yet (Phrase ③).
 describe('StoryView — a phrase’s Seed row opens that phrase’s Seed pane (U-25)', () => {
     it('replaces the Phrase ② surface with its Seed pane, on the grouped pipeline', () => {
+        // B4 — the receipt is the started ROW's. The ref plus `phrase` name `ph_plotlines_1`, while the frame carries
+        // the instance list; the kind flag alone (`started: true`, no row) is a startable placeholder now.
         const { container } = renderView(
-            { panel: 'plotlines', ref: phraseSeedRef() },
-            phraseTwoView({ started: true, compiled: true, detail: phraseDetailView('s1') })
+            { panel: 'plotlines', ref: phraseSeedRef(), phrase: 'ph_plotlines_1' },
+            {
+                ...phraseTwoView({ started: true, compiled: true, detail: phraseDetailView('s1') }),
+                phraseInstances: fixturePhraseInstances()
+            }
         );
 
         expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
@@ -292,9 +303,13 @@ describe('StoryView — a phrase’s Seed row opens that phrase’s Seed pane (U
         // `view.phraseDetail` is `undefined` FOR GOOD — the phrase started, and its copied text will never arrive in
         // the frame. The pane used to print its one "on its way" line for every absent read, which made the row the
         // Author clicked to read this phrase's Seed sit there saying `reading this phrase’s Seed…` forever.
+        // B4 — the started state is the ROW's, so the frame carries the instance and the ref names it.
         const { container } = renderView(
-            { panel: 'plotlines', ref: phraseSeedRef() },
-            phraseTwoView({ mode: 'classic', started: true, compiled: true })
+            { panel: 'plotlines', ref: phraseSeedRef(), phrase: 'ph_plotlines_1' },
+            {
+                ...phraseTwoView({ mode: 'classic', started: true, compiled: true }),
+                phraseInstances: fixturePhraseInstances()
+            }
         );
 
         expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();

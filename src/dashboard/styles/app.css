@@ -1620,24 +1620,14 @@
     border-color: var(--accent);
 }
 
-.directive-bar__input:disabled {
-    color: var(--dim);
-    cursor: not-allowed;
-}
+/* ALWAYS-ON (2026-12-02) — the field is never disabled now: the bar no longer stands down on an unstarted Seed
+   (the Seed hint that used to sit under the well is gone with that rule). Only the send is disabled, for an empty
+   draft or a write in flight. */
 
 /* The one verb, docked INSIDE the well's right edge as a 30px round control (the chat composer's
    dock). Centred in the BOX at every height — `top: 50%` plus the counter-translate — so a
    six-row draft does not drag the arrow down its first line. Flat, as everywhere here: a solid
    fill and a 1px border, and the only motion is the 1px press. */
-/* SEED-ONE-PRESS (2026-11-30 / R4) — the sentence that replaces the prompt while the Seed above is still unwritten.
-   It sits under the well, not inside it, so the field keeps its single-row measurement. */
-.directive-bar__hint {
-    margin: 0.3rem 0 0;
-    color: var(--muted);
-    font-size: 0.68rem;
-    line-height: 1.5;
-}
-
 .directive-bar__send {
     position: absolute;
     top: 50%;
@@ -1839,6 +1829,27 @@
     align-items: center;
     gap: 6px;
 }
+
+/* B4 (2026-12-02) — THE FLAT, KIND-GROUPED RAIL. Each kind is a section: a heading (its own class, deliberately NOT
+   `.outline-name` — that span is a ROW's label and the rail's tests count rows by it) and the kind's rows below it.
+   The rows carry no depth indent any more: a row belongs to its kind, and its Seed's lineage is data. */
+.outline-kind {
+    margin-top: 6px;
+    list-style: none;
+}
+
+.outline-kind-heading {
+    margin: 0 0 3px;
+    padding: 0 8px;
+    color: var(--dim);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+/* B4 (2026-12-02) — the rail's `.outline-instance-action*` rules are gone with the rail's Sign off / Delete presses.
+   Those verbs live in the phrase detail pane's `PhraseInstanceBar`, which styles its controls with `.sv-btn`. */
 
 /* The plus is a rail control, so it wears the rail's ghost palette and its 10px measure — the same quiet register as
    `.outline-add-toggle` and `.outline-rename`. It is NOT hover-gated: it is the only way in to a new phrase, and a
@@ -2268,30 +2279,9 @@
     border-color: var(--line-strong);
 }
 
-/* S2 (2026-11-29) — THE PHRASE TREE. The rail stopped listing KINDS at fixed rungs and started listing ROWS, and a
-   row's place now comes from where its Seed came from (`parent_phrase_id`), not from its kind. The rail paints a flat
-   list in tree order (`story-nav.flattenPhraseTree`), so the depth the walk reports IS the nesting: one indent step per
-   level, and the step is small because a 320px rail has to fit "Plotlines 2" plus its state word at depth 2.
-   The guide line on a nested row is what makes the parent visible when the rail scrolls: an indented row with no line
-   reads as "further down the list", which is the exact misreading the fixed rail produced. */
-.outline-phase--depth-1 {
-    margin-left: 12px;
-}
-
-.outline-phase--depth-2 {
-    margin-left: 24px;
-}
-
-.outline-phase--depth-3 {
-    margin-left: 36px;
-}
-
-.outline-phase--depth-1,
-.outline-phase--depth-2,
-.outline-phase--depth-3 {
-    padding-left: 8px;
-    border-left: 1px solid var(--line-strong);
-}
+/* B4 (2026-12-02) — THE RAIL'S PHRASE ROWS ARE FLAT. The depth classes and their indent/guide-line rules are gone:
+   an instance belongs to its KIND's section, not under the instance its Seed came from. The family-tree edge is data
+   on the row (`parentId`), and the rail reads Summary / Plotlines / Narrative as three independent work streams. */
 
 /* THE KNOWLEDGE LIST IS A CHILD OF ITS HEADING (2026-11-30) — "Characters, Locations, Items should be nested below
    Knowledge". The list was already under the word in reading order; what it lacked was the rail's OWN nesting

@@ -31,7 +31,7 @@ import {
 } from '../testing/story-fixtures';
 // T4 (AC2) — the workspace's custom phrase row, the same fixture the rail suites use, so a custom phrase means one
 // thing in every suite (`key: 'world-bible'`, `custom: true`).
-import { PHRASE_CUSTOM_ROW } from '../testing/product-values';
+import { PHRASE_CUSTOM_ROW, PHRASE_INSTANCE_ROWS } from '../testing/product-values';
 
 // T2/T11 — the four subdirectory titles, spelled here so a R9 loop can name the region it expects without
 // importing the rail's table (which is pinned by name in `story-nav.groups.test.ts`).
@@ -573,46 +573,57 @@ describe('StoryView — the Summary review and its tick (U-4, U-13, D-21, D-24)'
         expect(document.querySelector('.sv-summary-draft-pick')).toBeNull();
     });
 
-    it('locks the Summary through the phase gate only while it is the current phase', async () => {
-        const view = summaryPhaseView();
+    it('renders no phase gate on the Summary — the per-instance bar is the sign-off now (B4)', () => {
+        // B4 (2026-12-02) — THE PHASE GATE IS GONE. `story.phase` may not decide whether a sign-off control is
+        // visible: a phrase is signed off per INSTANCE, on its own row, and the pane under the cursor carries the
+        // same pair the rail row does. This is the frame the removed `PhaseControls` used to gate (`phase: 'summary'`,
+        // an unmet Goal), so its absence here is the control's absence, not a gate that had nothing to say.
+        const view = { ...summaryPhaseView(), phraseInstances: fixturePhraseInstances() };
         const harness = fixtureActions();
+
         render(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
 
-        const lock = document.querySelector('.sv-lock-button') as HTMLButtonElement;
+        expect(document.querySelector('.sv-phase-controls')).toBeNull();
+        expect(document.querySelector('.sv-lock-button')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Accept final Summary' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Request another revision round' })).toBeNull();
+        expect(document.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
 
-        // U1 (2026-11-29) — the accept is LIVE over the unmet Goal: the phase's sign-off is the Author's act, and
-        // the Goal is the requirement the CREW waits on. The control prints no requirement list of its own.
-        expect(lock.disabled).toBe(false);
-        expect(document.querySelector('[data-testid="lock-advice"]')).toBeNull();
-        expect(lock.textContent).toBe('Accept final Summary');
+        // THE ROW'S OWN BAR, addressed by ROW ID. The fixture's Summary 1 is signed off, so its Sign off is omitted
+        // (no second press for work already done) and its Delete remains (a signed-off row is still the Author's to
+        // discard). The status word is the row's, never the phase's.
+        const bar = screen.getByTestId('phrase-instance-bar');
 
-        // "Not final yet" is a queue entry, not a backtrack: no draft is deleted.
-        await click(screen.getByRole('button', { name: 'Request another revision round' }));
-        expect(harness.calls.requestSummaryRevision).toEqual([['s1']]);
+        expect(bar.getAttribute('data-phrase-id')).toBe('ph_summary_1');
+        expect(screen.getByTestId('phrase-instance-status').textContent).toBe('signed off');
+        expect(screen.queryByTestId('phrase-instance-signoff')).toBeNull();
+        expect(screen.getByTestId('phrase-instance-delete')).toBeTruthy();
+        expect(harness.calls.signOffPhrase).toBeUndefined();
+        expect(harness.calls.lockPhase).toBeUndefined();
+    });
 
-        // The gate clears: the Goal passes, and nothing else the crew owes is open. IDEAS (2026-11-29):
-        // this line used to add "and the phase's tray is decided" — the tray is on the view either way now, and
-        // it decides nothing (`story-contract.lockCheck`).
-        const cleared = {
-            ...view,
-            goal: { ...view.goal, failing: [] },
-            revisions: view.revisions.map((revision) =>
-                revision.unit_kind === 'summary' ? { ...revision, state: 'selected' as const } : revision
-            ),
-            // T11/F1: a clean phase-① projection is a REVIEWED one. The round settled on `rv-sum-a`, so
-            // the wire carries its five closed deep-review claims — without them the gate owes every pass,
-            // which is the honest reading of an unread Summary (the next case pins that).
-            runs: [...view.runs, ...fixtureReviewRuns('rv-sum-a')],
-            ideas: view.ideas.map((idea) => ({ ...idea, state: 'selected' as const }))
-        };
-        render(<StoryView view={cleared} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
-        const locks = screen.getAllByRole('button', { name: 'Accept final Summary' });
-        const enabled = locks[locks.length - 1] as HTMLButtonElement;
-        expect(enabled.disabled).toBe(false);
+    it('addresses the per-instance sign-off by the row the selection names, never by the kind flag (B4)', () => {
+        const view = { ...summaryPhaseView(), phraseInstances: fixturePhraseInstances() };
+        const harness = fixtureActions();
 
-        await click(enabled);
-        await click(screen.getByRole('button', { name: 'Confirm' }));
-        expect(harness.calls.lockPhase).toEqual([['s1']]);
+        render(
+            <StoryView
+                view={view}
+                actions={harness.actions}
+                now={NOW}
+                // Summary 2 is open in the fixture; Summary 1 (the focused default) is signed off. A bar that read
+                // the KIND would sign off the wrong one.
+                selection={{ panel: 'summary', phrase: 'ph_summary_2' }}
+            />
+        );
+
+        expect(screen.getByTestId('phrase-instance-bar').getAttribute('data-phrase-id')).toBe('ph_summary_2');
+        expect(screen.getByTestId('phrase-instance-status').textContent).toBe('open');
+
+        fireEvent.click(screen.getByTestId('phrase-instance-signoff'));
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+        expect(harness.calls.signOffPhrase).toEqual([['s1', 'ph_summary_2']]);
     });
 });
 
@@ -890,7 +901,7 @@ describe('StoryView — the Summary pane prints ONE card, and the override lives
     });
 });
 
-describe('StoryView — the Accept blocker is never invisible on the revision it blocks (T5, T11)', () => {
+describe('StoryView — the Accept blocker keeps its row, and the phase gate keeps its absence (T5, T11, B4)', () => {
     /** The Summary on record: one `selected` draft, no round left competing, Goal and tray clean. */
     function cleanSummaryPhase(finding?: Finding) {
         const base = summaryPhaseView();
@@ -922,11 +933,10 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
             revisions: [winner],
             findings: finding === undefined ? [] : [finding],
             // T11/F1: an honest clean baseline is a REVIEWED round — five closed `wi_review_rv-picked_aN`
-            // claims plus the sampling slice naming the round. `runs: []` alone would be an unread
-            // Summary, and the gate says so (the case below pins that).
+            // claims plus the sampling slice naming the round.
             runs: fixtureReviewRuns('rv-picked'),
             // T12/P1: round 1 is the round that CLOSED on `rv-picked` (its deep review is owed for it) and
-            // round 2 is the one in flight; the pane's Accept gate reads the first, supersession the second.
+            // round 2 is the one in flight; the pane's Accept gate read the first, supersession the second.
             sampling: { round: 1, active_round: 2, history: [] }
         };
     }
@@ -951,11 +961,7 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
         phrase_key: 'summary'
     };
 
-    // U1 moved the gate. These three cases pinned BOTH halves — the blocker's wording, and the row it sits
-    // on — so each now asserts the row half on the Revision the rail opened and the wording half on the
-    // surface the control actually lives on: the main Summary item. Same view, same strings, one rerender
-    // apart; nothing about the engine's wording changed.
-    it('lists the blocker on the open Revision and warns under Accept from the main Summary item (T5, T11, U1)', () => {
+    it('lists the blocker on the Revision it blocks, and prints no phase gate on it or beside it (T5, T11, B4)', () => {
         const view = cleanSummaryPhase(WHOLE_ARTIFACT);
         const harness = fixtureActions();
         const { rerender } = render(
@@ -968,8 +974,8 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
         );
 
         // 1. THE REVISION THE RAIL OPENED. The same row is listed here, so "No Critic findings on this
-        //    revision yet" cannot sit beside the blocker (the reported contradiction) — and the phase gate
-        //    is NOT printed on it (R2): a Revision shows its draft and its findings, nothing else.
+        //    revision yet" cannot sit beside the blocker (the reported contradiction). The phase gate that used
+        //    to sit under the same heading is gone (B4): a Revision shows its draft and its findings, nothing else.
         expect(document.querySelector('.sv-summary-focus-empty')).toBeNull();
         expect((document.querySelector('.find-title') as HTMLElement).textContent).toBe(
             'The Summary keeps one voice too many'
@@ -980,71 +986,17 @@ describe('StoryView — the Accept blocker is never invisible on the revision it
         expect(document.querySelectorAll('.sv-phase-controls')).toHaveLength(0);
         expect(document.querySelector('.sv-lock-button')).toBeNull();
 
-        // 2. THE MAIN SUMMARY ITEM. U1 (2026-11-29) — the finding still gets named on the Revision, and the button
-        //    is LIVE: this row is the Author's to answer (it is `confirmed`, i.e. pending), and answering it is the
-        //    verb on the row itself, not a permission the control withholds. Never an Editor choice phase ① lacks.
+        // 2. THE MAIN SUMMARY ITEM. The finding stays the phrase's business, and the sign-off moved to the
+        //    phrase's own ROW (`PhraseInstanceBar`), never back to a phase control. This frame carries no
+        //    instance read, so the bar is honestly absent rather than inventing a row to sign off.
         rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
 
-        const lock = document.querySelector('.sv-lock-button') as HTMLButtonElement;
-
-        expect(lock.disabled).toBe(false);
-        // The control prints no requirement list beside it; the confirmation carries the click's own sentence.
+        expect(document.querySelector('.sv-phase-controls')).toBeNull();
+        expect(document.querySelector('.sv-lock-button')).toBeNull();
         expect(document.querySelector('.sv-lock-reasons')).toBeNull();
         expect(document.querySelector('[data-testid="lock-advice"]')).toBeNull();
-        expect(document.querySelector('.sv-lock-statement')).toBeNull();
-        // The `Not yet: …` title went with the disable it explained: a live control states the click's own
-        // sentence, and that same sentence is the confirmation's text.
-        expect(lock.getAttribute('title')).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36), and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
-        );
-    });
-
-    it('leaves a clean round enabled on the main Summary item, with no reason list at all (no invented blocker)', () => {
-        const view = cleanSummaryPhase();
-        const harness = fixtureActions();
-        const { container, rerender } = render(
-            <StoryView
-                view={view}
-                actions={harness.actions}
-                now={NOW}
-                selection={{ panel: 'summary', ref: 'revision:rv-picked' }}
-            />
-        );
-
-        // The Revision keeps its own empty-findings line and carries no phase control (R2).
-        expect(container.querySelector('.sv-summary-focus-empty')?.textContent).toBe(
-            'No Critic findings on this revision yet.'
-        );
-        expect(container.querySelector('.sv-phase-controls')).toBeNull();
-
-        rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
-
-        // T11/F1: this is enabled because the projection PROVES the review finished — five closed passes
-        // for the winner of the round `sampling.round` reports. A projection without them is not clean.
-        expect((document.querySelector('.sv-lock-button') as HTMLButtonElement).disabled).toBe(false);
-        expect(container.querySelector('.sv-lock-reasons')).toBeNull();
-    });
-
-    it('warns over a settled round the deep review has not read yet, and stays live (T11/F1, U1)', () => {
-        // Everything the Author controls is done — Goal passing, the round settled on its
-        // winner — and the review family has dispatched no pass. The desk names the missing evidence; it does
-        // not hold the Author's sign-off for it (U1: the owed passes are the crew's bar, L-36's shape).
-        // Accept is a phase-① Summary control (U1), so this case reads it on the main Summary item.
-        render(
-            <StoryView
-                view={{ ...cleanSummaryPhase(), runs: [] }}
-                actions={fixtureActions().actions}
-                now={NOW}
-                selection={{ panel: 'summary' }}
-            />
-        );
-
-        const lock = document.querySelector('.sv-lock-button') as HTMLButtonElement;
-
-        expect(lock.disabled).toBe(false);
-        // The owed passes are the crew's bar; they are not printed beside the Author's button.
-        expect(document.querySelector('.sv-lock-reasons')).toBeNull();
-        expect(document.querySelector('[data-testid="lock-advice"]')).toBeNull();
+        expect(document.querySelector('[data-testid="phrase-instance-bar"]')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Accept final Summary' })).toBeNull();
     });
 });
 
@@ -1174,71 +1126,10 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
         'sv-backtrack-none': 0
     };
 
-    it('renders the phase block exactly once, inside the main Summary item, over three revisions (R1, R4)', () => {
-        const { container } = render(
-            <StoryView
-                view={screenshotView()}
-                actions={fixtureActions().actions}
-                now={NOW}
-                selection={{ panel: 'summary' }}
-            />
-        );
-
-        const column = container.querySelector('.sv-summary-column') as HTMLElement;
-
-        // The Summary pane and its controls are one surface, and the block exists once inside it (R4).
-        expect(column.querySelector('.sv-summary')).toBeTruthy();
-        expect(phaseMarkers(document)).toEqual({
-            'sv-phase-controls': 1,
-            'sv-lock-button': 1,
-            'sv-lock-statement': 0,
-            'sv-lock-reasons li': 0,
-            'sv-summary-revise-button': 1,
-            'sv-backtrack-block': 0,
-            'sv-backtrack-none': 0
-        });
-        expect(phaseMarkers(column)).toEqual(phaseMarkers(document));
-
-        // The block's words: the label, the live control, and the click's sentence on its `title`.
-        const lock = container.querySelector('.sv-lock-button') as HTMLButtonElement;
-
-        expect(lock.textContent).toBe('Accept final Summary');
-        // U1 (2026-11-29) — LIVE, with all three gate bullets outstanding. The report this case is named for was a
-        // disabled Accept; the desk no longer disables it, and the gate's reasons stay on `lockCheck` rather than
-        // being printed beside the button.
-        expect(lock.disabled).toBe(false);
-        expect(container.querySelector('.sv-lock-reasons')).toBeNull();
-        expect(container.querySelector('[data-testid="lock-advice"]')).toBeNull();
-        expect(container.querySelector('.sv-lock-statement')).toBeNull();
-        // T4 — an UNSIGNED Summary's confirmation states the ACCEPT's acts, because on this desk the control IS
-        // the accept: the lock, the swept leftovers, and the start of Phrase ② from the compiled Summary (D-72). The
-        // sentence has to match the label on the button, or the Author reads one act and presses another.
-        expect(lock.getAttribute('title')).toBe(
-            'Accepting the final Summary makes it read-only for every agent (P5, L-30), closes this phase\u2019s internal proposals in the same commit (D-36), and signs off this phrase only — Plotlines starts when you press its own Start, from the compiled Summary or a Seed of your own (D-72).'
-        );
-        expect(container.querySelector('.sv-backtrack-block')).toBeNull();
-    });
-
-    // T4 (W4) — THE LINE THAT ANSWERS "THE ACCEPT SEEMS TO DO NOTHING". The receipt renders under the control that
-    // produced it, on exactly one state: a Summary this Author HAS accepted, over a Phrase ② the accept did NOT
-    // open. The sentence itself is `story-contract.phaseLockReceiptNotice`'s (pinned verbatim there); what this case
-    // owns is that the pane prints it, prints it once, and prints NOTHING on the two states that have nothing to
-    // report — a frame with no receipt, and a phrase the accept did open (the rail already moved, and the landing
-    // card is the report).
-    it('prints the accept\u2019s receipt line only over a Phrase 2 the accept did not open (T4)', () => {
-        /** The same unsigned Summary, with the frame's phrase proof and last receipt set per case. */
-        const withReceipt = (
-            phraseStarted: boolean,
-            receipt: PhaseLockReceipt | null | undefined
-        ): ReturnType<typeof fixtureView> => ({
-            ...summaryPhaseView(),
-            phrase_started: { summary: true, plotlines: phraseStarted },
-            summary_compiled: true,
-            ...(receipt === undefined ? {} : { phaseLockReceipt: receipt })
-        });
-        // Typed as the wire shape, so `phase` is checked against `StoryPhase` here rather than widening to `string`
-        // at the call site — the receipt's phase is the discriminator the notice reads.
-        const shutReceipt: PhaseLockReceipt = {
+    it('renders no phase block anywhere on the Summary, over three revisions (R1, R4, B4)', () => {
+        // T4 (W4) — the frame that used to carry the accept's receipt. B4 removed the block that printed it, so
+        // the receipt is now a wire fact with no surface: rendering one below still prints nothing.
+        const receipt: PhaseLockReceipt = {
             phase: 'summary',
             deleted_ideas: 2,
             next_phase: 'plotlines',
@@ -1247,71 +1138,30 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
             phrase_started: false,
             phrase_start_reason: 'this Story has no compiled Summary to start the plotlines Phrase from (R5, D-76).'
         };
-
-        const shut = renderView({ view: withReceipt(false, shutReceipt) });
-
-        expect(shut.container.querySelectorAll('[data-testid="phase-lock-receipt"]')).toHaveLength(1);
-        // THE ROUTE'S OWN REASON, verbatim — the desk quotes the sentence rather than re-storying it (L-13) — and the
-        // counts the receipt reported, which is what contradicts "nothing happened".
-        expect(shut.container.querySelector('[data-testid="phase-lock-receipt"]')?.textContent).toBe(
-            'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary ' +
-                'to start the plotlines Phrase from (R5, D-76). It voided 3 open findings, closed 1 open task as wontfix ' +
-                'and closed 2 internal proposals. ' +
-                '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
+        const { container } = render(
+            <StoryView
+                view={{ ...screenshotView(), phaseLockReceipt: receipt }}
+                actions={fixtureActions().actions}
+                now={NOW}
+                selection={{ panel: 'summary' }}
+            />
         );
-        // It is a statement, not an error strip: the request succeeded, and the lock's own gate block is still the
-        // only place the refusals are listed.
-        expect(shut.container.querySelector('.sv-lock-receipt')?.closest('.sv-lock-reasons')).toBeNull();
 
-        // THE PHRASE OPENED — no line, on either proof.
-        for (const view of [
-            withReceipt(true, { ...shutReceipt, phrase_started: true, phrase_start_reason: '' }),
-            withReceipt(true, shutReceipt),
-            withReceipt(false, { ...shutReceipt, phrase_started: true, phrase_start_reason: '' })
-        ]) {
-            const opened = renderView({ view });
+        const column = container.querySelector('.sv-summary-column') as HTMLElement;
 
-            expect(opened.container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
-        }
-
-        // NO RECEIPT AT ALL — the frame before any lock, and the wire that answers the row without the nested
-        // object. The pane invents no account of an accept it was never given.
-        expect(
-            renderView({ view: withReceipt(false, undefined) }).container.querySelector(
-                '[data-testid="phase-lock-receipt"]'
-            )
-        ).toBeNull();
-        expect(
-            renderView({ view: withReceipt(false, null) }).container.querySelector('[data-testid="phase-lock-receipt"]')
-        ).toBeNull();
-        // A receipt from ANOTHER phase's lock is not this pane's business: its acts belong to that phase's own pane
-        // (the rule T4 pinned, and T6 keeps it — the plotlines leg got ITS OWN sentence, printed under the Plotlines
-        // accept, not under this one). Phase ③'s receipt is the third case: its lock IS `status:'completed'` (L-25a),
-        // so there is no next phrase for any pane to report and the completion surfaces own that answer.
-        const otherReceipts: PhaseLockReceipt[] = [
-            { ...shutReceipt, phase: 'plotlines', next_phase: 'chapters' },
-            { ...shutReceipt, phase: 'chapters', next_phase: null }
-        ];
-
-        for (const receipt of otherReceipts) {
-            expect(
-                renderView({ view: withReceipt(false, receipt) }).container.querySelector(
-                    '[data-testid="phase-lock-receipt"]'
-                )
-            ).toBeNull();
-        }
-    });
-
-    it('keeps the Author wiring on the main Summary item: request-another-round writes its route (R3)', async () => {
-        const view = screenshotView();
-        const harness = fixtureActions();
-
-        render(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
-
-        // "Not final yet" is still one queue entry on the same route, from the main item.
-        await click(screen.getByRole('button', { name: 'Request another revision round' }));
-
-        expect(harness.calls.requestSummaryRevision).toEqual([['s1']]);
+        // The Summary pane is still the one surface under the main item...
+        expect(column.querySelector('.sv-summary')).toBeTruthy();
+        // ...and the phase block is gone from it AND from the document. The zero map is spelled out, so a control
+        // that leaks back names its own class instead of failing a truthiness check.
+        expect(phaseMarkers(document)).toEqual(NO_PHASE_CONTROLS);
+        expect(phaseMarkers(column)).toEqual(NO_PHASE_CONTROLS);
+        expect(container.textContent).not.toContain('Accept final Summary');
+        expect(container.textContent).not.toContain('Request another revision round');
+        expect(container.textContent).not.toContain('Nothing is locked yet');
+        // T4's receipt line went with the control that printed it: the field may ride the wire, but no pane
+        // invents an account of an accept the desk no longer offers.
+        expect(container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+        expect(container.querySelector('.sv-lock-receipt')).toBeNull();
     });
 
     it('shows no phase control on any Revision, and keeps that Revision and its Findings (R2, R4)', () => {
@@ -1322,7 +1172,7 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
         );
 
         // Baseline, so a zero below cannot mean "the Summary panel vanished".
-        expect(container.querySelectorAll('.sv-phase-controls')).toHaveLength(1);
+        expect(container.querySelector('.sv-summary-column')).toBeTruthy();
 
         for (const revision of [
             {
@@ -1358,8 +1208,8 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
 
             const pane = screen.getByRole('region', { name: revision.title });
 
-            // R2 — the whole phase block is gone, document-wide: this view has no other host for it. The
-            // Revision column is still mounted, so the zeros are the fix, not a missing panel.
+            // R2 / B4 — the phase block is gone, document-wide: this view has no other host for it. The Revision
+            // column is still mounted, so the zeros are the removal, not a missing panel.
             expect(container.querySelector('.sv-summary-column')).toBeTruthy();
             expect(phaseMarkers(document)).toEqual(NO_PHASE_CONTROLS);
             expect(document.body.textContent).not.toContain('Accept final Summary');
@@ -1375,18 +1225,10 @@ describe('StoryView — the phase-① controls live on the main Summary item, ne
             );
         }
 
-        // The Author's controls are not lost, only relocated: back on the main item the block is there again.
+        // Back on the main item the block is still absent: nothing was "relocated", it was removed.
         rerender(<StoryView view={view} actions={harness.actions} now={NOW} selection={{ panel: 'summary' }} />);
 
-        expect(phaseMarkers(document)).toEqual({
-            'sv-phase-controls': 1,
-            'sv-lock-button': 1,
-            'sv-lock-statement': 0,
-            'sv-lock-reasons li': 0,
-            'sv-summary-revise-button': 1,
-            'sv-backtrack-block': 0,
-            'sv-backtrack-none': 0
-        });
+        expect(phaseMarkers(document)).toEqual(NO_PHASE_CONTROLS);
     });
 });
 
@@ -1782,8 +1624,9 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
                     // R2 (2026-12-02) — THE ORIGIN SHEET IS A STARTED RECEIPT, NOT THE UNSTARTED FORM. The cleaned
                     // Seed leaf no longer renders "Where this Summary Seed came from" (R2.2); the started Summary
                     // receipt keeps it (R2.4), so this test mounts the receipt and still proves the P5 sheet end to
-                    // end. The unstarted absence is pinned in `PhraseSeedPane.test.tsx`.
+                    // end. B4 — the receipt is ROW-derived, so the frame carries the started Summary row itself.
                     phrase_started: { summary: true },
+                    phraseInstances: [{ ...PHRASE_INSTANCE_ROWS[0], label: 'summary' }],
                     seed_brief: {
                         id: 'seed_brief_1',
                         seed_hash: 'seed-hash-current',
@@ -1802,7 +1645,8 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
                 // U-25 — the Seed is a Phrase ① CHILD, addressed by the synthetic ref on the phrase's own panel.
                 // There is no `panel:'seed'` selection any more, and a ref `selectionExists` did not accept would be
                 // dropped by `StoryView`'s stale-ref guard, landing this render on the Summary instead of the Seed.
-                selection={{ panel: 'summary', ref: phraseSeedRef() }}
+                // B4 — `phrase` names the started row, because the receipt's origin sheet is resolved from the row.
+                selection={{ panel: 'summary', ref: phraseSeedRef(), phrase: 'ph_summary_1' }}
             />
         );
 
@@ -1852,10 +1696,12 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
                     ...fixtureView(),
                     // R2.4 — the chapter-count sheet lives in the STARTED Summary receipt's origin area now; the
                     // unstarted Seed form no longer renders it (R2.2). Mounting the receipt keeps this P5/D-3b pin.
+                    // B4 — the receipt is row-derived, so the frame carries the started Summary row.
                     phrase_started: { summary: true },
+                    phraseInstances: [{ ...PHRASE_INSTANCE_ROWS[0], label: 'summary' }],
                     story: { ...fixtureView().story, chapter_count_request: 9 }
                 }}
-                selection={{ panel: 'summary', ref: phraseSeedRef() }}
+                selection={{ panel: 'summary', ref: phraseSeedRef(), phrase: 'ph_summary_1' }}
             />
         );
 
@@ -1869,10 +1715,12 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
                 view={{
                     ...fixtureView(),
                     // R2.4 — same started receipt as above: the origin sheet is where the count states itself.
+                    // B4 — the started row, for the same row-derived receipt.
                     phrase_started: { summary: true },
+                    phraseInstances: [{ ...PHRASE_INSTANCE_ROWS[0], label: 'summary' }],
                     story: { ...fixtureView().story, chapter_count_request: null }
                 }}
-                selection={{ panel: 'summary', ref: phraseSeedRef() }}
+                selection={{ panel: 'summary', ref: phraseSeedRef(), phrase: 'ph_summary_1' }}
             />
         );
 
@@ -1885,22 +1733,38 @@ describe('StoryView — the research pipeline surfaces (§10, §3.3, §6.6)', ()
     });
 });
 
-describe('StoryView — phases hidden by the focused view still write their routes', () => {
-    it('offers the plotline lock on the Plotlines pane when that is the current phase', () => {
-        const view = fixtureView();
+describe('StoryView — the phase lock is gone; the phrase’s own row signs off (B4)', () => {
+    it('offers no “Lock phase Plotlines”, and mounts the focused Plotlines row’s bar instead', () => {
+        const view = fixtureView({ phraseInstances: fixturePhraseInstances() });
         const inPlotlines = {
             ...view,
             story: { ...fixtureStory(), phase: 'plotlines' as const, summary_locked: true, plotlines_locked: false }
         };
+        const harness = fixtureActions();
+
         render(
             <StoryView
                 view={inPlotlines}
-                actions={fixtureActions().actions}
+                actions={harness.actions}
                 now={NOW}
                 selection={{ panel: 'plotlines' }}
             />
         );
 
-        expect(screen.getByRole('button', { name: 'Lock phase Plotlines' })).toBeTruthy();
+        // THE PHASE GATE IS NOT A CONTROL ANY MORE: `plotlines_locked` and the phase pointer describe the engine,
+        // and the Author's act is the INSTANCE's sign-off on its own row.
+        expect(screen.queryByRole('button', { name: 'Lock phase Plotlines' })).toBeNull();
+        expect(document.querySelector('.sv-phase-controls')).toBeNull();
+        expect(document.querySelector('.sv-lock-button')).toBeNull();
+
+        // THE FOCUSED ROW, not the kind: the rail's default Plotlines instance is `ph_plotlines_1`, open in the
+        // fixture, so the bar offers its Sign off and its Delete, addressed by that id.
+        expect(screen.getByTestId('phrase-instance-bar').getAttribute('data-phrase-id')).toBe('ph_plotlines_1');
+        expect(screen.getByTestId('phrase-instance-status').textContent).toBe('open');
+        fireEvent.click(screen.getByTestId('phrase-instance-signoff'));
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+        expect(harness.calls.signOffPhrase).toEqual([['s1', 'ph_plotlines_1']]);
+        expect(harness.calls.lockPhase).toBeUndefined();
     });
 });

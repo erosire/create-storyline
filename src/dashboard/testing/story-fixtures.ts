@@ -48,6 +48,9 @@ import type {
 } from '../../types';
 import type {
     GoalSurface,
+    // B4 (2026-12-02) — the clean-version read the Seed picker renders and the start form's second select lists.
+    PhraseCleanVersion,
+    PhraseVersionsResult,
     PhraseFindingRow,
     PhraseGroupRow,
     PhraseGroupScore,
@@ -2038,6 +2041,43 @@ export function fixturePhraseInstances(): PhraseInstanceRow[] {
     ];
 }
 
+/** B4 (2026-12-02) — ONE clean compiled version, deterministic so a test can assert the option text verbatim. */
+export function fixtureCleanVersion(overrides: Partial<PhraseCleanVersion> = {}): PhraseCleanVersion {
+    return {
+        vector_hash: 'vhash_clean_2',
+        label: 'Premise v2 · Promise v1',
+        created_at: NOW,
+        scored: true,
+        issues_open: false,
+        chosen: true,
+        selectable: true,
+        text: '## Premise\nThe clean compiled text of the version.',
+        preview: '## Premise\nThe clean compiled text of the version.',
+        ...overrides
+    };
+}
+
+/**
+ * B4 — the versions one source phrase hands on, newest first (the route's order). The default list has TWO versions,
+ * so a test can prove the second select names a SPECIFIC one and the Start sends its hash; a case that wants the
+ * "No clean version yet" state passes `[]` explicitly.
+ */
+export function fixturePhraseVersions(
+    phraseId = 'ph_summary_1',
+    versions: PhraseCleanVersion[] = [
+        fixtureCleanVersion(),
+        fixtureCleanVersion({
+            vector_hash: 'vhash_clean_1',
+            label: 'Premise v1 · Promise v1',
+            chosen: false,
+            text: '## Premise\nThe earlier clean compiled text.',
+            preview: '## Premise\nThe earlier clean compiled text.'
+        })
+    ]
+): PhraseVersionsResult {
+    return { phrase_id: phraseId, versions };
+}
+
 function fixtureViewBase(
     options: { completion?: CompletionPreview | null; editorGroupLocking?: boolean } = {}
 ): StoryViewData {
@@ -2131,6 +2171,27 @@ export function fixtureActions() {
         // the exact row id or knowledge category the press produced (`stopPhrase: [['s1', 'ph_summary_2']]`).
         stopPhrase: record('stopPhrase'),
         resumePhrase: record('resumePhrase'),
+        // B4 (2026-12-02) — the per-instance sign-off/delete and the Seed picker's version read. Recorded like every
+        // other verb: a test asserts the exact row id the press produced, and `loadPhraseVersions` RESOLVES (the
+        // select renders its answer), with the default list coming from `fixturePhraseVersions` so the two start
+        // surfaces can be driven without every case restating a version row.
+        // The two write verbs ANSWER the store's nullable contract; a UI fixture does not model the refreshed row, so
+        // it records the press and answers `null` (the same shape a refusal has) — the pane never reads the value.
+        signOffPhrase: async (storyId: string, phraseId: string) => {
+            (calls.signOffPhrase ??= []).push([storyId, phraseId]);
+
+            return null;
+        },
+        deletePhraseInstance: async (storyId: string, phraseId: string) => {
+            (calls.deletePhraseInstance ??= []).push([storyId, phraseId]);
+
+            return null;
+        },
+        loadPhraseVersions: async (storyId: string, phraseId: string) => {
+            (calls.loadPhraseVersions ??= []).push([storyId, phraseId]);
+
+            return fixturePhraseVersions(phraseId);
+        },
         stopKnowledge: record('stopKnowledge'),
         resumeKnowledge: record('resumeKnowledge'),
         // T11 — the entry DELETE. Recorded like the shelf holds so a pane test asserts the exact

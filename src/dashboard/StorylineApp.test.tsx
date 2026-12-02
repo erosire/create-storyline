@@ -141,6 +141,11 @@ describe('StorylineApp — the four regions (§10.1)', () => {
         expect(store.getSnapshot().selectedAgent).toBe('writer');
         expect(client.listAgentThreads).toHaveBeenCalledWith('writer', { limit: PAGE_SIZE, offset: 0 });
         expect(screen.getByTestId('agent-threads')).toBeTruthy();
+        // ALWAYS-ON (2026-12-02) — THE THREAD SURFACE DOES NOT TAKE THE INPUT AWAY. The bar is mounted once, after the
+        // shell's branch switch, as the story region's last child; the Author can still direct the Editor from here.
+        expect(document.querySelector('[data-region="story"] > .directive-bar')).toBe(
+            screen.getByTestId('directive-bar')
+        );
         // R7 — the Writer is already the selected thing (its tile is lit, the region is named after
         // it), so the heading says only what the content IS. The accessible name still names the
         // employee, which is the one place the sentence belongs.

@@ -11,6 +11,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_ROOT, ApiError, api } from './api';
 import { groupedPhraseView, phraseView, reviewedPhraseView } from './testing/shell-fakes';
+import { PHRASE_INSTANCE_ROWS } from './testing/product-values';
+import { fixturePhraseVersions } from './testing/story-fixtures';
 import type { PhraseReviewedChooseResult } from './api';
 
 /** The fetch call api.ts actually made: [url, init]. */
@@ -270,5 +272,134 @@ describe('api — POST /stories/:id/phrases/reviewed/choose (D-68)', () => {
             'the Writer is rewriting part of this Summary right now (run_write_groups_1, run_write_groups_2), so choosing the reviewed Overview ' +
                 'would install under a pass that has not finished — the same choice lands once those runs close (R4, D-68).'
         );
+    });
+});
+
+// ---------------------------------------------------------------------------
+// B4 (2026-12-02) — THE PER-INSTANCE ROUTES, ON THE WIRE.
+//
+// The pane bar (and the client verbs behind it) address ONE phrase instance by its ROW ID: sign off
+// (`POST …/signoff`), hard delete (`DELETE …/phrases/:phraseId`), and the clean compiled versions a source hands on
+// (`GET …/versions`). The rail no longer carries the first two — they belong to the pane the Author is reading. The
+// catalog's `DELETE /phrases/:key` is a different route (`deletePhrase`, pinned in `api.phrase-catalog.test.ts`) — a
+// desk that sent a row id there would remove a KIND from the workspace, so the two addresses are asserted as text
+// heuristics.
+//
+// The last case pins the start body's SHAPE: `from_vector_hash` rides the `phrase` arm only, trimmed, and never
+// beside `custom`/`compiled`. The route refuses two sources in one body, and a stray hash is the desk naming a
+// version it is not copying.
+// ---------------------------------------------------------------------------
+describe('api — the per-instance sign-off, hard delete, clean versions and start body (B4)', () => {
+    /** One stubbed response, with the status the route would send. */
+    function answer(status: number, payload: unknown) {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => ({
+                ok: status < 400,
+                status,
+                statusText: status === 200 ? 'OK' : 'Not Found',
+                json: async () => payload
+            }))
+        );
+    }
+
+    it('signs off one instance by its row id, and answers the updated row', async () => {
+        const row = { ...PHRASE_INSTANCE_ROWS[0]!, signed_off: true };
+
+        answer(200, row);
+
+        expect(await api.signOffPhrase('story_1', 'ph_summary_1')).toEqual(row);
+        expect(lastFetch()).toEqual({
+            url: `${API_ROOT}/stories/story_1/phrases/ph_summary_1/signoff`,
+            method: 'POST',
+            body: undefined
+        });
+    });
+
+    it('hard-deletes one instance by its row id — not the catalog’s DELETE /phrases/:key', async () => {
+        answer(200, { deleted: 'ph_summary_1' });
+
+        expect(await api.deletePhraseInstance('story_1', 'ph_summary_1')).toEqual({ deleted: 'ph_summary_1' });
+        expect(lastFetch()).toEqual({
+            url: `${API_ROOT}/stories/story_1/phrases/ph_summary_1`,
+            method: 'DELETE',
+            body: undefined
+        });
+    });
+
+    it('reads the source’s selectable clean versions at the row-addressed route', async () => {
+        const versions = fixturePhraseVersions('ph_summary_1');
+
+        answer(200, versions);
+
+        expect(await api.getPhraseVersions('story_1', 'ph_summary_1')).toEqual(versions);
+        expect(lastFetch()).toEqual({
+            url: `${API_ROOT}/stories/story_1/phrases/ph_summary_1/versions`,
+            method: 'GET',
+            body: undefined
+        });
+    });
+
+    it('sends `from_vector_hash` on the phrase arm only, trimmed, and refuses to leak it into the other arms', async () => {
+        const receipt = {
+            story_id: 'story_1',
+            phrase_id: 'phrase_plotlines_2',
+            key: 'plotlines',
+            source: 'phrase' as const,
+            instance: 2,
+            parent_phrase_id: 'ph_summary_1',
+            seed_from_vector_hash: 'vhash_clean_2',
+            seed_chars: 1,
+            seed_head: 'x',
+            started: true,
+            phase_opened: false,
+            phase_open_reason: '',
+            view: groupedPhraseView('story_1')
+        };
+
+        answer(200, receipt);
+
+        await api.startPhrase('story_1', 'plotlines', {
+            source: 'phrase',
+            from_phrase_id: 'ph_summary_1',
+            from_vector_hash: ' vhash_clean_2 '
+        });
+
+        expect(lastFetch()).toEqual({
+            url: `${API_ROOT}/stories/story_1/phrases/plotlines/start`,
+            method: 'POST',
+            body: JSON.stringify({
+                source: 'phrase',
+                from_phrase_id: 'ph_summary_1',
+                from_vector_hash: 'vhash_clean_2'
+            })
+        });
+
+        // A blank hash is OMITTED, which is the route's "that phrase's current compiled result" default — not `''`
+        // naming a version nobody chose.
+        await api.startPhrase('story_1', 'plotlines', {
+            source: 'phrase',
+            from_phrase_id: 'ph_summary_1',
+            from_vector_hash: '   '
+        });
+
+        expect(lastFetch().body).toBe('{"source":"phrase","from_phrase_id":"ph_summary_1"}');
+
+        // The other two arms are ONE source per request; a hash beside them would be the desk claiming a lineage
+        // the body does not ask the route to copy.
+        await api.startPhrase('story_1', 'plotlines', {
+            source: 'custom',
+            text: 'six chapters, alternating timeline',
+            from_vector_hash: 'vhash_clean_2'
+        });
+
+        expect(lastFetch().body).toBe('{"source":"custom","text":"six chapters, alternating timeline"}');
+
+        await api.startPhrase('story_1', 'plotlines', {
+            source: 'compiled',
+            from_vector_hash: 'vhash_clean_2'
+        });
+
+        expect(lastFetch().body).toBe('{"source":"compiled"}');
     });
 });

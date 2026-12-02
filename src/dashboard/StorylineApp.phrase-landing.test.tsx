@@ -159,7 +159,10 @@ function landingHarness(wire: Wire = {}) {
                     source: input?.source === 'custom' ? 'custom' : 'compiled',
                     seed_chars: 67,
                     seed_head: 'A smuggler pays the tide to cross the salt road, and the road collects.',
-                    started: { phrase_id: 'phrase_plotlines_1', key, started_at: '2026-11-09T10:00:00.000Z' },
+                    instance: 1,
+                    parent_phrase_id: null,
+                    seed_from_vector_hash: null,
+                    started: true,
                     // R11 / T1 — the two pointer fields the Start receipt really carries, and the answer this book
                     // gets: its Summary is NOT signed off, and the press signs phase ① off, ends Phrase ①'s runs
                     // and moves the pointer as part of starting (`routes.ts:lockAndOpenPhaseOnStart`), so the crew
@@ -348,9 +351,9 @@ describe('StorylineApp — the desk lands on the phrase the Author just opened (
 
         expect(desk()).toContain('panel:summary');
         expect(litPhrase()).toBe('Summary 1');
-        // The receipt still reaches the view data, because the pane has a paragraph to print: the lock landed, the
-        // route's own reason, and the counts. `story-contract.phaseLockReceiptNotice` composes it (pinned there) and
-        // `story-phase-controls.tsx` renders it; this case pins the channel.
+        // The receipt still reaches the view data, because the landing proof reads it: the lock landed and the
+        // route's own reason is on the frame. `story-nav.ts:phraseLandingSelection` is that reader; this case pins
+        // the channel.
         expect(desk()).toContain('receipt:shut');
         expect(harness.started()).toBe(false);
         expect(harness.store.getSnapshot().phaseLockReceipts.story_1?.phrase_started).toBe(false);

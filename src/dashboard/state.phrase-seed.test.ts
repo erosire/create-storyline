@@ -57,7 +57,10 @@ function startResult(storyId: string, key: string, input?: PhraseStartInput): Ph
         source: input?.source === 'custom' ? 'custom' : 'compiled',
         seed_chars: text.length,
         seed_head: text,
-        started: { phrase_id: 'ph_summary_1', key, started_at: '2026-11-09T10:00:00.000Z' },
+        instance: 1,
+        parent_phrase_id: null,
+        seed_from_vector_hash: null,
+        started: true,
         phase_opened: true,
         phase_open_reason: '',
         // The start receipt carries the phrase's own read in the `PhraseDetailView` shape (`api.ts:PhraseStartResult

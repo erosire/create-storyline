@@ -22,7 +22,7 @@ import { fireEvent, render } from '@testing-library/react';
 import { StoryOutline } from './StoryOutline';
 import { DEFAULT_STORY_SELECTION, narrativeGroupRef, phraseSeedRef } from './story-nav';
 import type { StorySelection } from './story-nav';
-import { fixtureCompletion, fixtureFindings, fixtureStory, fixtureView } from '../testing/story-fixtures';
+import { fixtureCompletion, fixtureFindings, fixturePhraseInstances, fixtureStory, fixtureView } from '../testing/story-fixtures';
 import { narrativeDetailView } from '../testing/shell-fakes';
 import type { NarrativeRailEntry } from './story-nav';
 import type { StoryViewData } from './story-contract';
@@ -270,58 +270,51 @@ describe('StoryOutline — the ③ row lists the chapter prose it owns, and noth
     });
 });
 
-describe('StoryOutline — the ③ header’s marks come from the same predicate as the pane’s button', () => {
-    it('says `open` only on the frame where pressing the pane’s control works', () => {
-        const { container } = mount(readyFrame());
+describe('StoryOutline — the ③ row’s state is its own instance’s, not the kind’s (B4)', () => {
+    it('prints no kind-level open/started marks — the state word belongs to an instance row (B4)', () => {
+        const ready = mount(readyFrame());
 
-        const mark = container.querySelector<HTMLElement>('[data-testid="outline-narrative-start"]');
+        // B4 retired the kind-level start/opened marks: `phrase_started.narrative` says which surface the book runs,
+        // but it is not evidence about a row, and a kind placeholder has no row to sign off.
+        expect(ready.container.querySelector('[data-testid="outline-narrative-start"]')).toBeNull();
+        expect(ready.container.querySelector('[data-testid="outline-narrative-state"]')).toBeNull();
+        // No rows below it either: the prose does not exist yet, and its read was never requested.
+        expect(children(ready.container).map(([, name]) => name)).toEqual(['Seed']);
+        expect(ready.container.querySelector('[data-testid="outline-narrative-pending"]')).toBeNull();
 
-        expect(mark?.textContent).toBe('open');
-        // The tooltip names the pane's button by its REAL label (curly quotes are the source's own), so the mark and
-        // the control the Author is one click from say the same words.
-        expect(mark?.getAttribute('title')).toBe(
-            'the Plotlines are signed off on the chapter-entry lane and Narrative is not open yet — the pane has a live \u201cOpen Narrative from the Summary and contracts\u201d button'
-        );
-        // No started word on the same frame: the phrase row does not exist, and a mark that read "no rows" as
-        // "started" would call every un-handed-over book started.
-        expect(container.querySelector('[data-testid="outline-narrative-state"]')).toBeNull();
-        // And no rows below it: the prose does not exist yet, and its read was never requested.
-        expect(children(container).map(([, name]) => name)).toEqual(['Seed']);
-        expect(container.querySelector('[data-testid="outline-narrative-pending"]')).toBeNull();
-    });
-
-    it('names the lane on the started word, exactly as Phrase ②’s does', () => {
+        // The started frame is the same reading: the marker is the ROW's own badge (pinned below), not a kind word.
         const started = mount(startedFrame());
 
         expect(started.container.querySelector('[data-testid="outline-narrative-start"]')).toBeNull();
-        expect(
-            started.container.querySelector<HTMLElement>('[data-testid="outline-narrative-state"]')?.textContent
-        ).toBe('started');
-        expect(started.container.querySelector('[data-testid="outline-narrative-state"]')?.getAttribute('title')).toBe(
-            'Narrative has started: its Seed is what its Plotlines sign-off composed — the accepted Summary plus every chapter contract — and each chapter’s prose is the surface you revise.'
+        expect(started.container.querySelector('[data-testid="outline-narrative-state"]')).toBeNull();
+    });
+
+    it('prints the instance row’s own state badge, read from that row (B4)', () => {
+        // B4 — an instance is signed off/stopped/open on ITS row. The row here is a started Narrative instance,
+        // signed off; the rail prints that word beside the label instead of a kind-level `started` mark.
+        const { container } = mount(
+            startedFrame({
+                phraseInstances: [
+                    {
+                        ...fixturePhraseInstances()[0],
+                        id: 'ph_narrative_1',
+                        key: 'narrative',
+                        instance: 1,
+                        label: 'narrative'
+                    }
+                ],
+                activePhraseId: 'ph_narrative_1'
+            })
         );
 
-        // A started row on a book whose Plotlines dial now reads `classic`: the ROW is the stronger witness
-        // (`narrativeRailSurfaceOpen` = the flag OR the landed read's mode), so the prose tooltip stays — the prose
-        // really is the phrase's surface, whatever the dial says. A `started` word that changed its meaning with the
-        // dial is the two-answers-for-one-flag defect the contract module exists to remove.
-        const stale = mount(
-            railFrame(
-                { plotlines_locked: true, plotlines_mode: 'classic' },
-                {
-                    phrase_started: { plotlines: true, narrative: true },
-                    narrativeDetail: NARRATIVE
-                }
-            )
-        );
+        const badge = container.querySelector<HTMLElement>('[data-testid="outline-state-ph_narrative_1"]');
 
-        expect(stale.container.querySelector('[data-testid="outline-narrative-start"]')).toBeNull();
-        expect(stale.container.querySelector<HTMLElement>('[data-testid="outline-narrative-state"]')?.textContent).toBe(
-            'started'
+        expect(badge?.textContent).toBe('signed off');
+        expect(badge?.getAttribute('title')).toBe(
+            'this instance is signed off; its compiled result is what a downstream phrase seeds from'
         );
-        expect(stale.container.querySelector('[data-testid="outline-narrative-state"]')?.getAttribute('title')).toBe(
-            'Narrative has started: its Seed is what its Plotlines sign-off composed — the accepted Summary plus every chapter contract — and each chapter’s prose is the surface you revise.'
-        );
+        expect(container.querySelector('[data-testid="outline-narrative-start"]')).toBeNull();
+        expect(container.querySelector('[data-testid="outline-narrative-state"]')).toBeNull();
     });
 
     it('paints neither mark while the Plotlines are unsigned, and never a waiting word', () => {
@@ -415,11 +408,9 @@ describe('StoryOutline — the prose read’s three answers, and no fourth', () 
         expect(line?.getAttribute('title')).toBe('the phrase read timed out');
         expect(container.querySelector('[data-testid="outline-narrative-pending"]')).toBeNull();
         expect(container.querySelector('[data-testid="outline-narrative-empty"]')).toBeNull();
-        // The phrase's marks survive a failed read: the started word is about the phrase ROW, not about rows that
-        // happen to be on screen.
-        expect(container.querySelector<HTMLElement>('[data-testid="outline-narrative-state"]')?.textContent).toBe(
-            'started'
-        );
+        // The phrase's rows survive a failed read, and B4's state word is the INSTANCE's: this frame has no instance
+        // row, so the kind placeholder prints no `started` mark of its own.
+        expect(container.querySelector('[data-testid="outline-narrative-state"]')).toBeNull();
     });
 
     it('says the phrase has no chapters when the read landed with none', () => {

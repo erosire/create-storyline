@@ -630,23 +630,23 @@ export function railPhraseSpecs(_catalog?: PhraseCatalogEntry[] | null): StoryPh
 }
 
 // ---------------------------------------------------------------------------
-// S2 (2026-11-29) — THE RAIL IS A TREE OF INSTANCES
+// S2 (2026-11-29) — THE RAIL LISTS INSTANCES
+// B4 (2026-12-02) — AND IT LISTS THEM FLAT, GROUPED BY KIND
 //
 // WHAT CHANGED, IN THE Author's words: "Phrase 2 is displaying under Phrase 1. This is incorrect. In term of
-// logic, There is no linkage … It is like a family tree, where any version of compiled summary 1 can be used to
-// generate out plotline 1, plotline 2, plotline 3." So the rail no longer lists KINDS with a fixed rung (①②③,
-// Plotlines always under Summary); it lists ROWS, names each by the server's `label`, and nests a row under the
-// instance ITS SEED CAME FROM (`parent_phrase_id`) — or leaves it at the top level when its Seed came from
-// somewhere outside the tree, which is exactly the case the fixed nesting used to get wrong.
+// logic, There is no linkage … Yet there could be Summary 1, Summary 2, and then from Summary 1, Summary 2,
+// users can sample out Plotline 1, Plotline 2." S2 answered the linkage half by nesting rows under
+// `parent_phrase_id`; B4 goes further: the Author wants INDEPENDENT phrase instances, so the rail is a flat
+// list under three kind headings — Summary, Plotlines, Narrative — and a row's Seed lineage is DATA on the row
+// (`parentId`, kept for the picker and a later provenance read), never a nesting edge.
 //
-// WHY THE TREE BUILDS HERE AND NOT IN THE COMPONENT: the ordering rules are data, not layout — roots in catalog
-// `order` then creation order, children under their parent in the same order, and a parent the read does not carry
-// treated as no parent at all. Pinning that as a pure function means the rail cannot silently renumber the tree on
-// a refetch, and a test can assert the shape without a DOM.
+// WHY THE GROUPS BUILD HERE AND NOT IN THE COMPONENT: the ordering rules are data, not layout. Within a kind the
+// order is `story-contract.phraseInstancesInOrder` (catalog order, then ordinal, then id), which is the same
+// order the panes list the rows — two sorts that disagree put the rail's lit row and the pane's body on
+// different instances. Pinning that as a pure function means the rail cannot silently renumber on a refetch.
 //
-// WHY `number` SURVIVES ON THE SPEC: the fallback list (`railPhraseSpecs`) is what the rail shows while the
-// instance read is out, and the preset pipeline's numbers still ORDER that list. They are sort data now. Nothing
-// prints them — `phraseLabel` stopped, and the rail's index chip is gone.
+// WHY `number` SURVIVES ON THE SPEC: it is the preset's rung, used as sort data for the fallback list. Nothing
+// prints it — `phraseLabel` stopped, and the rail's index chip is gone.
 // ---------------------------------------------------------------------------
 
 /**
@@ -673,6 +673,8 @@ export function phraseInstanceSpec(row: PhraseInstanceRow): StoryPhraseSpec {
         // started instance has a label to PATCH, and a kind-level placeholder does not. One predicate
         // (`story-contract.phraseInstanceStarted`) decides it for the rail, the Seed pane and the picker.
         started: phraseInstanceStarted(row),
+        // B4 — THE LINEAGE EDGE IS DATA, NOT NESTING. `parentId` stays on the spec so the picker/provenance can
+        // name where a row's Seed came from; `railPhraseGroups` never hangs the row under it.
         parentId: row.parent_phrase_id ?? undefined,
         signedOff: row.signed_off === true,
         // T4 (2026-11-30) — the per-instance hold rides the spec unchanged. The conditional spread keeps an unheld
@@ -686,106 +688,69 @@ export function phraseInstanceSpec(row: PhraseInstanceRow): StoryPhraseSpec {
     };
 }
 
-/** One rail row plus the instances seeded FROM it — the fold the rail renders. */
-export interface StoryPhraseNode {
+/**
+ * B4 — ONE KIND'S SECTION of the rail: the heading's spec, and the rows under it.
+ *
+ * `rows` is never empty: a kind nobody started still returns its KIND PLACEHOLDER (`id` absent) so the rail has a
+ * row to open and the `+` beside the heading always has a section to grow. An instance row and a kind placeholder
+ * are the same `StoryPhraseSpec` shape, which is what keeps one row model in the component.
+ */
+export interface StoryPhraseGroup {
+    /** The KIND: `key`, `title`, `number` — what the heading prints, and never a row's name. */
     spec: StoryPhraseSpec;
-    children: StoryPhraseNode[];
+    /** The started instances of this kind, in server order; the kind placeholder when there are none. */
+    rows: StoryPhraseSpec[];
 }
 
 /**
- * THE RAIL'S TREE: instances nested by `parent_phrase_id`, roots in catalog order then creation order.
+ * THE RAIL'S FLAT, KIND-GROUPED ROWS: Summary, Plotlines, Narrative, in `STORY_PHRASES` order.
  *
- * THE THREE RULES THAT MATTER, and each is a defect the fixed rail had:
- *   - A CHILD ROW IS UNDER ITS OWN PARENT, not under its kind's ancestor. `parent_phrase_id` is the Seed's origin
- *     ("Summary 1 → Plotlines 1, Plotlines 2" and "Summary 2 → Plotlines 3"), and an instance with NO parent sits
- *     at the top level even when its kind is Plotlines — the old "Plotlines always under Summary" nesting is the
- *     claim the Author called incorrect.
- *   - A PARENT THE READ DOES NOT CARRY IS NO PARENT. A row whose `parent_phrase_id` names a deleted or unfetched
- *     instance would otherwise vanish from the rail (no parent to hang on, and a child list nobody can reach), so
- *     it is filed as a root. Losing a row is worse than a flat list.
- *   - THE ORDER IS THE SERVER'S, not the tree's. Catalog `order`, then the per-kind ordinal, then the row id —
- *     the same order `story-contract.phraseInstancesInOrder` gives the picker, so the rail and the picker cannot
- *     number the same book two ways. Children keep that order inside their parent.
+ * THE THREE RULES, each one a defect the nested rail had:
+ *   - A ROW BELONGS TO ITS KIND'S SECTION, whatever its Seed's lineage. `Plotlines 3` seeded from `Summary 2`
+ *     sits with the other Plotlines rows, not under Summary — the family tree is provenance data now, and the
+ *     Author reads Summary / Plotlines / Narrative as three independent work streams.
+ *   - THE ORDER WITHIN A KIND IS THE CONTRACT'S (`phraseInstancesInOrder`: catalog order, then ordinal, then id),
+ *     the same order the panes list rows in, so a refetch cannot reshuffle the rail under the Author's cursor.
+ *   - A KIND WITH NO ROWS KEEPS A PLACEHOLDER. The `+` start affordance lives on the section, so an unstarted
+ *     kind must still paint its heading and one row; an empty section would make the kind look absent rather than
+ *     not-yet-started.
  *
- * `instances === null`/absent means the read has not landed, and the answer is the KIND list (`railPhraseSpecs`)
- * as unchilded roots — the rail the desk showed before instances existed, never an empty rail. Customs with no
- * instance row keep their top-level position off the catalog for the same reason.
+ * ONLY THE THREE PRESET KINDS ARE LISTED (`isPresetPhraseKind`): a pre-upgrade workspace can still answer rows for
+ * a custom lane the desk no longer ships, and those rows stay in the payload without painting a row whose pane
+ * resolves to nothing (C3). `instances === null`/absent means the read has not landed and answers the three kind
+ * placeholders — the rail the desk showed before instances existed, never an empty rail.
  */
-export function railPhraseTree(
-    catalog: PhraseCatalogEntry[] | null | undefined,
-    instances: PhraseInstanceRow[] | null | undefined
-): StoryPhraseNode[] {
-    const rows = instances ?? null;
+export function railPhraseGroups(
+    instances: PhraseInstanceRow[] | null | undefined,
+    _catalog?: PhraseCatalogEntry[] | null
+): StoryPhraseGroup[] {
+    const ordered = phraseInstancesInOrder(instances).filter((row) => isPresetPhraseKind(row.key));
 
-    if (rows === null) {
-        return railPhraseSpecs(catalog).map((spec) => ({ spec, children: [] }));
-    }
+    // `railPhraseSpecs` is the desk's own list of the three kinds (the catalog no longer adds rows), and its order
+    // IS the section order. Reading it rather than a second literal keeps the heading order and the fallback rail
+    // on one source.
+    return railPhraseSpecs(_catalog).map((spec) => {
+        const rows = ordered.filter((row) => row.key === spec.key).map(phraseInstanceSpec);
 
-    // D-76 — the sort is the CONTRACT's, not a second copy: `phraseInstancesInOrder` is total even when the
-    // instance read carries no catalog `order` (it falls back to first-appearance rank), and the rail's rows are
-    // the same rows the panes list. Two sorts that disagree on an order-less payload put the rail's lit row and
-    // the pane's body on different instances, which is exactly the D-71 bug this feature is fixing.
-    //
-    // C3 (2026-11-29) — AND ONLY THE THREE KINDS THE DESK SHIPS. A pre-upgrade workspace still answers instance rows
-    // for the custom lane it once added, and each such row used to become a rail row whose panel resolved to nothing
-    // (`StoryView` lists the presets, so a custom key has no pane) — the blank selection the review names. The row
-    // stays in the payload, where a reader and a future export can still see it; it paints no row, and a child of a
-    // filtered row files itself as a root by the rule below, so no row is ever lost to a parent the rail does not show.
-    const ordered = phraseInstancesInOrder(rows).filter((row) => isPresetPhraseKind(row.key));
-    const nodes = new Map<string, StoryPhraseNode>(
-        ordered.map((row) => [row.id, { spec: phraseInstanceSpec(row), children: [] }])
-    );
-    const roots: StoryPhraseNode[] = [];
-
-    for (const row of ordered) {
-        const node = nodes.get(row.id) as StoryPhraseNode;
-        const parentId = row.parent_phrase_id ?? undefined;
-        const parent = parentId === undefined ? undefined : nodes.get(parentId);
-
-        // A row that is its own parent (a write the server would not make, but the rail must not loop) is a root.
-        if (parent === undefined || parentId === row.id) roots.push(node);
-        else parent.children.push(node);
-    }
-
-    // A KIND with no instance row is still a rail row (U2). Started kinds render as their instances above, so a
-    // kind nobody started yet — an unstarted Narrative, or a phrase the Author added through `POST /phrases` and
-    // never opened — keeps its kind-level row below them, in the rail's own order. Dropping it would make the add
-    // look like it had not taken, and would leave the Author no row to press "+ phrase" from.
-    const listedKeys = new Set<string>(ordered.map((row) => row.key));
-
-    for (const spec of railPhraseSpecs(catalog)) {
-        if (!listedKeys.has(spec.key)) roots.push({ spec, children: [] });
-    }
-
-    return roots;
+        return { spec, rows: rows.length === 0 ? [spec] : rows };
+    });
 }
 
 /**
- * THE FLAT WALK of {@link railPhraseTree}: every row, parent first, at the depth it renders.
+ * B4 — THE STATUS WORD AN INSTANCE ROW PRINTS on the rail: `signed off`, `stopped`, `open`.
  *
- * The rail's `<ol>` is recursive markup, and a flattened list is what the keyboard, the fold state and a test all
- * want: one array in visual order, so "Plotlines 2 sits under Summary 1 at depth 1" is an assertion about an index
- * and a number rather than about nested DOM.
+ * It reads ONLY the row's own flags. The kind-level `phrase_started` map and `story.phase` are not evidence about
+ * ONE instance: two Summary rows can be in opposite states, and the phase pointer is legacy model the per-instance
+ * controls no longer consult. Precedence is signed off → stopped → open (the signed-off text is what a downstream
+ * phrase copies, so it outranks a hold).
  */
-export interface StoryPhraseFlatRow {
-    node: StoryPhraseNode;
-    /** 0 for a top-level row; 1 for a row nested under one parent, and so on. */
-    depth: number;
-}
+export function phraseSpecStatusWord(
+    spec: Pick<StoryPhraseSpec, 'signedOff' | 'stopped'>
+): 'signed off' | 'stopped' | 'open' {
+    if (spec.signedOff === true) return 'signed off';
+    if (spec.stopped === true) return 'stopped';
 
-export function flattenPhraseTree(tree: StoryPhraseNode[]): StoryPhraseFlatRow[] {
-    const rows: StoryPhraseFlatRow[] = [];
-
-    const walk = (nodes: StoryPhraseNode[], depth: number): void => {
-        for (const node of nodes) {
-            rows.push({ node, depth });
-            walk(node.children, depth + 1);
-        }
-    };
-
-    walk(tree, 0);
-
-    return rows;
+    return 'open';
 }
 
 /**
@@ -2514,17 +2479,6 @@ export interface DirectiveFocus {
      * selected string as an id the frame never proved.
      */
     target_id?: string;
-    /**
-     * SEED-ONE-PRESS (2026-11-30) — THE SEED THIS BAR IS STANDING ON HAS NOT BEEN WRITTEN YET. R4's defect was an
-     * affordance problem, not a wording one: with a phrase's Seed leaf open and no Seed in it, the bottom composer
-     * looked like the input for that Seed (a textarea, labelled "... → Seed → Editor") while the press that actually
-     * starts the phrase sat above it. So the focus object says which frame this is, and the bar stands down.
-     *
-     * IT IS SET ONLY ON A WITNESSED `false`. `api.ts:phrase_started` is optional by the additive-field convention,
-     * and an absent flag is an OLDER PAYLOAD rather than an unstarted phrase — inventing `false` there would disable
-     * a composer on a book the desk cannot read, which is the same class of defect as a control that lies (U-16).
-     */
-    seedPending?: boolean;
 }
 
 /** The slices the directive bar reads; the raw `getStory` payload satisfies it too (plus the phrase read, R6).
@@ -2545,10 +2499,10 @@ export interface DirectiveFocus {
  * lists. It stays OPTIONAL — with the read not landed the bar prints the key (`phraseTitleFor`), which is the word
  * the route addresses anyway, rather than inventing a title. */
 export type DirectiveFocusView = Pick<StoryViewData, 'story' | 'summary' | 'plotlines' | 'chapters' | 'phrase'> &
-    // SEED-ONE-PRESS (2026-11-30) — `phrase_started` is the third OPTIONAL slice, and for the same reason as the two
-    // reads above it: the question "has this phrase been started?" is answered by the projection, and a bar built
-    // from a payload without the field keeps the behaviour it always had rather than guessing.
-    Partial<Pick<StoryViewData, 'phraseDetail' | 'narrativeDetail' | 'phrase_started'>> & {
+    // T-W4 / T6 — `phraseDetail` and `narrativeDetail` are the two OPTIONAL phrase reads, and for the same reason as
+    // above: a chapter entry's uuid lives only on its phrase's read, and a bar built from a payload without the read
+    // keeps addressing the set it can see rather than inventing a row.
+    Partial<Pick<StoryViewData, 'phraseDetail' | 'narrativeDetail'>> & {
         knowledge?: WorkspaceKnowledgeFrame;
         phrases?: PhraseCatalogEntry[] | null;
     };
@@ -2584,13 +2538,6 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
     // branches below, because a Seed ref rides a phrase panel: left to them, a Phrase ① Seed would read as "the
     // Summary" (the group-fallback clause at the end of that branch) and a Phrase ② Seed as "the plotline set".
     if (isPhraseSeedRef(selection.ref)) {
-        // SEED-ONE-PRESS (2026-11-30) — ONE QUESTION FOR EVERY SEED LEAF: is there still a Seed to write? It is the
-        // projection's own field, read for the phrase this leaf belongs to (a Summary leaf asks `summary`, a Plotlines
-        // leaf asks `plotlines`, a phrase the Author added asks its own key), and an absent entry — including the
-        // whole absent field — is NOT an answer (see `DirectiveFocus.seedPending`).
-        const seedPending = view.phrase_started?.[selection.panel] === false;
-        const seedHold = seedPending ? { seedPending: true } : {};
-
         // Phrase ①'s Seed IS `story.idea`, the text the desk has always called the Seed, so its focus object is
         // byte-for-byte the one this function printed while the Seed was still its own panel — same label, same
         // sentence, same placeholder, no refs (no artifact row is being addressed; the loop reads the Seed as input).
@@ -2599,8 +2546,7 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
                 label: 'Seed → Editor',
                 target: 'the Seed (read-only for every agent — P5)',
                 placeholder: 'what should the Editor do with this Seed?',
-                refs: [],
-                ...seedHold
+                refs: []
             };
         }
 
@@ -2628,8 +2574,7 @@ export function directiveFocus(view: DirectiveFocusView, selection: StorySelecti
             label: `${title} → Seed → Editor`,
             target: `the ${title} phrase’s own Seed (read-only for every agent — P5)`,
             placeholder: 'what should the Editor do with this phrase’s Seed?',
-            refs: typeof phraseId === 'string' ? [phraseId] : [],
-            ...seedHold
+            refs: typeof phraseId === 'string' ? [phraseId] : []
         };
     }
 

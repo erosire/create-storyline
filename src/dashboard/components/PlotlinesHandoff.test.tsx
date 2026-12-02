@@ -1,12 +1,10 @@
-// T-W4 (2026-11-30) — the Summary's Plotlines control is ONE BUTTON.
+// B4 (2026-12-02) — the Summary's Plotlines control is a DOOR to the source/clean-version start surface, not a start.
 //
 // What this suite pins:
-//   · the surface renders a single `Start Plotlines` button — no custom Seed field, no proofread control, no
-//     other-phrase picker, and no receipt card;
-//   · the press sends exactly `(storyId, 'plotlines', { source: 'compiled' })`, so the new phrase's Seed is the
-//     compiled Summary and nothing else;
-//   · a shut button states the wire's or the shell's own reason, and a forced click sends nothing;
-//   · the button survives a started Plotlines phrase, because the route creates a NEW phrase per press (S2).
+//   · no start verb is called here — the retired `{source:'compiled'}` press is gone, because every start must let the
+//     Author choose a source phrase and a specific clean compiled version;
+//   · the press navigates (`onOpenSeed`), and the sentence names the rail's `+` as the other way in;
+//   · a host that renders the card without navigation gets a SHUT control that says why (U-16), never a dead click.
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
@@ -14,87 +12,53 @@ import { PlotlinesHandoff } from './PlotlinesHandoff';
 import { fixtureActions, fixturePhrase, fixtureView } from '../testing/story-fixtures';
 import type { StoryViewData } from './story-contract';
 
-/** The grouped book, with the compiled flag the button reads set by the caller. */
-function handoffView(compiled: boolean, started = false): StoryViewData {
-    const view = fixtureView({ phrase: fixturePhrase() });
-
-    return {
-        ...view,
-        phrase_started: { summary: true, plotlines: started },
-        summary_compiled: compiled
-    };
+/** The grouped book the card sits on; the compiled flag no longer gates it (the start surface owns that read). */
+function handoffView(): StoryViewData {
+    return fixtureView({ phrase: fixturePhrase() });
 }
 
-describe('PlotlinesHandoff — one button starts a new Plotlines phrase from the compiled Summary', () => {
-    it('renders the one button and sends the compiled Summary as the Seed', () => {
+describe('PlotlinesHandoff — a door to the Plotlines Seed/start surface (B4)', () => {
+    it('opens the Seed pane on a press and never fires a start', () => {
         const { actions, calls } = fixtureActions();
-        const { container } = render(<PlotlinesHandoff view={handoffView(true)} actions={actions} />);
-
-        const button = screen.getByTestId('plotlines-handoff-start');
-
-        expect(button.textContent).toBe('Start Plotlines');
-        expect(button.hasAttribute('disabled')).toBe(false);
-        expect(button.getAttribute('title')).toBe(
-            'Create a new Plotlines phrase from the compiled Summary as its Seed.'
+        let opened = 0;
+        render(
+            <PlotlinesHandoff
+                view={handoffView()}
+                onOpenSeed={() => {
+                    opened += 1;
+                }}
+            />
         );
 
-        // THE SURFACE IS ONLY THE BUTTON AND ITS REFUSAL SLOT. The custom field, the proofread ask, the
-        // other-phrase picker and the old receipt are gone.
-        expect(container.querySelector('[data-testid="plotlines-handoff-custom"]')).toBeNull();
-        expect(container.querySelector('[data-testid="plotlines-handoff-cleanup"]')).toBeNull();
-        expect(container.querySelector('[data-testid="plotlines-handoff-alternatives"]')).toBeNull();
-        expect(container.querySelector('[data-testid="plotlines-handoff-started"]')).toBeNull();
-        expect(screen.queryByRole('textbox')).toBeNull();
-        expect(container.querySelector('[data-testid="plotlines-handoff-refusal"]')).toBeNull();
-
-        fireEvent.click(button);
-
-        // THE BODY, EXACTLY: the compiled arm names no custom text and no other phrase.
-        expect(calls.startPhrase).toEqual([['s1', 'plotlines', { source: 'compiled' }]]);
-    });
-
-    it('stays available when a Plotlines phrase already exists, because each press creates a new instance', () => {
-        const { actions, calls } = fixtureActions();
-        render(<PlotlinesHandoff view={handoffView(true, true)} actions={actions} />);
-
         const button = screen.getByTestId('plotlines-handoff-start');
 
-        expect(button.textContent).toBe('Start Plotlines');
+        expect(button.textContent).toBe('New Plotlines instance — choose its Seed');
         expect(button.hasAttribute('disabled')).toBe(false);
-
-        fireEvent.click(button);
-
-        expect(calls.startPhrase).toEqual([['s1', 'plotlines', { source: 'compiled' }]]);
-    });
-
-    it('refuses while the Summary is not compiled, and says where the wait is', () => {
-        const { actions, calls } = fixtureActions();
-        render(<PlotlinesHandoff view={handoffView(false)} actions={actions} />);
-
-        const button = screen.getByTestId('plotlines-handoff-start');
-
-        expect(button.textContent).toBe('Start Plotlines');
-        expect(button.hasAttribute('disabled')).toBe(true);
         expect(button.getAttribute('title')).toBe(
-            'There is no compiled Summary to start from yet — the Overview (or the reviewed Summary) is the text the phrase copies, so the gate is above this control (R5).'
+            'Open Plotlines’s Seed pane: choose any started phrase and one of its clean compiled versions for the new instance’s Seed.'
         );
-        expect(screen.getByTestId('plotlines-handoff-refusal').textContent).toBe(button.getAttribute('title'));
 
-        // A forced click on a shut control sends nothing.
         fireEvent.click(button);
 
+        expect(opened).toBe(1);
+        // NO START SURFACE BYPASS: this card cannot send a body, because the version choice happens in the pane.
         expect(calls.startPhrase).toBeUndefined();
+        expect(calls.submitPhraseSeed).toBeUndefined();
+        // The way in through the rail is stated, not implied.
+        expect(screen.getByTestId('plotlines-handoff-note').textContent).toContain(
+            'The + beside Plotlines in the Phrases rail opens the same choice'
+        );
+        void actions;
     });
 
-    it('states the missing verb when the shell has no start action', () => {
-        render(<PlotlinesHandoff view={handoffView(true)} />);
+    it('is shut with its reason when the pane was rendered without navigation', () => {
+        render(<PlotlinesHandoff view={handoffView()} />);
 
         const button = screen.getByTestId('plotlines-handoff-start');
 
         expect(button.hasAttribute('disabled')).toBe(true);
-        expect(button.getAttribute('title')).toBe('The phrase start route is not available in this shell.');
-        expect(screen.getByTestId('plotlines-handoff-refusal').textContent).toBe(
-            'The phrase start route is not available in this shell.'
+        expect(button.getAttribute('title')).toBe(
+            'This pane was rendered without the rail’s navigation, so there is no Seed pane to open.'
         );
     });
 });

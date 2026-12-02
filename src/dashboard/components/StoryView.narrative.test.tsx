@@ -14,14 +14,14 @@
 //   · the lane question is the wire's (`isPlotlinesGroups`), never `phrase_started.narrative` — a book that has not
 //     been handed over to the phrase still gets its prose surface, because that is what the rail lists;
 //   · the classic `chapters` panel is untouched and stays reachable on BOTH lanes;
-//   · `PhaseThreeControls` (the completion prompt, the phase-③ accept) renders on both ③ surfaces, because phase
-//     ③'s sign-off IS `status:'completed'` and there is no fourth phase (L-25a);
+//   · completion (the whole-workspace `/complete` press) renders on both ③ surfaces, because phase ③'s sign-off IS
+//     `status:'completed'` and there is no fourth phase (L-25a). B4 removed the phase-gated `Lock phase Chapters`
+//     control: a phrase is signed off per instance, and completion is not a phrase sign-off;
 //   · the ③ Seed row opens the phrase's OWN copied text — the Summary-plus-contracts Seed its Plotlines
-//     sign-off composed (T10) — and while the phrase has no copied text yet it offers all THREE Seed arms, on
-//     both lanes: the composed press, another phrase's text, and the Author's own (W-DESK C5 retired the
-//     "compiled arm only" rule this suite used to pin);
-//   · a plotlines accept's receipt prints under the Plotlines pane alone, and not on the ③ pane the pointer moved to.
-import { describe, expect, it } from 'vitest';
+//     sign-off composed (T10) — and a started row is a READ-ONLY receipt. An unstarted one offers the same
+//     source + clean-version choice every kind does;
+//   · the old phase-lock receipt has no surface any more: the control that printed it is gone.
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { StoryView } from './StoryView';
@@ -76,18 +76,31 @@ function readyFrame(extra: Partial<StoryViewData> = {}) {
     );
 }
 
-function mount(view: StoryViewData, selection: { panel: string; ref?: string } = { panel: 'narrative' }) {
-    const harness = fixtureActions();
-    // SEED PICKER (2026-12-01) — the pane's read verb; `shellActions` binds it in the app, and the visible select
-    // renders only where the shell can answer it. The text is one fixed sentence, so a case that loads it can assert
-    // the exact field.
-    const actions = {
-        ...harness.actions,
-        loadPhraseSeedText: async () => 'the flood, indexed from another phrase'
+/**
+ * B4 (2026-12-02) — THE STARTED NARRATIVE ROW. The Seed pane's receipt is row-derived, so a frame that expects one
+ * must carry the instance row it is about; `phrase_started.narrative` alone is now only the lane/rail fact.
+ */
+function narrativeInstanceRow() {
+    return {
+        ...fixturePhraseInstances()[0],
+        id: 'ph_narrative_1',
+        key: 'narrative',
+        instance: 1,
+        label: 'narrative',
+        seed_source: 'compiled' as const,
+        parent_phrase_id: 'ph_plotlines_1',
+        seed_from_vector_hash: 'vhash_narrative'
     };
+}
+
+function mount(
+    view: StoryViewData,
+    selection: { panel: string; ref?: string; phrase?: string } = { panel: 'narrative' }
+) {
+    const harness = fixtureActions();
 
     const rendered = render(
-        <StoryView view={view} actions={actions} now={NOW} selection={selection as never} />
+        <StoryView view={view} actions={harness.actions} now={NOW} selection={selection as never} />
     );
 
     return { ...rendered, ...harness };
@@ -186,15 +199,29 @@ describe('StoryView — the ③ row opens ONE surface per lane, and names the ro
         expect(classic.container.querySelectorAll('.sv-chapter-row')).toHaveLength(4);
     });
 
-    it('opens the phrase from the card, with the compiled arm and nothing else (T3’s pin #5)', async () => {
-        const { calls } = mount(readyFrame());
-        const button = screen.getByTestId('narrative-open');
+    it('opens the Seed pane from the card — the one start surface with the source/version choice (B4)', () => {
+        const onSelect = vi.fn();
+        const harness = fixtureActions();
 
-        expect(button.hasAttribute('disabled')).toBe(false);
-        fireEvent.click(button);
-        await Promise.resolve();
+        render(
+            <StoryView
+                view={readyFrame()}
+                actions={harness.actions}
+                now={NOW}
+                selection={{ panel: 'narrative' }}
+                onSelect={onSelect}
+            />
+        );
 
-        expect(calls.startPhrase).toEqual([['s1', 'narrative', { source: 'compiled' }]]);
+        // The card's old `{source:'compiled'}` press is gone: it bypassed the source + clean-version choice that
+        // now lives on the phrase's Seed pane (`PhraseSeedPane`) and in the rail's per-kind + form.
+        expect(screen.queryByTestId('narrative-open')).toBeNull();
+        expect(harness.calls.startPhrase).toBeUndefined();
+
+        fireEvent.click(screen.getByTestId('narrative-open-seed'));
+
+        expect(onSelect).toHaveBeenCalledWith({ panel: 'narrative', ref: phraseSeedRef() });
+        expect(harness.calls.startPhrase).toBeUndefined();
     });
     // T10 / R3 — THE LABEL TRAVELS TO EITHER SURFACE. `phrasePaneTitle` is the only word either ③ surface prints, so
     // a named Narrative instance heads the prose overview AND the classic records pane, and the phrase ID heads them
@@ -278,34 +305,31 @@ describe('StoryView — phase ③’s close-out belongs to the phase, and to bot
         expect(classic.container.querySelector('.sv-completion')).toBeTruthy();
     });
 
-    it('shows the phase-③ lock on both surfaces, with the completion sentence and no fourth phrase', () => {
+    it('prints no phase-③ lock on either surface (B4)', () => {
+        // B4 — THE PHASE ACCEPT IS RETIRED. Phase ③'s close-out is the whole-workspace completion prompt
+        // (`tests` above), not a `Lock phase Chapters` control: a phrase signs off per instance, and completion is
+        // not a phrase sign-off. The absence is the same on both surfaces.
         for (const view of [proseFrame(), classicFrame()]) {
             const { container } = mount(view);
-            const label = container.querySelector('.sv-lock-button')?.textContent;
 
-            expect(label).toBe('Lock phase Chapters');
-            // Phase ③'s lock IS `status:'completed'`: no arrow, no phrase after it, and the counts live in the
-            // completion surfaces (L-25b). The sentence is the confirmation's, read on the button's `title`.
-            expect(label).not.toContain('→');
-            expect(container.querySelector('.sv-lock-button')?.getAttribute('title')).toBe(
-                'Accepting completion locks the chapters exactly as the Summary and plotlines were locked (L-25a), and everything still open is closed with a count on it (L-25b).'
-            );
+            expect(container.querySelector('.sv-phase-controls')).toBeNull();
+            expect(container.querySelector('.sv-lock-button')).toBeNull();
+            expect(screen.queryByRole('button', { name: 'Lock phase Chapters' })).toBeNull();
+            expect(screen.queryByRole('button', { name: 'Accept final Summary' })).toBeNull();
         }
     });
 
-    it('keeps the plotlines accept’s receipt on the Plotlines pane, where the press happened', () => {
-        // THE FRAME THE ACCEPT MADE: the pointer is in phase 3, so the ③ pane is what the Author is looking at — and
-        // its control did not press the plotlines accept, so it prints nothing (`acceptPhase` defaults to the
-        // current phase, and the receipt's own `phase` is `plotlines`).
-        const prose = mount(proseFrame({ phaseLockReceipt: plotlinesReceipt() }));
+    it('prints no phase-lock receipt anywhere — the control that reported it is gone (B4)', () => {
+        // T4's receipt belonged to `PhaseControls`, which B4 removed. A frame may still carry the wire field; the
+        // desk no longer has a surface that re-stories it, on the pane the pointer moved to or on the pane that
+        // owned the press.
+        for (const view of [proseFrame({ phaseLockReceipt: plotlinesReceipt() }), classicFrame({ phaseLockReceipt: plotlinesReceipt() })]) {
+            const { container } = mount(view);
 
-        expect(prose.container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+            expect(container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+            expect(container.querySelector('.sv-lock-receipt')).toBeNull();
+        }
 
-        const classic = mount(classicFrame({ phaseLockReceipt: plotlinesReceipt() }));
-
-        expect(classic.container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
-
-        // THE PANE THAT OWNED THE PRESS still reports it, after the pointer moved.
         const plotlines = mount(
             frame(
                 {
@@ -320,16 +344,20 @@ describe('StoryView — phase ③’s close-out belongs to the phase, and to bot
             { panel: 'plotlines' }
         );
 
-        expect(plotlines.container.querySelector('[data-testid="phase-lock-receipt"]')?.textContent).toBe(
-            'The accept landed: the plotlines are signed off, and Narrative did not open — the Narrative phrase row already exists. ' +
-                'It closed 2 internal proposals. “Open Narrative from the Summary and contracts” on the Narrative pane is the verb that finishes the handoff (L-25a / D-72).'
-        );
+        expect(plotlines.container.querySelector('[data-testid="phase-lock-receipt"]')).toBeNull();
+        expect(plotlines.container.textContent).not.toContain('The accept landed');
     });
 });
 
 describe('StoryView — the ③ Seed row opens the phrase’s own copied text', () => {
     it('shows the Seed the Start copied — Summary plus contracts — read-only, with no start control', () => {
-        const { container } = mount(proseFrame(), { panel: 'narrative', ref: phraseSeedRef() });
+        // B4 — the receipt is the started ROW's, so the frame carries the Narrative instance and the Seed ref names
+        // it. Without that row, `phrase_started.narrative` alone is a startable kind placeholder.
+        const row = narrativeInstanceRow();
+        const { container } = mount(
+            proseFrame({ phraseInstances: [...fixturePhraseInstances(), row] }),
+            { panel: 'narrative', ref: phraseSeedRef(), phrase: row.id }
+        );
 
         // THE SEED PANE IS THE WHOLE CONTENT AREA: the phrase's overview and the phase controls describe its output,
         // and the Author is reading its input (U-25).
@@ -337,16 +365,16 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         expect(paneTitles(container)).toContain('narrative · Seed');
         expect(screen.queryByTestId('narrative-overview')).toBeNull();
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('started');
-        // THE SOURCE IS THE SIGN-OFF'S OWN PACKAGE (T10): the Seed carries the accepted Summary the lock froze AND
-        // every chapter contract. Crediting Phrase ① ALONE with the prose's source is the R12 defect one phrase over,
-        // and naming the contracts alone under-states the text the Critic verifies each chapter against. `seed_chars`
-        // here is the fixture's own true length (377), so the number cannot be a pane-invented constant.
+        // B4-C1 (2026-12-02) — THE SOURCE IS THE AUTHOR'S CHOICE, not a Plotlines sign-off. A start copies one clean
+        // compiled version of any started phrase, the compiled arm, or the Author's own words; the Narrative seed
+        // branch names that choice and no longer claims a sign-off composed it. `seed_chars` here is the fixture's own
+        // true length (377), so the number cannot be a pane-invented constant.
         expect(screen.getByTestId('phrase-seed-chars').textContent).toBe(
-            'narrative started on its own Seed: these 377 characters, copied once at Start — the Seed its Plotlines sign-off composed: the accepted Summary, then every chapter’s contract in order, one entry per contract.'
+            'narrative started on its own Seed: these 377 characters were copied once at Start from the source you chose — a clean version of any started phrase, the compiled arm, or words you wrote — and every chapter entry, revision and claim key is written against that text (D-72).'
         );
         expect(screen.getByTestId('phrase-seed-provenance').getAttribute('data-match')).toBe('compiled');
-        expect(screen.getByTestId('phrase-seed-provenance').textContent).toContain(
-            'This Seed is the package its Plotlines sign-off composed'
+        expect(screen.getByTestId('phrase-seed-provenance').textContent).toBe(
+            'This Seed was copied whole at the Start from the source and clean version you chose (R12, D-72, L-25a): its 377 characters may come from any started phrase, not only this Story’s Summary, and nothing has rewritten them since.'
         );
         // T10 GUARDS THE FIXTURE ITSELF, because the copy is only as honest as the read behind it: the Seed this
         // fixture answers MUST start with the accepted Summary block and MUST be as long as its own `seed_chars`,
@@ -410,20 +438,38 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
             ).map((option) => option.value)
         ).toEqual(['', 'ph_summary_1', 'ph_summary_2', 'ph_plotlines_1', 'ph_plotlines_2', 'ph_plotlines_3']);
 
-        // SEED PICKER (2026-12-01) — THE PICK FILLS THE FIELD (it does not start anything), and the removed composed
-        // press has nothing to do with this press: the picked row's text is the Seed. The ONE submit then sends the
-        // route's phrase arm.
+        // SEED PICKER (2026-12-01) + B4 (2026-12-02) — THE PICK IS TWO READS (versions, then a version), and the
+        // ONE submit then sends the route's phrase arm with the hash. The removed composed press has nothing to do
+        // with this press: the chosen clean version is the Seed.
         fireEvent.change(screen.getByTestId('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
+
+        await waitFor(() =>
+            expect(
+                Array.from(
+                    (screen.getByTestId('phrase-seed-version') as HTMLSelectElement).querySelectorAll('option')
+                ).map((option) => option.value)
+            ).toEqual(['', 'vhash_clean_2', 'vhash_clean_1'])
+        );
+
+        fireEvent.change(screen.getByTestId('phrase-seed-version'), { target: { value: 'vhash_clean_2' } });
 
         const field = screen.getByTestId('phrase-seed-custom-text') as HTMLTextAreaElement;
 
-        await waitFor(() => expect(field.value).toBe('the flood, indexed from another phrase'));
+        expect(field.value).toBe('## Premise\nThe clean compiled text of the version.');
         expect(calls.startPhrase).toBeUndefined();
 
         fireEvent.click(screen.getByTestId('phrase-seed-custom-submit'));
 
         expect(calls.startPhrase).toEqual([
-            ['s1', 'narrative', { source: 'phrase', from_phrase_id: 'ph_summary_1' }]
+            [
+                's1',
+                'narrative',
+                {
+                    source: 'phrase',
+                    from_phrase_id: 'ph_summary_1',
+                    from_vector_hash: 'vhash_clean_2'
+                }
+            ]
         ]);
     });
 
@@ -431,10 +477,15 @@ describe('StoryView — the ③ Seed row opens the phrase’s own copied text', 
         // THE MIS-SLOT, IN COPY FORM: both reads are in the frame, and the pane must take the text from the one the
         // rail row addresses. The frame's override is 172 characters while Phrase ②'s compiled Overview Seed is 68
         // and the fixture's Narrative Seed is 377, so a number in the pane can only have come from the phrase read.
-        const { container } = mount(proseFrame({ narrativeDetail: narrativeDetailView('s1', { seed_chars: 172 }) }), {
-            panel: 'narrative',
-            ref: phraseSeedRef()
-        });
+        // B4 — the receipt needs the started row, so the frame carries it and the ref names that row.
+        const row = narrativeInstanceRow();
+        const { container } = mount(
+            proseFrame({
+                phraseInstances: [...fixturePhraseInstances(), row],
+                narrativeDetail: narrativeDetailView('s1', { seed_chars: 172 })
+            }),
+            { panel: 'narrative', ref: phraseSeedRef(), phrase: row.id }
+        );
 
         expect(screen.getByTestId('phrase-seed-chars').textContent).toContain('172 characters');
         expect(container.textContent).not.toContain('A smuggler pays the tide to cross the salt road');

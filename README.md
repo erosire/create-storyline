@@ -54,13 +54,24 @@ lives in the separate `@underload/storyline` package/repository and is never imp
   the pane-aware directive bar, the crew rail, the Ideas tray, the Goal panel, the prose editor and the
   phrase panes (Summary groups, Plotlines chapters, Seed views). The create card asks the server's catalog
   (`GET /phrases`) which kinds a story may begin with and offers them in the catalog's order; the same
-  endpoint is the Author's own list, so a phrase added with `POST /phrases` (and removed with
-  `DELETE /phrases/:key`) sits on every book's rail below the three preset rows — and since 2026-11-29
-  that rail is a **tree of Phrase instances**: a book may hold several Summaries or several Plotlines at
-  once, each with its own Seed, entries and sign-off, and the server's own label string says which one a
-  pane is showing (spec §20, U-30). The Accept control is never greyed out by a gate the desk cannot see —
-  the retired gates print as advisories beside the receipt (U-31) — and the reviewed Summary pane lists
-  every clean combination the instance produced, labelled by its per-group numbers (U-32). The findings a phrase
+  endpoint is the Author's own list; a custom definition added with `POST /phrases` (and removed with
+  `DELETE /phrases/:key`) remains catalog data, but the desk's rail lists only the three preset kinds
+  (a legacy custom instance in an old payload is data, not a surface — `StoryOutline.instances.test.tsx`
+  "the desk ships THREE kinds") — and since 2026-12-02
+  that rail is a **flat, kind-grouped list of independent Phrase instances** (`Summary` / `Plotlines` /
+  `Narrative` sections; `story-nav.ts:railPhraseGroups`, `StoryOutline.tsx:1400-1465`): a book may hold
+  several Summaries or several Plotlines at once, each with its own Seed, entries, status, clean versions and
+  sign-off. Each started row carries its own **Stop/Resume** (`StoryOutline.tsx:1700-1728`), addressed by
+  `phrases.id`; the row's own `stopped`/`signed_off` is the only state those controls read, never
+  `story.phase`. **Sign off** and **Delete** live in the phrase detail pane's action bar
+  (`PhraseInstanceBar.tsx`), not on the rail: the rail is a navigator, and the Author signs or discards the
+  instance they are reading. The phase-wide
+  Accept/Lock block is gone (`StoryView.tsx:165-179`); a sign-off confirms "only this phrase instance is
+  signed off; no sibling and no phase pointer moves". The `+` on a kind section opens the start form, which
+  picks a source instance and one of its **selectable clean versions** through
+  `GET /stories/:id/phrases/:phraseId/versions` and sends
+  `{source:'phrase', from_phrase_id, from_vector_hash}`; it can also paste a Seed. The reviewed Summary pane
+  lists every clean combination the instance produced, labelled by its per-group numbers (U-32). The findings a phrase
   raised are listed on that phrase's pane, not in a story-level tray, and a **Knowledge** section opens the
   workspace's four shelves — Characters, Locations, Items (physical objects) and Skills (abilities). Each
   shelf lists its entity rows in the sidebar and renders them as structured records: named fields in a
@@ -79,7 +90,11 @@ lives in the separate `@underload/storyline` package/repository and is never imp
   or the whole workspace as JSON, and delete one entry through a two-step Confirm; a delete re-reads the
   shelf instead of optimistically removing a row. The chapter-count
   box is optional and an empty box means "the Editor decides" rather than zero; the proofread switch is off by
-  default and spends no model call while off; the Seed pane shows the phrase's copied Seed in full. It holds no authoritative state:
+  default and spends no model call while off; the Seed pane shows the phrase's copied Seed in full. Narrative prose
+  is written to the backend's style law (proper paragraphs, show-don't-tell, active voice, novel-quality
+  scenes in `src/templates/writer-narrative.md` and `critic-narrative.md`), and that law is enforced by the
+  prompt and the Reader/Critic review only — the desk has no prose-shape validator and the server installs a
+  wall of text like any other non-blank answer. It holds no authoritative state:
   components render store snapshots, and `src/dashboard/api.ts` is the only transport.
 - **The wire types** (`src/types.ts`) — TYPE DEFINITIONS ONLY: the §4 record shapes the server sends.
   There is no runtime product data in this package (no phrase catalog/composition, criteria roster,

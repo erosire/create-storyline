@@ -985,53 +985,36 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
         )!;
     }
 
-    it('prompts the handoff on the row only while the compiled Summary has not been handed over', () => {
-        const ready = render(
-            <StoryOutline
-                view={phraseTwoView({ compiled: true })}
-                selection={{ panel: 'summary' }}
-                onSelect={() => undefined}
-            />
-        );
+    it('prints no kind-level Plotlines start/started marks; the per-kind + is the start surface (B4)', () => {
+        // B4 — `summary_compiled`, `phrase_started.plotlines` and the dial are facts about the BOOK, not about a
+        // row. The rail no longer prints `start`/`started` on the kind row; the per-kind `+` (when the host wires
+        // the start verb) opens the new-instance form, and an INSTANCE row prints its own state badge.
+        const frames = [
+            phraseTwoView({ compiled: true }),
+            phraseTwoView({ compiled: false }),
+            phraseTwoView({ compiled: true, started: true, detail: phraseDetailView('s1') })
+        ];
 
-        // Compiled Summary, phrase not started: the pane one click away holds a live start button, and the row
-        // says so. The started mark is ABSENT — the two marks are anchored to different flags and must never
-        // appear together.
-        expect(ready.getByTestId('outline-plotlines-start').textContent).toBe('start');
-        expect(ready.queryByTestId('outline-plotlines-state')).toBeNull();
-        ready.unmount();
+        for (const view of frames) {
+            const mounted = render(
+                <StoryOutline
+                    view={view}
+                    selection={{ panel: 'summary' }}
+                    onSelect={() => undefined}
+                    onStartPhrase={() => undefined}
+                />
+            );
 
-        // Nothing compiled: no prompt. This is the state an in-flight Phrase ① leaves the desk in, and a mark
-        // here would offer a handoff the route would refuse.
-        const waiting = render(
-            <StoryOutline
-                view={phraseTwoView({ compiled: false })}
-                selection={{ panel: 'summary' }}
-                onSelect={() => undefined}
-            />
-        );
-
-        expect(waiting.queryByTestId('outline-plotlines-start')).toBeNull();
-        expect(waiting.queryByTestId('outline-plotlines-state')).toBeNull();
-        waiting.unmount();
-
-        // Started: the prompt is gone for good (the handoff is one-way, D-72) and the row says `started`.
-        const started = render(
-            <StoryOutline
-                view={phraseTwoView({ compiled: true, started: true, detail: phraseDetailView('s1') })}
-                selection={{ panel: 'summary' }}
-                onSelect={() => undefined}
-            />
-        );
-
-        expect(started.queryByTestId('outline-plotlines-start')).toBeNull();
-        expect(started.getByTestId('outline-plotlines-state').textContent).toBe('started');
-        expect(started.getByTestId('outline-plotlines-state').getAttribute('title')).toBe(
-            'Plotlines has started: its Seed is copied, and its chapter entries are the surface you revise.'
-        );
+            expect(mounted.container.querySelector('[data-testid="outline-plotlines-start"]')).toBeNull();
+            expect(mounted.container.querySelector('[data-testid="outline-plotlines-state"]')).toBeNull();
+            // THE START SURFACE: the + beside the Plotlines kind heading, the same affordance for a fresh book and
+            // for a book that already has a Plotlines instance (a new one is independent).
+            expect(mounted.getByTestId('outline-start-instance-plotlines')).toBeTruthy();
+            mounted.unmount();
+        }
     });
 
-    it('names the classic pipeline on the started mark when the dial is off (D-33)', () => {
+    it('names the classic pipeline by the pane it opens, and keeps the row’s Seed child (D-33, B4)', () => {
         const { container } = render(
             <StoryOutline
                 view={phraseTwoView({ mode: 'classic', started: true, compiled: true })}
@@ -1040,11 +1023,10 @@ describe('StoryOutline — the Plotlines phrase (T-W4)', () => {
             />
         );
 
-        // A classic book's Phrase ② row must say which surface the pane opens, because the SAME flag drives both
-        // pipelines and only the dial decides whether the Author sees entries or §4.3 records.
-        expect(container.querySelector('[data-testid="outline-plotlines-state"]')?.getAttribute('title')).toBe(
-            'Plotlines is running on the classic plotline tools: the pane shows the §4.3 records, not chapter entries.'
-        );
+        // B4 — the kind-level surface word is gone. The dial still decides the PANE (`isPlotlinesGroups`), and a
+        // classic book's phrase opens the §4.3 records rather than chapter entries; the rail states that through the
+        // pane, not through a per-kind mark.
+        expect(container.querySelector('[data-testid="outline-plotlines-state"]')).toBeNull();
         // And with the dial off, the phrase has no ENTRY rows: its records belong to the pane, not the rail. U-25
         // changes what "no rows" means — the phrase's own list exists, and it holds exactly the Seed row, because a
         // classic Phrase ② still has a Seed to read (its copied text, once started) and the rail must reach it.

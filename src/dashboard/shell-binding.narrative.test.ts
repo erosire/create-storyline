@@ -243,7 +243,10 @@ describe('shell-binding — the Narrative start carries ITS key, in both call sh
             // sign-off froze and its length counts that block as well (`narrativeSeedOf`); 377 is the fixture's truth.
             seed_chars: 377,
             seed_head: '## Premise\nA flooded city keeps its memory in a sealed cathedral of data',
-            started: { phrase_id: `phrase_${key}_1`, key, started_at: '2026-11-09T10:00:00.000Z' },
+            instance: 1,
+            parent_phrase_id: null,
+            seed_from_vector_hash: null,
+            started: true,
             phase_opened: true,
             phase_open_reason: '',
             view: narrativeDetailView(storyId)

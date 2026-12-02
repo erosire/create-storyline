@@ -72,7 +72,10 @@ function crewWord(counts: ReturnType<typeof countWaits>): string {
  * Author owes nothing for gets no verb — and `todoRows` files the book under activity rather than inventing a line.
  */
 const PENDING_VERBS: Record<Exclude<StoryRow['pending_kind'], 'idea_selection'>, string> = {
-    phase_signoff: 'sign off the phase',
+    // B4-C1 (2026-12-02) — PER-INSTANCE, NOT A PHASE ACCEPT. The desk has no global accept control, and the rail does
+    // not carry sign-off: it is the phrase detail pane's own press (`phrase-instance-signoff`, mounted by
+    // `PhraseInstanceBar`), so the to-do names the pane the Author is reading the phrase in.
+    phase_signoff: 'a phrase instance is ready for sign-off in its pane',
     finding_approval: 'approve or discard a Finding',
     drained: 'work the leftovers',
     stalled: 'unstick it — the loop stopped converging',
@@ -108,7 +111,12 @@ function todoRows(stories: StoryRow[]): TodoRow[] {
             rows.push({
                 id: row.id,
                 title: row.title,
-                note: `${PENDING_VERBS[row.pending_kind]} — ${row.phase}`,
+                // B4-C1 — a sign-off is one instance's, so the note names the rail and does NOT append the legacy
+                // `story.phase` pointer. The other waits still carry the phase because their work is phase-scoped.
+                note:
+                    row.pending_kind === 'phase_signoff'
+                        ? PENDING_VERBS.phase_signoff
+                        : `${PENDING_VERBS[row.pending_kind]} — ${row.phase}`,
                 tone: 'awaiting'
             });
         }

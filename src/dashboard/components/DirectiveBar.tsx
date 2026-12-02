@@ -23,6 +23,8 @@
 //
 // WHERE IT SITS: the bar is the last child of the content region, so it is the bottom of the
 // content rather than a window-wide footer, and it exists on every view (including Requests).
+// The shell mounts it ONCE, after its branch switch, so no pane — not even a Seed leaf with no
+// Seed written yet — can suppress it (ALWAYS-ON, 2026-12-02; the former R2b hide is gone).
 //
 // THE SHAPE (the composer shape the chat workstation uses, packages/loadscript/chat): a quiet
 // metadata line — the label — above a recessed field well, with the send control docked inside
@@ -127,21 +129,14 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
               // rows the focus rule reads.
               phrases: phraseCatalog,
               ...(phrase === undefined ? {} : { phrase }),
-              ...(phraseDetail === undefined ? {} : { phraseDetail }),
-              // SEED-ONE-PRESS (2026-11-30 / R4) — the started flags, so the bar can tell an unwritten Seed from a
-              // read one. Built field by field like every other slice: the bar depends on this one key only.
-              ...(view.phrase_started === undefined ? {} : { phrase_started: view.phrase_started })
+              ...(phraseDetail === undefined ? {} : { phraseDetail })
           }
         : undefined;
     const focus = focusView ? directiveFocus(focusView, selection) : undefined;
-    // SEED-ONE-PRESS (2026-11-30) — R4's composer rule. With a phrase's Seed leaf open and that phrase NOT started,
-    // the sentence the Author is here to write is a SEED, and the press that carries it is the Start above. The bar
-    // keeps its shape and its label (it is still the same surface) and steps aside: the field is inert, the send is
-    // inert, and the line under the field says where the Seed goes. It does NOT pretend to send (R2's no fake state):
-    // `send()` refuses on this flag too, so a keyboard Enter cannot reach the loop.
-    const seedPending = focus?.seedPending === true;
-    /** What the inert field says instead of a prompt — it names the control that IS the Seed input. */
-    const seedPlaceholder = 'Write the Seed above and press Start — the Editor starts on it there.';
+    // ALWAYS-ON (2026-12-02) — THE BAR NEVER STANDS DOWN. It used to disable itself on a Seed leaf whose phrase had
+    // not started (SEED-ONE-PRESS / R4) and the shell hid it there (R2b). Both are gone: the directive route requires
+    // only non-blank text, so an Author standing on an unstarted Seed can still talk to the Editor. The only things
+    // that shut the send now are an empty draft and a write already in flight.
     // C4 / W-DESK (2026-11-29) — WITH NO WORKSPACE OPEN THE BAR'S VERB IS ALWAYS "CREATE NEW WORKSPACE", whichever
     // home tab the Author is looking at. The label used to follow `homeTab`, so the Requests tab printed
     // "Directive" over a field whose send opens a workspace (`store.createStory`) — a control labelled as a command
@@ -152,11 +147,9 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
     // placeholder says what to put in it, and with no Story open the line opens one (U-12), so the
     // home copy names that verb rather than the Editor.
     const placeholder = activeStoryId
-        ? seedPending
-            ? seedPlaceholder
-            : focus?.knowledge !== undefined || focus?.genericKnowledgeRequest === true
-              ? focus.placeholder
-              : 'Tell the Editor what to change…'
+        ? focus?.knowledge !== undefined || focus?.genericKnowledgeRequest === true
+            ? focus.placeholder
+            : 'Tell the Editor what to change…'
         : 'Describe the Story you want…';
 
     const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -172,10 +165,9 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
 
     const send = async () => {
         const line = text.trim();
-        // `seedPending` is checked here as well as on the controls: a form submit and Enter both arrive without a
-        // click, and a directive aimed at a phrase that has no Seed yet is a sentence about a row the loop has not
-        // created (R4).
-        if (!line || busy || seedPending) {
+        // An empty draft and an in-flight write are the only refusals: `send()` is reachable from Enter as well as
+        // the button, and neither path may post a blank line or a second directive.
+        if (!line || busy) {
             return;
         }
         // Optimistic clear, but only kept when the write lands: a refused directive keeps its
@@ -302,10 +294,6 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
                     spellCheck={false}
                     placeholder={placeholder}
                     value={text}
-                    // SEED-ONE-PRESS (R4) — the field is inert while the Seed above is still unwritten, and the
-                    // `title` says why in the same words the line below the field uses.
-                    disabled={seedPending}
-                    title={seedPending ? seedPlaceholder : undefined}
                     onChange={handleChange}
                     onKeyDown={handleKeyDown}
                 />
@@ -322,7 +310,7 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
                             ? `Send the ${label} to the Researcher`
                             : 'Send the directive to the Editor'
                     }
-                    disabled={busy || seedPending || text.trim().length === 0}
+                    disabled={busy || text.trim().length === 0}
                 >
                     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                         <path
@@ -336,15 +324,6 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
                     </svg>
                 </button>
             </div>
-            {/* R4 — WHERE THE SEED ACTUALLY GOES. The bar's label already reads "<phrase> → Seed → Editor", which is
-                exactly why an Author standing on an unstarted Seed row typed their premise down HERE: the field and
-                the Start that carries it are above, and this line says so rather than leaving the sentence in the
-                wrong box. */}
-            {seedPending ? (
-                <p className="directive-bar__hint" data-testid="directive-seed-hint">
-                    {`This phrase has no Seed yet: the field above its Start is where you write one, and the Editor begins from that press. This line directs a phrase that already exists.`}
-                </p>
-            ) : null}
         </form>
     );
 }

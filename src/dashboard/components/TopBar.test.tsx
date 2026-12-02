@@ -157,6 +157,14 @@ describe('TopBar — one word, and the dialog behind it (U-3 / U-11)', () => {
         expect(within(dialog).getByTestId('crew-todo-story_2').textContent).toContain(
             'C-4 has failed on chapters 6–9 for 11 rounds'
         );
+        // B4-C1 — A SIGN-OFF IS PER INSTANCE. The to-do names the phrase detail pane where the row's own control
+        // lives (the rail carries no sign-off), and it never tells the Author to "sign off the phase" with no global
+        // accept on the desk (the legacy phase label that used to dead-end here).
+        const signoff = within(dialog).getByTestId('crew-todo-story_1');
+
+        expect(signoff.textContent).toBe('Hollow Seaa phrase instance is ready for sign-off in its pane');
+        expect(signoff.textContent).not.toContain('sign off the phase');
+        expect(signoff.textContent).not.toContain('summary');
     });
 
     it('puts the cord in the dialog and pulls it on every Story that could still be moving (U-3 / P8)', async () => {

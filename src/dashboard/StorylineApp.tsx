@@ -34,7 +34,7 @@ import { StoriesPanel } from './components/StoriesPanel';
 import { StoryOutline } from './components/StoryOutline';
 import { StoryView } from './components/StoryView';
 import { TopBar } from './components/TopBar';
-import { DEFAULT_STORY_SELECTION, isPhraseSeedRef, phraseLandingSelection, phraseSpecFor } from './components/story-nav';
+import { DEFAULT_STORY_SELECTION, phraseLandingSelection, phraseSpecFor } from './components/story-nav';
 import type { StoryPhraseKey, StorySelection } from './components/story-nav';
 import { DashboardContext, defaultDashboardStore, useDashboard, useDashboardStore, type DashboardStore } from './state';
 import { shellActions, storyFrame, storyViewData } from './shell-binding';
@@ -140,6 +140,23 @@ function Shell() {
         setSelection(DEFAULT_STORY_SELECTION);
     }, [activeStoryId]);
 
+    // B4 (2026-12-02) — A DELETED INSTANCE CANNOT STAY THE SELECTED ONE. The rail and the pane both address a row by
+    // its id (`selection.phrase`), and a hard delete removes that row from the instance read. Once the read has
+    // landed without it, the selection falls back to the KIND's own pane (`{panel}` with no phrase) rather than
+    // painting a heading, a title bar and a Seed sentence for a row the server no longer has. Absent rows mean the
+    // read has not landed: the desk then keeps the selection instead of guessing that a row it has not seen is gone.
+    useEffect(() => {
+        if (activeStoryId === null) return;
+        if (selection.phrase === undefined) return;
+
+        const rows = phraseInstances[activeStoryId];
+
+        if (rows === undefined) return;
+        if (rows.some((row) => row.id === selection.phrase)) return;
+
+        setSelection({ panel: selection.panel });
+    }, [activeStoryId, phraseInstances, selection]);
+
     // WORKSPACE SETTINGS (2026-11-30) — THE GEAR'S LANDING, and it is declared AFTER the reset on purpose: effects run
     // in declaration order, so the reset writes the Summary first and this writes the Settings pane last. The pair
     // cannot be folded into one effect (`settingsStoryId` clearing itself would re-run that effect and reset the pane
@@ -226,24 +243,6 @@ function Shell() {
               activeStoryId ? activePhraseIds[activeStoryId] : undefined
           ) as unknown as StoryViewData)
         : undefined;
-    /**
-     * R2b (2026-12-02) — AN UNSTARTED SEED LEAF HAS NO DIRECTIVE BAR.
-     *
-     * The Seed pane itself was reduced to the title, the source picker, the field and one Start. The directive bar
-     * below it still printed the disabled `Seed → Editor` field and its "This phrase has no Seed yet…" hint for the
-     * same unstarted leaf, so the screen contradicted the four-element rule even though the bar was inert.
-     *
-     * THE CONDITION IS DELIBERATELY NARROW:
-     *   - `isPhraseSeedRef(selection.ref)` proves the rail is standing on a Seed child, so every regular pane and
-     *     every group/chapter row keeps its bar;
-     *   - `phrase_started?.[selection.panel] === false` is the projection's explicit "this phrase has not started".
-     *     An ABSENT key is unknown, not false (the same rule `story-nav.selectionFocus` follows), so an older payload
-     *     or a kind the map does not cover keeps the bar rather than hiding a live control.
-     * A STARTED Seed leaf reads `true` and keeps its bar; the HomeDesk and employee-thread branches never consult
-     * this flag and keep theirs unconditionally.
-     */
-    const unstartedSeedLeaf =
-        isPhraseSeedRef(selection.ref) && storyData?.phrase_started?.[selection.panel] === false;
     const now = new Date().toISOString();
     /**
      * WORKSPACE (2026-11-29) — THE FRAME THE OPEN WORKSPACE HAS, and the unread frame when it has none.
@@ -390,10 +389,16 @@ function Shell() {
                                 // S2 (2026-11-29) - "+ phrase" on the rail STARTS AN INSTANCE. The kinds are fixed
                                 // now, and starting a row of one is the only phrase act the rail offers — which is
                                 // also where the Seed choice lives (`StoryOutline.InstanceStartForm`).
-                                // `state.ts:startPhrase` re-reads the instance list through `mutate`'s fan-out, so
-                                // the new row is on the rail in the frame the press landed in.
+                                // `state.ts:submitPhraseSeed` delegates to `startPhrase` and re-reads the instance list through
+                                // `mutate`'s fan-out, so the new row is on the rail in the frame the press landed in.
+                                // B4 — THE RAIL FORM IS A SEED PRESS, so it goes through the COMPOSED verb. For
+                                // everything but the first Summary Seed that verb is `startPhrase` untouched; for
+                                // the first Summary of a name-only workspace it writes `story.idea` first, which is
+                                // the ordering the Engine's Summary Phase 1 needs (`isFirstSummarySeedPress`). A rail
+                                // form that called `startPhrase` directly would mint that Summary over an empty
+                                // premise — the same defect the Seed pane's composed press was built to stop.
                                 onStartPhrase={(key, input) =>
-                                    void store.startPhrase(activeStoryId ?? '', key, input)
+                                    void store.submitPhraseSeed(activeStoryId ?? '', key, input)
                                 }
                                 // WORKSPACE LABEL (2026-11-30) — THE ROW'S OWN NAME. The rail shows the `label` press
                                 // only on a STARTED instance row, and this is the verb behind it:
@@ -418,6 +423,16 @@ function Shell() {
                                 }
                                 onResumePhrase={(phraseId) =>
                                     void store.resumePhrase(activeStoryId ?? '', phraseId)
+                                }
+                                // B4 (2026-12-02) — SIGN OFF AND DELETE ARE NOT RAIL VERBS. The rail mounts no
+                                // press for them; the phrase detail pane's `PhraseInstanceBar` owns both decisions,
+                                // and `shellActions` binds them to the same store verbs when the Author is reading
+                                // the instance. Keeping the rail's props here would be a second, unreachable path.
+                                // B4 — THE START FORM'S CLEAN-VERSION READ. The form asks for one source row's
+                                // versions when the Author picks it; the answer is the select's options, and the
+                                // chosen hash rides the Start body.
+                                onLoadPhraseVersions={(phraseId) =>
+                                    store.loadPhraseVersions(activeStoryId ?? '', phraseId)
                                 }
                                 onStopKnowledge={(kind) =>
                                     void store.stopKnowledge(activeStoryId ?? '', kind)
@@ -472,7 +487,6 @@ function Shell() {
                                     onLoadMore={() => void store.loadMoreAgentThreads(selectedAgent)}
                                 />
                             </div>
-                            <DirectiveBar selection={selection} />
                         </>
                     ) : activeStoryId ? (
                         <>
@@ -519,11 +533,6 @@ function Shell() {
                                     <p className="panel__empty">reading the story…</p>
                                 )}
                             </div>
-                            {/* R2b — an unstarted Seed leaf is the clean four-element form, and the bar's own
-                                disabled `Seed → Editor` field + "no Seed yet" hint were the last remaining text on
-                                that screen. Started Seed receipts and every regular pane keep the bar (see
-                                `unstartedSeedLeaf`). */}
-                            {unstartedSeedLeaf ? null : <DirectiveBar selection={selection} homeTab={homeTab} />}
                         </>
                     ) : (
                         <>
@@ -540,13 +549,23 @@ function Shell() {
                                     this shelf for a decision nobody owes. */}
                                 <HomeDesk tab={homeTab} onTab={setHomeTab} />
                             </div>
-                            {/* U-9 / U-12 — the prompt path is still a CREATE path: one sentence on the home desk
-                                writes the workspace's Seed and opens it (the bar's label says so: "Create New
-                                Workspace"). What the upgrade took away is the OTHER reading of the same press —
-                                that a sentence might also start a phrase — because a phrase waits for a Seed. */}
-                            <DirectiveBar selection={selection} homeTab={homeTab} />
                         </>
                     )}
+                    {/* U-9 / U-12 — THE AUTHOR'S ONE INPUT, AND IT IS NEVER ABSENT. It is mounted ONCE, as the
+                        last child of the story region, after whichever branch above is on screen: the employee
+                        thread, an open Story, or the home desk. Branch-local mounts used to let one branch suppress
+                        the bar (R2b removed it on an unstarted Seed leaf), which left the Author with no way to
+                        talk to the Editor at all. A single mount after the switch makes the invariant structural:
+                        no branch, and no future branch, can hide it.
+
+                        THE PROMPT PATH IS STILL A CREATE PATH: with no Story open, one sentence on the home desk
+                        writes the workspace's Seed and opens it (the label says so: "Create New Workspace"). On a
+                        Story the line is a directive addressed to the Editor, with the refs `directiveFocus`
+                        resolves from the rail's selection — empty refs when the selection addresses no artifact
+                        row (a Seed leaf, a kind landing). The wire accepts that body (the directive route requires
+                        only non-blank text), so a Seed with no Phrase row yet is STILL a reachable conversation:
+                        the Editor may not author the Seed from it, but the channel is live. */}
+                    <DirectiveBar selection={selection} homeTab={homeTab} />
                 </main>
 
                 {/* Region 3 — the GLOBAL AGENTS. The phrase/thread history is not a rail panel:

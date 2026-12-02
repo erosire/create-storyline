@@ -183,6 +183,8 @@ describe('story-nav — the directive bar addresses the Seed the Author is stand
             placeholder: 'what should the Editor do with this Seed?',
             refs: []
         });
+        // ALWAYS-ON — and the Summary seed carries no stand-down field either, on any started state.
+        expect('seedPending' in directiveFocus(view, { panel: 'summary', ref: phraseSeedRef() })).toBe(false);
     });
 
     it('addresses Phrase ②’s own Seed, and does not fall through to the plotline set', () => {
@@ -209,5 +211,17 @@ describe('story-nav — the directive bar addresses the Seed the Author is stand
         expect(directiveFocus(groupedSummary(), { panel: 'summary', ref: 'summary-group:grp-theme' }).refs).toEqual([
             'grp-theme'
         ]);
+
+        // ALWAYS-ON (2026-12-02) — THE STARTED FLAG DOES NOT TOUCH THE COMPOSER. The focus is the SAME object for an
+        // explicitly unstarted phrase, and it has no stand-down field: the bar can always send a directive (R2b/R4's
+        // hide and inert state are gone). The exact key list is the pin, so a reintroduced flag cannot slip past.
+        const startedFocus = directiveFocus(view, { panel: 'plotlines', ref: phraseSeedRef() });
+        const unstarted = { ...view, phrase_started: { summary: true, plotlines: false } };
+        const unstartedFocus = directiveFocus(unstarted, { panel: 'plotlines', ref: phraseSeedRef() });
+
+        expect(unstartedFocus).toEqual(startedFocus);
+        expect('seedPending' in startedFocus).toBe(false);
+        expect(Object.keys(startedFocus)).toEqual(['label', 'target', 'placeholder', 'refs']);
+        expect(Object.keys(unstartedFocus)).toEqual(['label', 'target', 'placeholder', 'refs']);
     });
 });

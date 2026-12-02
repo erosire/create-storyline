@@ -5222,3 +5222,18 @@
 .kn-request-entry--unread {
     color: var(--dim);
 }
+
+/* B4 (2026-12-02) — THE PANE'S PER-INSTANCE ACTION BAR. It sits above the phrase surface, one line: the row's own
+   status badge (signed off / stopped / open) and the two verbs that act on THAT instance. The rail carries the same
+   pair; this is the reading-position copy, so signing the phrase under the cursor never needs a trip back to the rail.
+   It is per INSTANCE, never per phase: nothing here reads `story.phase`, and two instances of one kind are two bars. */
+.sv-phrase-instance-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+}

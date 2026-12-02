@@ -104,13 +104,15 @@ describe('the rail names each instance by its own row (T4 R3)', () => {
     it('names a labeled instance with its label, verbatim, and never with the kind title', () => {
         const { rail } = mount();
 
-        // EXACT, top to bottom. The ordinals come off the wire (`PhraseInstanceRow.label`), untouched: the rail adds
-        // no index, no `Phrase N`, and no rebuilt `<Title> <instance>` string.
+        // EXACT, top to bottom. B4 groups the flat rail by KIND, so the order is the kinds' (Summary → Plotlines →
+        // Narrative) and within a kind the rows' own wire order. The ordinals come off the wire
+        // (`PhraseInstanceRow.label`), untouched: the rail adds no index, no `Phrase N`, and no rebuilt
+        // `<Title> <instance>` string.
         expect(railRowLabels(rail)).toEqual([
             'Summary 1',
+            'Summary 2',
             'Plotlines 1',
             'Plotlines 2',
-            'Summary 2',
             'Plotlines 3',
             'narrative'
         ]);

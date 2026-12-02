@@ -82,7 +82,10 @@ function harness(
                 source: 'compiled',
                 seed_chars: 67,
                 seed_head: 'A smuggler pays the tide to cross the salt road, and the road collects.',
-                started: { id: 'start_1', at: '2026-11-09T12:00:00.000Z' },
+                instance: 1,
+                parent_phrase_id: null,
+                seed_from_vector_hash: null,
+                started: true,
                 // R11 / T1 — the pointer fields are part of the receipt the store commits from, and the route now
                 // answers them by DOING the phase move: this fake's book has an unsigned Summary, and the press
                 // signs that phase off, ends its crew and moves the pointer in the same act

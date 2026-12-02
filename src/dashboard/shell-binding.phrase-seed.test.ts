@@ -28,6 +28,8 @@ import {
     type StoryPatch
 } from './api';
 import { fakeHarness, phraseDetailView, storyRow, storyView } from './testing/shell-fakes';
+import { PHRASE_INSTANCE_ROWS } from './testing/product-values';
+import { fixturePhraseVersions } from './testing/story-fixtures';
 
 const SEED = 'a lighthouse keeper answers a ship that sank forty years ago';
 
@@ -48,7 +50,10 @@ function startAnswer(storyId: string, key: string): PhraseStartResult {
         source: 'custom',
         seed_chars: SEED.length,
         seed_head: SEED,
-        started: { phrase_id: 'ph_summary_1', key, started_at: '2026-11-09T10:00:00.000Z' },
+        instance: 1,
+        parent_phrase_id: null,
+        seed_from_vector_hash: null,
+        started: true,
         phase_opened: true,
         phase_open_reason: '',
         // The receipt carries the phrase's own read in the `PhraseDetailView` shape (`api.ts:PhraseStartResult.view`),
@@ -96,7 +101,18 @@ async function bound(options: { failPatch?: boolean; failStart?: boolean } = {})
             }
 
             return startAnswer(storyId, key);
-        })
+        }),
+        // B4 — the per-instance pair and the version read. Each answers the shape the route answers, so the binding's
+        // argument resolution is what these cases read, not a store path.
+        signOffPhrase: vi.fn(async (_storyId: string, phraseId: string): Promise<PhraseInstanceRow> => ({
+            ...PHRASE_INSTANCE_ROWS[1]!,
+            id: phraseId,
+            signed_off: true,
+            signed_off_at: '2026-11-09T10:00:00.000Z',
+            signed_off_by: 'author'
+        })),
+        deletePhraseInstance: vi.fn(async (_storyId: string, phraseId: string) => ({ deleted: phraseId })),
+        getPhraseVersions: vi.fn(async (_storyId: string, phraseId: string) => fixturePhraseVersions(phraseId))
     };
 
     const { client, store } = fakeHarness([storyRow('story_1', { phase: 'summary' })], [], overrides);
@@ -191,6 +207,85 @@ describe('shell-binding — the Seed leaf submits to the composed verb (R2)', ()
         expect(order).toEqual(['patch']);
         expect(callsOf(client, 'startPhrase')).toEqual([]);
         expect(opened).toEqual([]);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// B4 (2026-12-02) — THE PER-INSTANCE BINDS: sign off, hard delete, and the clean-version read.
+//
+// Each verb takes the pinned `(storyId, phraseId)` shape from the panes and the local `(phraseId)` shape from a
+// host-bound control. The binding's ONE job is to resolve both onto the store's `(storyId, phraseId)` call and to
+// refuse a phrase-less call by NAME — `POST …/undefined/signoff` is the 404 the desk must never dial.
+// ---------------------------------------------------------------------------
+describe('shell-binding — the per-instance sign-off, delete and clean-version read (B4)', () => {
+    it('resolves both sign-off shapes onto the same row-addressed route call', async () => {
+        const { client, actions } = await bound();
+
+        const row = await actions.signOffPhrase?.('story_1', 'ph_plotlines_1');
+
+        expect(callsOf(client, 'signOffPhrase')).toEqual([['story_1', 'ph_plotlines_1']]);
+        expect(row?.id).toBe('ph_plotlines_1');
+        expect(row?.signed_off).toBe(true);
+
+        // The local shape: the shell's Story is the scope (D-29), so ONE argument is the row, not a Story id.
+        const again = await actions.signOffPhrase?.('ph_plotlines_2');
+
+        expect(again?.id).toBe('ph_plotlines_2');
+        expect(callsOf(client, 'signOffPhrase')).toEqual([
+            ['story_1', 'ph_plotlines_1'],
+            ['story_1', 'ph_plotlines_2']
+        ]);
+    });
+
+    it('resolves both delete shapes, and never sends a bare id as a Story address', async () => {
+        const { client, actions } = await bound();
+
+        expect(await actions.deletePhraseInstance?.('story_1', 'ph_plotlines_1')).toEqual({
+            deleted: 'ph_plotlines_1'
+        });
+        expect(await actions.deletePhraseInstance?.('ph_plotlines_2')).toEqual({ deleted: 'ph_plotlines_2' });
+        expect(callsOf(client, 'deletePhraseInstance')).toEqual([
+            ['story_1', 'ph_plotlines_1'],
+            ['story_1', 'ph_plotlines_2']
+        ]);
+    });
+
+    it('names the missing row on a sign-off or delete rather than dialling /undefined', async () => {
+        const { client, actions } = await bound();
+
+        await expect(actions.signOffPhrase?.()).rejects.toThrow(
+            'signOffPhrase was called without the phrase row the route needs'
+        );
+        await expect(actions.deletePhraseInstance?.()).rejects.toThrow(
+            'deletePhraseInstance was called without the phrase row the route needs'
+        );
+        expect(callsOf(client, 'signOffPhrase')).toEqual([]);
+        expect(callsOf(client, 'deletePhraseInstance')).toEqual([]);
+    });
+
+    it('reads the versions of the named ROW in both shapes, and opens nothing', async () => {
+        const { client, opened, actions } = await bound();
+
+        expect(await actions.loadPhraseVersions?.('story_1', 'ph_summary_1')).toEqual(
+            fixturePhraseVersions('ph_summary_1')
+        );
+        expect(await actions.loadPhraseVersions?.('ph_summary_2')).toEqual(fixturePhraseVersions('ph_summary_2'));
+        expect(callsOf(client, 'getPhraseVersions')).toEqual([
+            ['story_1', 'ph_summary_1'],
+            ['story_1', 'ph_summary_2']
+        ]);
+        // A read is not a press: no landing, no instance.
+        expect(opened).toEqual([]);
+        expect(callsOf(client, 'startPhrase')).toEqual([]);
+    });
+
+    it('refuses a versions call that names no row', async () => {
+        const { client, actions } = await bound();
+
+        await expect(actions.loadPhraseVersions?.()).rejects.toThrow(
+            'loadPhraseVersions was called without the phrase row the route needs'
+        );
+        expect(callsOf(client, 'getPhraseVersions')).toEqual([]);
     });
 });
 

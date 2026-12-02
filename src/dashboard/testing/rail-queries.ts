@@ -57,7 +57,37 @@ export function railRowLabels(rail: Rail): string[] {
     return Array.from(rail.querySelectorAll<HTMLElement>('.outline-item--phrase')).map(rowLabel);
 }
 
-/** The rail row's nesting depth, as the rail drew it: 0 for a root, 1 for a phrase seeded from it. */
-export function railRowDepth(rail: Rail, label: string): string | null {
-    return railPhraseRow(rail, label).closest('.outline-phase')?.getAttribute('data-depth') ?? null;
+/**
+ * B4 (2026-12-02) — WHICH KIND SECTION a row sits in, read off the enclosing `.outline-kind` group's test id:
+ * `outline-kind-summary`, `outline-kind-plotlines`, `outline-kind-narrative`.
+ *
+ * The old helper read a `data-depth` the flat rail no longer paints. Nesting was the S2 model; B4's rail is flat and
+ * grouped by kind, so "where is this row?" is a section question, not a depth number. A row outside any group
+ * answers `null` — which is what a test should assert for a heading or a knowledge row.
+ */
+export function railRowGroup(rail: Rail, label: string): string | null {
+    const button = railPhraseRow(rail, label);
+    // `railPhraseRow` answers the row's BUTTON; the `<li>` that sits in the rail's `<ol>` is the sibling the group
+    // question is about. The group itself is the nearest kind heading: the rail's `<ol>` may only hold `<li>`
+    // children, so the heading is its own `<li>` and its rows follow it rather than nesting inside it.
+    // `closest` still answers first for any future markup that nests rows, so both shapes read the same way.
+    const row = button.closest('li.outline-phase') ?? button;
+    const nested = row.closest('.outline-kind');
+
+    if (nested !== null) return nested.getAttribute('data-testid') ?? null;
+
+    let sibling: Element | null = row;
+
+    while ((sibling = sibling.previousElementSibling) !== null) {
+        if (sibling.classList.contains('outline-kind')) return sibling.getAttribute('data-testid') ?? null;
+    }
+
+    return null;
+}
+
+/** The kind sections the rail paints, top to bottom (`outline-kind-summary`, …). */
+export function railKindGroups(rail: Rail): string[] {
+    return Array.from(rail.querySelectorAll<HTMLElement>('.outline-kind')).map(
+        (group) => group.getAttribute('data-testid') ?? ''
+    );
 }

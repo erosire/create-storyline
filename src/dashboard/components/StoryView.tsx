@@ -34,9 +34,11 @@ import { CompletionPrompt } from './CompletionPrompt';
 import { GoalPanel } from './GoalPanel';
 import { PlotlineChapters } from './PlotlineChapters';
 import { PlotlinesPane } from './PlotlinesPane';
+// B4 — the Summary's DOOR to a new Plotlines instance: it navigates to the Seed pane's source/version start surface
+// instead of firing the retired hardcoded `{source:'compiled'}` press.
+import { PlotlinesHandoff } from './PlotlinesHandoff';
 // T-W4 — Phrase ②'s surface (the brief, the chapter entries and the entry pane) and the Summary column's handoff card.
 import { PlotlinesEntryPane, PlotlinesOverviewPane } from './PlotlinesPhrasePane';
-import { PlotlinesHandoff } from './PlotlinesHandoff';
 // U-25 — a phrase's OWN Seed pane (the text it was copied from), for the rail's Seed child.
 import { PhraseSeedPane } from './PhraseSeedPane';
 // T6 (2026-11-28) — PHRASE ③'s surface: the chapter PROSE entries, and the card that opens the phrase.
@@ -45,7 +47,7 @@ import { StalledReview } from './story-stalled-review';
 import { SummaryGroupPane } from './SummaryGroupPane';
 import { SummaryOverviewPane } from './SummaryOverviewPane';
 import { SummaryPane } from './SummaryPane';
-import { PhaseControls } from './story-phase-controls';
+import { PhraseInstanceBar } from './PhraseInstanceBar';
 import { PhraseFindings, SettingsPane } from './story-folders';
 import {
     ALL_STORY_PHRASES,
@@ -53,6 +55,7 @@ import {
     crewPhraseMarks,
     DEFAULT_STORY_SELECTION,
     isPhraseSeedRef,
+    phraseSeedRef,
     // T6 — Phrase ③'s ref resolution, the twin of `plotlineGroupFocus` below: the rail's `narrative-group:<uuid>`
     // addresses one prose entry, and a ref that names no live row falls back to the phrase's overview.
     narrativeGroupFocus,
@@ -81,6 +84,9 @@ import {
     // row, or `undefined` when the desk has no instance read. The chapter panes take it as a prop so their findings
     // rows follow the rail row the Author clicked (`story-contract.findingsForPhraseInstance`).
     focusedPhraseInstanceId,
+    // B4 (2026-12-02) — the row the per-instance action bar addresses. The selection's `phrase` wins; a kind-level
+    // selection falls back to the frame's focused row, so the bar never invents a row the frame does not carry.
+    phraseInstanceById,
     // T-W4 — the phrase question and the phrase-swap view: the route picks the surface from the Setting, and the
     // shared entry components read the phrase slot, so Phrase ② renders through the swapped view.
     isPlotlinesGroups,
@@ -95,7 +101,6 @@ import {
     narrativeSurfaceView,
     isLiveRun,
     backtrackStatement,
-    lockCheck,
     runsStoppedByPause,
     selectedSummaryRevision,
     storyStatusLabel
@@ -151,39 +156,29 @@ function statusClass(status: string, pendingKind: string): string {
  * THE OUTPUT IS UNCHANGED for the classic Chapters pane: this returns a fragment, so the DOM the pane's pinned
  * tests address is byte-for-byte the tree that used to be written inline.
  */
-function PhaseThreeControls({
+function CompletionControl({
     view,
     actions,
-    lock,
     ledgerState
 }: {
     view: StoryViewData;
     actions: StoryActions;
-    lock: ReturnType<typeof lockCheck>;
     ledgerState?: string;
 }) {
     const { story } = view;
 
-    return (
-        <>
-            {story.phase === 'chapters' && view.completion_preview && story.status !== 'completed' ? (
-                <CompletionPrompt
-                    preview={view.completion_preview}
-                    story={story}
-                    ledgerState={ledgerState}
-                    onAccept={
-                        actions.acceptCompletion ? (storyId) => void actions.acceptCompletion?.(storyId) : undefined
-                    }
-                />
-            ) : null}
-            {story.phase === 'chapters' && !view.completion_preview ? (
-                <PhaseControls view={view} actions={actions} lock={lock} />
-            ) : null}
-            {story.status === 'completed' ? (
-                <PhaseControls view={view} actions={actions} lock={lock} showLock={false} />
-            ) : null}
-        </>
-    );
+    // B4 (2026-12-02) — COMPLETION IS THE WHOLE WORKSPACE'S, and it is the ONLY thing this fragment still holds.
+    // The phase-gated `PhaseControls` block that used to share it is gone: a phrase is signed off per instance, and
+    // `story.phase` may not decide whether a sign-off control is visible. The prompt itself stays gated on the
+    // server's PROPOSAL (`completion_preview`) and on the book not being completed already — neither is a phase gate.
+    return view.completion_preview !== null && story.status !== 'completed' ? (
+        <CompletionPrompt
+            preview={view.completion_preview}
+            story={story}
+            ledgerState={ledgerState}
+            onAccept={actions.acceptCompletion ? (storyId) => void actions.acceptCompletion?.(storyId) : undefined}
+        />
+    ) : null;
 }
 
 export interface StoryViewProps {
@@ -255,7 +250,6 @@ export function StoryView({
     // T4 — the catalog rides the call so a run dispatched on a CUSTOM phrase prints that row's title; without
     // the read `crewPhraseMarks` prints the key, never a guess at one of the preset words.
     const crewMarks = crewPhraseMarks(view.runs, phrases);
-    const lock = lockCheck(view);
 
     const summaryUnit = summaryRevisionUnit(view);
     const recommended = recommendedRevisionId(summaryUnit);
@@ -354,6 +348,20 @@ export function StoryView({
     // already carries that group's own text, locks and findings, and repeating the phrase's whole criteria list
     // under every Premise/Promise/Theme turns a section the Author opened into a second copy of the phrase page.
     const phraseRequirementsPane = activePhraseSpec !== undefined && !seedOpen && active.ref === undefined;
+    // B4 — THE INSTANCE THE PANE'S ACTION BAR ADDRESSES. `selection.phrase` is the row the rail press named; with
+    // no row addressed (a kind-level landing) the frame's focused row of that kind is the one on screen. Absent means
+    // no `PhraseInstanceRow` — a kind placeholder, a read still out, or a knowledge panel — and the bar renders
+    // nothing rather than offering a sign-off for a row that does not exist.
+    const selectedPhraseRowId = (active.phrase ?? '').trim();
+    const instanceBarRow =
+        activePhraseSpec === undefined || seedOpen
+            ? undefined
+            : phraseInstanceById(
+                  view.phraseInstances,
+                  selectedPhraseRowId.length > 0
+                      ? selectedPhraseRowId
+                      : focusedPhraseInstanceId(view, active.panel)
+              );
 
     return (
         <div className="sv-story">
@@ -419,6 +427,14 @@ export function StoryView({
                             phrase={seedPhrase}
                         />
                     </>
+                )}
+
+                {/* B4 — THE PANE'S OWN SIGN-OFF / DELETE. The phrase detail pane is where both decisions live now:
+                    this is the surface the Author is reading, and signing or discarding the phrase under the cursor
+                    never requires finding its rail row again (the rail renders neither verb). It is per INSTANCE
+                    (`instanceBarRow`), not per phase. */}
+                {instanceBarRow === undefined ? null : (
+                    <PhraseInstanceBar storyId={story.id} row={instanceBarRow} actions={actions} />
                 )}
 
                 {active.panel === 'summary' && !seedOpen ? (
@@ -517,22 +533,20 @@ export function StoryView({
                             group), which is what keeps the button from claiming a five-group Overview is ready when
                             two groups are empty (U5). The round verb inside the block is dropped for grouped books
                             in `story-phase-controls`. */}
-                        {story.phase === 'summary' && revisionFocus === undefined && groupFocus === undefined ? (
-                            <PhaseControls view={view} actions={actions} lock={lock} />
-                        ) : null}
-
-                        {/* T-W4 — THE HANDOFF, R5's step ②, and it lives on the MAIN Summary item for one reason:
-                            the text it copies is the Summary. The gate is the same one the phase controls use
-                            (`revisionFocus === undefined && groupFocus === undefined` IS "the main Summary item"),
-                            so a Revision pane or a group pane never grows a second copy of the verb. It renders
-                            while the phrase has NOT started (the button, or the sentence saying why not) and as the
-                            receipt afterwards, so the Author who starts the phrase from here sees the copied Seed
-                            and the way into Plotlines without losing the frame they pressed in.
-                            It is NOT gated on `story.phase === 'summary'`: the compiled Summary stays the phrase's
-                            Seed after phase ① signs off, and an Author who reaches the Summary late still has to be
-                            able to start the next phrase. */}
-                        {revisionFocus === undefined && groupFocus === undefined ? (
-                            <PlotlinesHandoff view={view} actions={actions} />
+                        {/* B4 (2026-12-02) — THE SUMMARY'S HANDOFF IS A DOOR, NOT A START. The old card fired the
+                            hardcoded `{source:'compiled'}` press, bypassing any source/version choice. `PlotlinesHandoff`
+                            now navigates to the Plotlines Seed pane, whose primary path is exactly that choice; the rail's
+                            `+` beside Plotlines opens the same choice as a new-instance form. */}
+                        {revisionFocus === undefined &&
+                        groupFocus === undefined &&
+                        // Only the FRESH frame has a Seed pane for a not-yet-started Plotlines. Once any Plotlines
+                        // instance exists the rail's + beside the Plotlines heading is the start surface for another
+                        // one, and sending the Author to an existing instance's receipt would be the wrong promise.
+                        !(view.phraseInstances ?? []).some((row) => row.key === 'plotlines') ? (
+                            <PlotlinesHandoff
+                                view={view}
+                                onOpenSeed={onSelect === undefined ? undefined : () => onSelect({ panel: 'plotlines', ref: phraseSeedRef() })}
+                            />
                         ) : null}
                     </div>
                 ) : null}
@@ -631,21 +645,6 @@ export function StoryView({
                         ) : (
                             <PlotlinesPane view={view} selectedRef={active.ref} />
                         )}
-                        {story.phase === 'plotlines' || story.plotlines_locked ? (
-                            <PhaseControls
-                                view={view}
-                                actions={actions}
-                                lock={lock}
-                                showLock={story.phase === 'plotlines'}
-                                // T6 (2026-11-28) — THIS pane is the one that pressed the phase-② accept, so this
-                                // pane is the one that reports its receipt. It has to be named: the accept moves the
-                                // loop's pointer to phase 3, so on the frame the receipt describes `lock.phase` is
-                                // already `chapters`, and a notice gated on the current phase would have nowhere to
-                                // print (see `PhaseControlsProps.acceptPhase`). The phase-③ panes keep the default, so
-                                // a plotlines receipt never prints twice on the same Story.
-                                acceptPhase="plotlines"
-                            />
-                        ) : null}
                     </>
                 ) : null}
 
@@ -672,10 +671,10 @@ export function StoryView({
                             title={phrasePaneTitle(view, 'narrative')}
                             onlyChapterRef={active.ref}
                         />
-                        {/* T6 — the close-out half moved into `PhaseThreeControls`, because phase 3 gained a second
-                            surface and the conditions are the PHASE's, not the pane's. The rendered tree here is the
-                            same fragment in the same order. */}
-                        <PhaseThreeControls view={view} actions={actions} lock={lock} ledgerState={ledgerState} />
+                        {/* B4 — the close-out is the WHOLE-WORKSPACE completion prompt, shared by both phase-③
+                            surfaces. It is not a phrase sign-off: the phrase's own Sign off lives in the instance
+                            bar above (the rail renders no sign-off control). */}
+                        <CompletionControl view={view} actions={actions} ledgerState={ledgerState} />
                     </>
                 ) : null}
 
@@ -711,7 +710,7 @@ export function StoryView({
                                 title={phrasePaneTitle(view, 'narrative')}
                                 onlyChapterRef={active.ref}
                             />
-                            <PhaseThreeControls view={view} actions={actions} lock={lock} ledgerState={ledgerState} />
+                            <CompletionControl view={view} actions={actions} ledgerState={ledgerState} />
                         </>
                     ) : (
                         <>
@@ -739,7 +738,7 @@ export function StoryView({
                                 completion prompt and the accept belong here — an Author standing on the chapter prose
                                 is standing on the last phase of the loop, and a desk that hid the control until they
                                 found the classic pane would read as a book that never finishes. */}
-                            <PhaseThreeControls view={view} actions={actions} lock={lock} ledgerState={ledgerState} />
+                            <CompletionControl view={view} actions={actions} ledgerState={ledgerState} />
                         </>
                     )
                 ) : null}

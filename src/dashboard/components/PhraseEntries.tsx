@@ -265,14 +265,15 @@ export const NARRATIVE_SURFACE: PhraseSurface = {
     entries: 'chapters',
     // T6 — the surface's model question and its own legacy line (see `PhraseSurface.isEntryModel`).
     isEntryModel: isNarrativeGroups,
+    // B4-C1 (2026-12-02) — no "phase 3" pointer language: the lane is a SURFACE fact, not a loop location.
     legacyLine:
-        'This Story has no Narrative phrase to open: its phase 3 is the classic chapter lane, and those records are the Chapters pane (L-25a).',
+        'This Story has no Narrative phrase to open: its chapter work stays the classic chapter lane, and those records are the Chapters pane (L-25a).',
     // R2 again, in prose words: the route refuses an empty `content`, and the pane's textarea starts EMPTY
     // (R-T2/F6 — the reading copy is already on screen, so pre-filling it would read the chapter twice).
     emptyWriteLine:
         'Write the new prose above first — the route refuses an empty chapter text (R2), so there is nothing to send yet.',
     pendingLine:
-        'This Narrative phrase is written as one chapter entry per chapter of the Plotlines seed. Their prose arrives with the phrase read.',
+        'This Narrative phrase is written as one chapter entry per chapter the Seed this Narrative copied declares. Their prose arrives with the phrase read.',
     failureLine: 'The Narrative chapter rows could not be read:',
     failureNotice:
         'This Story has started Narrative on the chapter-prose pipeline, so its chapters exist — the read that lists them failed. Nothing here is a verdict about the prose; reload the Story to read the chapters again.',

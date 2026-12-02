@@ -170,15 +170,15 @@ export interface StoryRow {
  * notice at all — the reason is there to tell "I just started it" from "it was already started", not to report a
  * no-op.
  *
- * THE DESK RENDERS IT, since 2026-11-28 (T4). Two surfaces read this object rather than ignoring it:
+ * THE DESK RENDERS IT, since 2026-11-28 (T4). The surviving reader is the landing proof:
  *   - `shell-binding.ts:lockPhase` → `story-nav.ts:phraseLandingSelection` takes the receipt as the SECOND proof
  *     that Phrase ② opened, so the desk follows the book into Phrase ② even when the projection re-read has not
  *     caught up with the commit that started it — which is what the Author means by "the accept seems to do
- *     nothing";
- *   - `story-contract.ts:phaseLockReceiptNotice` → `story-phase-controls.tsx` prints the receipt under the Accept
- *     button whenever it says Phrase ② did NOT open: the route's own `phrase_start_reason`, beside what the accept
- *     DID do (`voided_findings`, `wontfixed_tasks`, `deleted_ideas`), so a successful accept that started nothing
- *     is never a silent stay.
+ *     nothing".
+ *
+ * THE RETIRED UNDER-CONTROL RECEIPT (B4-C1, 2026-12-02). The desk used to print a `phaseLockReceiptNotice`
+ * paragraph under the phase Accept; that control is gone with the phase coupling, and the copy it carried named
+ * buttons that no longer exist, so both the paragraph and its writer were deleted.
  *
  * The confirm line still counts the leftovers off the desk's own phrase read (`summaryAcceptLeftovers`) — that is
  * the BEFORE-click promise; this receipt is the AFTER-click answer the promise is checked against.
@@ -964,6 +964,43 @@ export interface PhraseVectorRow {
     unselectable_reason?: string;
 }
 
+/**
+ * B4 (2026-12-02) — ONE SELECTABLE CLEAN COMPILED VERSION of a phrase instance.
+ *
+ * WHY THIS IS NOT `PhraseVectorRow`. That row describes a Summary COMBINATION (five group revisions) and its
+ * `selectable` is a judgement about a choose. A phrase's Seed may now be taken from ANY started phrase, and the
+ * route `GET /stories/:id/phrases/:phraseId/versions` answers the clean versions that phrase hands on — newest
+ * first, only the ones the Author may choose. The two reads share the hash vocabulary and nothing else, so the
+ * wire shape is spelled out rather than borrowed (`selectable: true` here is the route's filter, not a flag the
+ * desk has to evaluate).
+ */
+export interface PhraseCleanVersion {
+    /** The combination identity — what `startPhrase`'s `from_vector_hash` names. */
+    vector_hash: string;
+    /** The server-composed pick-list label; render it verbatim. */
+    label: string;
+    /** When the version came to exist; the route answers newest first, and the desk does not re-sort. */
+    created_at: string;
+    /** The Reader scored this version, rather than merely one like it. */
+    scored: boolean;
+    /** An unresolved issue scopes to it. */
+    issues_open: boolean;
+    /** The version the Author already chose. At most one per list. */
+    chosen: boolean;
+    /** Always true: the route only lists versions a Start may name. */
+    selectable: true;
+    /** The whole text the Start copies when this version is chosen. */
+    text: string;
+    /** `text.slice(0, 240)` — the route's preview, for a surface that has no room for the whole text. */
+    preview: string;
+}
+
+/** `GET /stories/:id/phrases/:phraseId/versions` — the phrase plus its selectable clean versions, newest first. */
+export interface PhraseVersionsResult {
+    phrase_id: string;
+    versions: PhraseCleanVersion[];
+}
+
 /** The whole group surface for one Story — the one read the Summary rail and its panes render (R6). */
 export interface PhraseView {
     story_id: string;
@@ -1247,11 +1284,24 @@ export interface PhraseDetailView extends Omit<PhraseView, 'mode' | 'review'> {
  * the client advertises and the server never reads is the arm that looks supported and is not, so it is removed
  * rather than marked: the clean-combination choice lives on the Reviewed-Summary choose
  * (`PhraseReviewedChooseInput.vector_hash`), where the route does read it.
+ *
+ * B4 (2026-12-02) — `from_vector_hash` IS THE ONE THE ROUTE DOES READ NOW, and it belongs to the phrase arm alone.
+ * The B1 route grew `{source:'phrase', from_phrase_id, from_vector_hash}` so the Author chooses a SPECIFIC clean
+ * compiled version of the source instance rather than "whatever that phrase compiles right now". It is valid ONLY
+ * with `source:'phrase'`; the body builder below sends it with that arm and no other, because a `compiled` or
+ * `custom` body carrying a third phrase's hash would be the route guessing which of the arms was meant.
  */
 export interface PhraseStartInput {
     source?: 'compiled' | 'custom' | 'phrase';
     /** The instance whose compiled result becomes this phrase's Seed (`PhraseInstanceRow.id`). */
     from_phrase_id?: string;
+    /**
+     * B4 — WHICH clean compiled version of `from_phrase_id` is copied (`PhraseCleanVersion.vector_hash`).
+     *
+     * Optional: an older pick or a source with a single implicit result sends no hash and the route copies the
+     * instance's current compiled result. When present it travels ONLY with `source:'phrase'` (see above).
+     */
+    from_vector_hash?: string;
     text?: string;
     /**
      * WORKSPACE LABEL (2026-11-30) — the Author's OWN name for the row being started, sent once at the Start.
@@ -1369,19 +1419,16 @@ export interface PhraseInstanceRow {
 }
 
 /**
- * What the start verb answers — a receipt, and a report of writes that happened in SEVERAL commits.
+ * What the start verb answers — the receipt of ONE new phrase instance.
  *
  * `seed_head`/`seed_chars` are read back off the phrase row AFTER the commit (the projection's own fields), so the
  * receipt and the rail cannot disagree about what was copied. `view` is the refreshed `PhraseDetailView`, which is
- * what the store commits; the desk re-reads nothing by hand.
+ * what the store commits; the desk re-reads nothing by hand. `instance`, `parent_phrase_id` and
+ * `seed_from_vector_hash` name the row that was minted and the lineage edge it carries, so a rail can focus the new
+ * instance without waiting for the list read.
  *
- * T1 (2026-11-28) corrected a sentence this type used to carry: the verb is not "one write". Its commits, in the
- * order the Author experienced them, are the phrase row (`phrase_start`), then — for a phrase that enters a phase
- * — the sign-off of the unsigned phase below it (`lock_phase`, the accept's writes without the accept's gates),
- * then the pointer (`open_plotlines_phase`) when the lock did not already move it, and the crew sweep runs after
- * whichever write stopped Phase ① being the book's work. `phase_opened` / `phase_open_reason` below are how the
- * receipt reports the phase half, and `routes.ts:2222` reaches them from ONE place, so the compiled and custom
- * arms answer the same shape and say the same thing about the phase they just locked.
+ * B4 (2026-12-02) — THE PHASE HALF IS A LEGACY REPORT. A Start no longer signs off a phase or moves the pointer,
+ * so `phase_opened` is `false` on every new receipt and `phase_opened:false` is the ordinary answer, not a no-op.
  */
 export interface PhraseStartResult {
     story_id: string;
@@ -1389,35 +1436,31 @@ export interface PhraseStartResult {
     key: string;
     /** Which arm actually supplied the Seed — the route echoes the resolved source, not the request. */
     source: 'compiled' | 'custom' | 'phrase';
+    /** The per-Story, per-kind ordinal of the NEW row (the receipt names the instance it minted). */
+    instance: number;
+    /** The instance this one was seeded from, or `null` when the Seed came from outside the tree. */
+    parent_phrase_id: string | null;
+    /** Which clean compiled combination of the parent was copied, or `null` for the other arms. */
+    seed_from_vector_hash: string | null;
     seed_chars: number;
     seed_head: string;
-    /** The domain's own start record (the journal line), so the rail's tick has a source row. */
-    started: unknown;
     /**
-     * R11 / T1 — TRUE WHEN THIS PRESS LEFT THE BOOK IN THE PHASE THE PHRASE OWNS, i.e. phase `plotlines` for a
-     * Phrase ② start. It is the ORDINARY answer, and it does not wait for the Accept: `routes.ts` feeds every
-     * successful start through `:lockAndOpenPhaseOnStart`, which calls `loop/engine.ts:signOffPhase` on the
-     * earliest unsigned phase below this phrase's own (`loop/phase-transition.ts:phasesBelow`), and that write is
-     * `lockWrites` + `acceptSummaryLeftovers` + the pointer step — the Accept's writes, without L-7a's tray gate
-     * or U-16's Goal gate — followed by `:killPhaseRuns`, which aborts every live run whose lane is the phase
-     * being left. So the crew moves WITH the start on a book whose Summary was never accepted, and pressing Start
-     * is equivalent to accepting the Summary for everything the lock does.
+     * B4 (2026-12-02) — THE START LANDED. A BOOLEAN, because a phrase starts independently now: the receipt
+     * no longer carries the journal row (nothing in the desk reads it), and the field the desk needs is whether
+     * the new instance exists. It is always `true` on a 2xx; a refusal is a non-2xx and never reaches this type.
+     */
+    started: boolean;
+    /**
+     * B4 — STARTING A PHRASE NO LONGER MOVES THE LOOP'S POINTER, so this is `false` on every new receipt.
      *
-     * `false` survives, and each `false` is a specific state rather than a wait: the Story is ALREADY at or past
-     * the phase (the Accept moved it, or a hand-Start in the same book did), the phrase kind owns no phase of its
-     * own (R1 catalog data), or the pointer write failed after the phrase row committed. `phase_open_reason` is
-     * the sentence that says which. None of them is a failure of the start: the phrase started in every case, so
-     * the desk must not render this as an error strip. Pinned field-for-field by `server/api/contract.test.ts`
-     * and arm-for-arm by `server/api/phrase-start-routes.test.ts`.
+     * THE OLD MEANING IS RETIRED. Through T1 a start signed off the unsigned phase below its phrase
+     * (`routes.ts:lockAndOpenPhaseOnStart` → `loop/engine.ts:signOffPhase`) and this field said whether that
+     * happened. B4 removes the coupling: phrases are independent instances, a Start stops nothing and signs
+     * nothing off, and `/lock` remains the only legacy phase accept. A desk must therefore treat
+     * `phase_opened:false` as the ORDINARY answer — never as a no-op or a failure of the Start.
      */
     phase_opened: boolean;
-    /**
-     * R11 / T1 — `''` when `phase_opened` is true; otherwise the sentence to print UNDER A SUCCESSFUL START,
-     * naming which no-move state this is (the phase is already current — the sentence names `POST /stories/:id/lock`
-     * as the verb that moved it — the phrase owns no phase, or the pointer write failed). The start succeeded in
-     * every case: a pointer the start could not move is reported, never rewound. The desk reads the field and
-     * prints nothing yet; §18.11's OPEN bullet records that.
-     */
+    /** The reason no phase moved: the route's own sentence for the legacy phase model (not an error strip). */
     phase_open_reason: string;
     view: PhraseDetailView;
 }
@@ -2611,32 +2654,25 @@ export interface ApiClient {
      */
     getPhraseDetail(storyId: string, key: string, options?: { phraseId?: string }): Promise<PhraseDetailView>;
     /**
-     * T-W4 — the Author STARTS an on-demand phrase: `POST /stories/:id/phrases/:key/start` (R5 / D-76).
+     * T-W4 — the Author STARTS a phrase instance: `POST /stories/:id/phrases/:key/start` (R5 / D-76).
      *
-     * ONE START PER PHRASE, and the route refuses a second one with a 409: the copied Seed is the text every entry,
-     * revision and claim key was written against, so a new Seed means a new phrase, not a re-start. A `'compiled'`
-     * start (the default, and what an absent body means) copies the same text `StoryView.summary_compiled` is
-     * computed from — the button and the route cannot disagree about whether there is anything to copy.
+     * B4 (2026-12-02) — EVERY PRESS MINTS A NEW INSTANCE. A phrase is a family of independent rows now, so the
+     * route no longer refuses a second start: each press writes one new instance whose Seed is copied once (D-72)
+     * and never rewritten. `input.source` names where that Seed comes from — `'compiled'` (the default, and what an
+     * absent body means), `'custom'` text, or `'phrase'` with a `from_phrase_id` and the `from_vector_hash` of the
+     * clean version the Author picked.
      *
-     * THE PRESS IS ALSO THE SIGN-OFF (T1 / R-T1b, 2026-11-28), AND BOTH ARMS DO IT. `routes.ts` hands every
-     * successful start to `:lockAndOpenPhaseOnStart`, which signs the earliest unsigned phase below the phrase's
-     * own (`loop/phase-transition.ts:phasesBelow`) through `loop/engine.ts:signOffPhase` — `lockWrites` and
-     * `acceptSummaryLeftovers`, so the lock flag, its mirrors, the emptied Ideas tray, the voided findings and the
-     * `wontfix` tasks — then aborts every run still working that phase (`:killPhaseRuns`, killed through the
-     * executor with reason `'phase'`, so the row closes through its own teardown), then moves the loop's pointer.
-     * `source: 'custom'` is not exempt: the arm is about WHICH TEXT the phrase copies, not about whether the phase
-     * moves. The two gates the Accept shows (L-7a's tray, U-16's Goal) deliberately do not gate this press — they
-     * judge whether an artifact may be declared final, which is the Accept's decision and not this one — so the
-     * Author who presses Start on a Summary the Accept button still refuses is not doing something the server
-     * considers half-done. THE CONSEQUENCE THE DESK HAS TO LIVE WITH: after this press the Summary IS signed off,
-     * so `Accept final Summary` has nothing left to sign and its own verb refuses with the Goal sentence (the desk
-     * sees the new `summary_locked` on the re-read and stops offering the accept, which is why no client rule is
-     * needed here).
+     * A START TOUCHES NOTHING ELSE. B1/B2 retired the phase coupling this contract used to carry: the press does
+     * not sign off or lock any phase, does not stop, pause or kill another phrase's runs, and does not move the
+     * loop's pointer. Plotlines keeps refining until the Author stops or signs it off. The receipt's `started` is
+     * `true` and its `phase_opened` is `false` on every new row; `instance`, `parent_phrase_id` and
+     * `seed_from_vector_hash` name the row that was minted and where its Seed came from. A desk must treat
+     * `phase_opened:false` as the ordinary answer — never as a no-op or a failure of the Start.
      *
-     * THE REFUSALS THE DESK PRINTS VERBATIM (L-13): 409 when the phrase is already started; 409 when a `'compiled'`
-     * start has no compiled Summary to copy; 400 when `source` is `'custom'` and `text` is empty; 409 for a phrase
-     * the loop writes (Phrase ①), which has no seed for an Author to hand over. THERE IS NO PHASE REFUSAL: the verb
-     * never answers "phase ① is not locked yet", because locking it is part of the verb (T1 removed the last one).
+     * THE REFUSALS THE DESK PRINTS VERBATIM (L-13): 409 when a `'compiled'` start has no compiled text to copy; 400
+     * when `source` is `'custom'` and `text` is empty; 404 for a phrase kind this build does not have; 409 for a
+     * phrase the loop writes (Phrase ①), which has no Seed for an Author to hand over. THERE IS NO SIGN-OFF GATE:
+     * the verb never answers "phase ① is not locked yet", and it never signs one off on the way.
      */
     startPhrase(storyId: string, key: string, input?: PhraseStartInput): Promise<PhraseStartResult>;
     /**
@@ -2808,6 +2844,30 @@ export interface ApiClient {
     stopPhrase(storyId: string, phraseId: string): Promise<unknown>;
     /** T4 — RESUME ONE PHRASE INSTANCE (`POST /stories/:id/phrases/:phraseId/resume`); the other holds stay stopped. */
     resumePhrase(storyId: string, phraseId: string): Promise<unknown>;
+    /**
+     * B4 (2026-12-02) — SIGN ONE PHRASE INSTANCE OFF (`POST /stories/:id/phrases/:phraseId/signoff`).
+     *
+     * The per-instance accept. It signs THAT row and nothing else: no pointer moves, no sibling is touched, and
+     * `Story.phase`/status/lock flags are unchanged. The route is idempotent and answers the refreshed
+     * `PhraseInstanceRow`, which is what the rail's badge and a later Seed picker read.
+     */
+    signOffPhrase(storyId: string, phraseId: string): Promise<PhraseInstanceRow>;
+    /**
+     * B4 — HARD-DELETE ONE PHRASE INSTANCE (`DELETE /stories/:id/phrases/:phraseId`).
+     *
+     * A row delete, not the workspace catalog's `DELETE /phrases/:key` (`deletePhrase` above): siblings are
+     * untouched, there is no undo, and a second delete is the route's 404. The answer is `{deleted:<phraseId>}`.
+     */
+    deletePhraseInstance(storyId: string, phraseId: string): Promise<{ deleted: string }>;
+    /**
+     * B4 — THE CLEAN COMPILED VERSIONS one phrase instance hands on (`GET …/phrases/:phraseId/versions`).
+     *
+     * The Seed picker needs a SPECIFIC version to name, not merely a source phrase: the route answers the
+     * selectable clean versions, newest first, each with its whole `text`. A phrase with no certified result
+     * answers `versions: []`, which the pane renders as "No clean version yet" rather than offering a Start the
+     * route would refuse.
+     */
+    getPhraseVersions(storyId: string, phraseId: string): Promise<PhraseVersionsResult>;
     /**
      * T4 — STOP ONE KNOWLEDGE SHELF (`POST /stories/:id/knowledge/:kind/stop`).
      *
@@ -3274,6 +3334,10 @@ export const api: ApiClient = {
     // compiled combination of it) whose result becomes this instance's Seed. Like the other two arms it sends one
     // arm per request: `from_phrase_id` rides ONLY with `'phrase'`, because a `compiled`/`custom` body that also
     // named an instance would be the route guessing which of the two the Author meant.
+    //
+    // B4 (2026-12-02) — AND SO DOES `from_vector_hash`. It is valid only on the phrase arm, and the desk only sends
+    // it when the Author actually picked a clean version; an absent hash means "that phrase's current compiled
+    // result", which is the route's own phrase-arm default.
     startPhrase: (storyId, key, input) => {
         // WORKSPACE LABEL (2026-11-30) — THE NAME RIDES THE ARM, IT IS NOT A THIRD ARM. The route reads `label`
         // alongside whichever Seed arm the press chose, so the label joins the body of all three (and of the empty
@@ -3281,13 +3345,20 @@ export const api: ApiClient = {
         // "unlabeled" state is an omitted field, and `label: ''` here would be the desk claiming it named a row the
         // Author left unnamed. Trimming is the desk's, so the rail's row and the stored row cannot differ by spaces.
         const label = (input?.label ?? '').trim();
+        const hash = (input?.from_vector_hash ?? '').trim();
         const arm =
             input === undefined
                 ? {}
                 : input.source === 'custom'
                   ? { source: 'custom', text: input.text ?? '' }
                   : input.source === 'phrase'
-                    ? { source: 'phrase', from_phrase_id: input.from_phrase_id ?? '' }
+                    ? {
+                          source: 'phrase',
+                          from_phrase_id: input.from_phrase_id ?? '',
+                          // B4 — the chosen clean version, and ONLY on this arm. A blank hash is omitted rather than
+                          // sent as `''`, which the route would read as a version nobody named.
+                          ...(hash.length === 0 ? {} : { from_vector_hash: hash })
+                      }
                     : { source: 'compiled' };
 
         return post<PhraseStartResult>(
@@ -3378,13 +3449,25 @@ export const api: ApiClient = {
         post<unknown>(storyPath(storyId, `/phrases/${encodeURIComponent(phraseId)}/stop`)),
     resumePhrase: (storyId, phraseId) =>
         post<unknown>(storyPath(storyId, `/phrases/${encodeURIComponent(phraseId)}/resume`)),
+    // B4 (2026-12-02) — THE PER-INSTANCE LIFECYCLE'S TWO NEW ROWS. Both address ONE row by its id; neither touches
+    // `Story.phase`, a sibling instance or the workspace catalog. `signOffPhrase` answers the refreshed row (the
+    // badge is read off it), and `deletePhraseInstance` answers `{deleted}` — a second delete is the route's 404,
+    // which is the honest outcome of a row that is already gone rather than a silent success.
+    signOffPhrase: (storyId, phraseId) =>
+        post<PhraseInstanceRow>(storyPath(storyId, `/phrases/${encodeURIComponent(phraseId)}/signoff`)),
+    deletePhraseInstance: (storyId, phraseId) =>
+        del<{ deleted: string }>(storyPath(storyId, `/phrases/${encodeURIComponent(phraseId)}`)),
+    // B4 — the clean versions a source instance hands on. The route answers `{phrase_id, versions}`, newest first,
+    // only selectable rows; the pane renders the list verbatim (no re-sort, no verdict of its own).
+    getPhraseVersions: (storyId, phraseId) =>
+        request<PhraseVersionsResult>(storyPath(storyId, `/phrases/${encodeURIComponent(phraseId)}/versions`)),
     stopKnowledge: (storyId, kind) =>
         post<unknown>(storyPath(storyId, `/knowledge/${encodeURIComponent(kind)}/stop`)),
     resumeKnowledge: (storyId, kind) =>
         post<unknown>(storyPath(storyId, `/knowledge/${encodeURIComponent(kind)}/resume`)),
     clearPending: (storyId) => post<StoryRow>(storyPath(storyId, '/clear-pending')),
     // T12 — the row PLUS `lock_receipt` (additive, see `PhaseLockReceipt`). The desk reads the receipt for the
-    // accept's own account and its advisories (`story-contract.phaseLockReceiptNotice` / `signoffAdvisoriesOf`).
+    // landing proof (`story-nav.phraseLandingSelection`) and the accept's advisories (`signoffAdvisoriesOf`).
     //
     // D-5 (2026-11-29) — `?phrase=`-style focus, but in the BODY: `routes.ts:4212` reads `body.phrase_id` and signs
     // THAT instance (`engine.acceptPhase(story.id, phase, instance?.id)`). An absent focus sends NO body at all,

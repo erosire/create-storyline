@@ -28,6 +28,9 @@ import type {
     KnowledgeRequestPress,
     PhraseBriefView,
     PhraseChosenSummary,
+    // B4 (2026-12-02) — the clean-version read the Seed picker renders and the start body names. Both are wire
+    // shapes: the pane renders their words, it never invents a version or a verdict.
+    PhraseCleanVersion,
     PhraseDetailView,
     PhraseFindingRow,
     PhraseGroupRow,
@@ -47,6 +50,7 @@ import type {
     PhraseReviewState,
     PhraseStartInput,
     PhraseTaskRow,
+    PhraseVersionsResult,
     PhraseView,
     // T4 — the accept's own account of what the click did. It travels on the frame (`phaseLockReceipt`) and the
     // receipt line below is the desk's only reading of it; the type comes from the wire layer, as everything else
@@ -98,6 +102,9 @@ export type { CompletionPreview, CostDistribution, FailingCriterion };
 export type {
     PhraseBriefView,
     PhraseChosenSummary,
+    // B4 — the Seed picker's version rows and the envelope the route answers, re-exported so the pane reads the
+    // WIRE type rather than a local copy.
+    PhraseCleanVersion,
     PhraseDetailView,
     PhraseFindingRow,
     PhraseGroupRow,
@@ -108,6 +115,7 @@ export type {
     PhraseReviewedSummary,
     PhraseReviewState,
     PhraseStartInput,
+    PhraseVersionsResult,
     PhraseView,
     // T4 — the accept's receipt, so a pane that prints the receipt reads the WIRE type and not a copy.
     PhaseLockReceipt
@@ -398,6 +406,37 @@ export interface StoryActions {
     stopPhrase?: (storyId: string, phraseId: string) => Promise<unknown> | unknown;
     /** T4 — RESUME ONE PHRASE INSTANCE (`POST …/phrases/:phraseId/resume`); the other holds stay stopped. */
     resumePhrase?: (storyId: string, phraseId: string) => Promise<unknown> | unknown;
+    /**
+     * B4 (2026-12-02) — SIGN OFF ONE PHRASE INSTANCE (`POST …/phrases/:phraseId/signoff`).
+     *
+     * THE PER-INSTANCE ACCEPT, and the ONLY sign-off a phrase has now. `phraseId` is the row (`PhraseInstanceRow.id`),
+     * never a kind: signing Summary 2 leaves Summary 1 open, moves no pointer and writes no `Story.phase`. The route
+     * answers the refreshed row, so the rail's badge can move in the frame the Author pressed it; a refusal is the
+     * store's `null` and the shell's error line (L-13), exactly like the lifecycle verbs above.
+     */
+    signOffPhrase?: (
+        storyId: string,
+        phraseId: string
+    ) => Promise<PhraseInstanceRow | null> | PhraseInstanceRow | null;
+    /**
+     * B4 — HARD-DELETE ONE PHRASE INSTANCE (`DELETE /stories/:id/phrases/:phraseId`).
+     *
+     * NOT the catalog's `DELETE /phrases/:key` (that verb deletes a phrase KIND for the whole workspace). This
+     * deletes ONE row of this Story, siblings untouched, no undo. The answer names the id the server deleted; the
+     * store's re-read is what removes it from the rail.
+     */
+    deletePhraseInstance?: (
+        storyId: string,
+        phraseId: string
+    ) => Promise<{ deleted: string } | null> | { deleted: string } | null;
+    /**
+     * B4 — THE CLEAN COMPILED VERSIONS one source phrase hands on (`GET …/phrases/:phraseId/versions`).
+     *
+     * The Seed picker's read. It is a member of `StoryActions` (rather than the Seed pane's extra interface) because
+     * every start surface needs it: the rail's new-instance form and the Seed pane both render the version select,
+     * and a fixture typed `Required<StoryActions>` must implement the verb rather than silently omit it.
+     */
+    loadPhraseVersions?: (storyId: string, phraseId: string) => Promise<PhraseVersionsResult> | PhraseVersionsResult;
     /**
      * T4 — STOP ONE KNOWLEDGE SHELF (`POST /stories/:id/knowledge/:kind/stop`).
      *
@@ -1351,7 +1390,11 @@ export function lockCheck(view: StoryViewData): LockCheck {
 
         if (unconfirmed.length > 0) {
             reasons.push(
-                `${reasonCount(unconfirmed.length, blockingWords(unconfirmed).one, blockingWords(unconfirmed).many)} on the Summary still unconfirmed — the phase cannot sign off while a suspicion is undecided (D-33)`
+                // B4-C2 (2026-12-02) — PER-INSTANCE, NOT PER-PHASE. The retired Accept renders no `lockCheck` reason
+                // any more, but the gate still computes this clause for a sampling-mode Summary frame, so the
+                // sentence is corrected rather than deleted: the phrase owns its own sign-off, and no desk string may
+                // claim a phase-level one.
+                `${reasonCount(unconfirmed.length, blockingWords(unconfirmed).one, blockingWords(unconfirmed).many)} on the Summary still unconfirmed — the Summary’s own sign-off waits until a suspicion is decided (D-33)`
             );
         }
 
@@ -1403,10 +1446,8 @@ export function lockCheck(view: StoryViewData): LockCheck {
     //
     // THE ONE HONEST EXCEPTION STAYS: once the Summary is SIGNED the accept has already happened, so the line
     // falls back to what the lock itself did (P5, L-30, D-36) — a promise about a click that cannot be made
-    // twice is the same lie as a leftover this book does not have. And AFTER the click the Author reads the
-    // receipt, not this line: `phaseLockReceiptNotice` prints under the control for every summary accept whose
-    // Plotlines phrase is still unstarted — which is the ordinary outcome now — quoting the route's own reason
-    // and naming the Start that finishes the handoff.
+    // twice is the same lie as a leftover this book does not have. AFTER the click the frame's `lock_receipt`
+    // carries the route's own reason and the acts, rather than this before-the-click sentence.
     const summaryStatement =
         phase === 'summary' && story.summary_locked === false
             ? summaryAcceptStatement(summaryAcceptLeftovers(view))
@@ -1422,26 +1463,25 @@ export function lockCheck(view: StoryViewData): LockCheck {
     // have (§10.2's U-16 rule), so this line names the acts in words and leaves the numbers to the receipt line
     // under the control, which prints only what the wire sent.
     //
-    // WHY THE CLASSIC LANE GETS ITS OWN ENDING, and it is the SAME split as the rail and the pane (`narrativeOpenState`,
-    // `phaseLockReceiptNotice`): a classic-lane book has NO Narrative phrase at all — phase 3 there is the §4.6
-    // chapter pipeline — so a sentence pointing that book at a Narrative Start names a verb the route would
-    // refuse. The question is the Setting's (`isPlotlinesGroups`: Phrase ②'s read, else `story.plotlines_mode`),
+    // WHY THE CLASSIC LANE GETS ITS OWN ENDING, and it is the SAME split as the rail and the pane
+    // (`narrativeOpenState`): a classic-lane book has NO Narrative phrase at all — its chapter work is the §4.6
+    // pipeline — so a sentence pointing that book at a Narrative Start names a phrase the catalog never opens
+    // there. The question is the Setting's (`isPlotlinesGroups`: Phrase ②'s read, else `story.plotlines_mode`),
     // never whether rows happen to exist.
     const plotlinesStatement =
         phase === 'plotlines' && story.plotlines_locked === false
             ? isPlotlinesGroups(view)
                 ? // The grouped lane: the accept signs the contracts off and stops the crew, and the NEXT press is
-                  // the Author's — the Narrative phrase's Start, whose DEFAULT Seed is this sign-off's own package:
-                  // the frozen Summary PLUS the chapter contracts, one prose chapter per contract. That is what
-                  // "beat for beat" means in the sentence, and why the guardrails and the beat ORDER are named
-                  // (C-3/C-7 check the prose against them, and against the Overview that rides in the same Seed).
-                  // The clause says the composed Seed is the default arm and not the only one, because S3 opened
-                  // the `custom` and `phrase` arms on this kind (`PhraseSeedPane.tsx`).
-                  'Accepting the final plotlines makes every chapter entry propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), closes this phase\u2019s internal proposals in the same commit (D-36), and signs off this phrase only — Narrative starts when you press its own Start, from the Seed this sign-off composes (the accepted Summary it froze plus every chapter contract: one prose chapter per contract, expanded beat for beat in order and held to its guardrails exactly, each verified by the Critic against that whole Seed) or from a Seed of your own (L-25a / D-72).'
-                : // The classic lane: the lock's acts stand, and this book has no Narrative phrase for any press
-                  // to start. The sentence names the lane and the surface that owns phase ③, so the Author is not
-                  // sent looking for a phrase the catalog never opens here.
-                  'Accepting the final plotlines makes every plotline propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), and closes this phase\u2019s internal proposals (D-36). This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and there is no Narrative phrase for this sign-off to hand over (L-25a).'
+                  // the Author's — the Narrative phrase's Start, from the Seed the Author chooses. The compiled arm
+                  // is the Story's Summary PLUS the chapter contracts; the phrase and custom arms can hand over any
+                  // other started phrase's clean version or the Author's own text. That is what "beat for beat"
+                  // means in the sentence, and why the guardrails and the beat ORDER are named (C-3/C-7 check the
+                  // prose against them, and against the Overview in the same Seed).
+                  'Accepting the final plotlines makes every chapter entry propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), closes this phase\u2019s internal proposals in the same commit (D-36), and signs off this phrase only — Narrative starts when you press its own Start, from the Seed you choose: any started phrase\u2019s clean compiled version (the Story\u2019s compiled Summary and chapter contracts among them), or a Seed of your own, expanded beat for beat in order and held to its guardrails exactly, each verified by the Critic against that whole Seed (L-25a / D-72).'
+                : // The classic lane: the lock's acts stand, and this book has no Narrative phrase on its lane. The
+                  // sentence names the lane and the surface that owns phase ③, so the Author is not sent looking for
+                  // a phrase the catalog never opens here.
+                  'Accepting the final plotlines makes every plotline propose-only for agents (D-6, L-7), freezes the contract every chapter is measured against (P4), and closes this phase\u2019s internal proposals (D-36). This Story signs its Plotlines on the classic lane, so its chapter work stays the classic chapters pipeline and there is no Narrative phrase on this lane (L-25a).'
             : statements.plotlines;
 
     return {
@@ -1936,6 +1976,45 @@ export function phraseSeedCandidateStatus(row: PhraseInstanceRow): string {
 }
 
 /**
+ * B4 (2026-12-02) — THE ONE STATUS WORD AN INSTANCE ROW PRINTS: `signed off`, `stopped`, or `open`.
+ *
+ * WHY THREE WORDS AND NOT `phraseSeedCandidateStatus`'s FOUR. That helper answers the PICKER's question ("what will
+ * I copy from this row?"), where `empty` is a real answer for a started row with no entries. A rail badge answers
+ * "what is this row's state?", and a started row with no entries yet is simply open — the crew has not written it.
+ * Precedence is signed off → stopped → open: the signed-off text is what downstream phrases name, so it outranks a
+ * hold; a stopped row that was never signed off is next; everything else is open.
+ *
+ * IT READS THE ROW'S OWN FLAGS ONLY — never `story.phase`, never a kind-level `phrase_started` flag. Two instances
+ * of one kind carry opposite states, and that is what the per-instance lifecycle made true.
+ */
+export type PhraseInstanceStatusWord = 'signed off' | 'stopped' | 'open';
+
+export function phraseInstanceStatusWord(row: Pick<PhraseInstanceRow, 'signed_off' | 'stopped'>): PhraseInstanceStatusWord {
+    if (row.signed_off === true) return 'signed off';
+    if (row.stopped === true) return 'stopped';
+
+    return 'open';
+}
+
+/**
+ * B4 — ONE OPTION of the Seed version select: the server's `label`, plus the two states the Author needs to tell
+ * versions of ONE phrase apart.
+ *
+ * `chosen` is the version the Author already took; `issues_open` says a live issue scopes to it, which is the one
+ * fact that makes a "clean" version a poor Seed even though the route lists it. `scored:false` is NOT printed: the
+ * route only lists selectable clean versions, and a missing score is not a warning the Author can act on.
+ * The label is trimmed, and a row the server left unnamed falls back to its hash so no option renders blank.
+ */
+export function phraseVersionOptionLabel(version: Pick<PhraseCleanVersion, 'label' | 'vector_hash' | 'chosen' | 'issues_open'>): string {
+    const base = version.label.trim().length > 0 ? version.label.trim() : version.vector_hash.slice(0, 7);
+
+    if (version.chosen) return `${base} — chosen`;
+    if (version.issues_open) return `${base} — issues open`;
+
+    return base;
+}
+
+/**
  * SEED PICKER — THE KIND WORD an option starts with (`Summary`, `Plotlines`, `Narrative`).
  *
  * WHY NOT `row.title`: the projection's title is the kind's phrase name ("Summary Phrase"), which reads as a
@@ -2214,7 +2293,7 @@ export function narrativeEntryById(
  * The prose entries with NO chapter written yet (`revision: 0`, the loop's own "never written" line, R1) — one rule
  * with `unwrittenGroups` and `unwrittenPlotlinesEntries`, so all three phrases answer "which rows are still empty"
  * alike. The Narrative sentence is worth having because the rows EXIST the moment the phrase starts: the entries are
- * materialized one per chapter of the Plotlines seed, so an unwritten row is a queue the loop has not reached, not a
+ * materialized one per chapter the copied Seed declares, so an unwritten row is a queue the loop has not reached, not a
  * chapter the book does not have.
  */
 export function unwrittenNarrativeEntries(view: Pick<StoryViewData, 'narrativeDetail'>): PhraseGroupRow[] {
@@ -2247,18 +2326,19 @@ export function narrativeSurfaceView(view: StoryViewData): StoryViewData {
  *
  *   - `'started'`  — the Narrative row exists, so its chapter entries are the surface (its pane lists them);
  *   - `'ready'`    — Plotlines are signed off, they are the CHAPTER-ENTRY model, and nobody has opened Narrative:
- *                    the one frame the "Open Narrative" control is live. The chapter-entry condition is not
- *                    decoration — the Seed this verb composes is the sign-off's own package (the accepted Summary
- *                    plus every chapter's contract), and its chapter half comes from the §4.4 entry rows, so a book
- *                    whose Plotlines are the classic §4.3 records has nothing for the prose loop to expand beat for
- *                    beat (`server/phrase/narrative.ts:narrativeSeedOf`);
+ *                    the frame the Open card names the composed Seed. The chapter-entry condition is not decoration
+ *                    — the compiled arm's Seed comes from the §4.4 entry rows, so a book whose Plotlines are the
+ *                    classic §4.3 records has no composed package for the prose loop to expand beat for beat
+ *                    (`server/phrase/narrative.ts:narrativeSeedOf`);
  *   - `'classic'`  — Plotlines are signed off on the classic lane, so phase ③ is the classic chapters pipeline and
  *                    the book has NO COMPOSED Narrative Seed (T3's pin #4). This state answers the SURFACE question
  *                    and the composed arm only: it never said, and does not say, that no Narrative start exists.
  *                    C5 (2026-11-29) retired the wider reading — the start route takes a `custom` or `phrase` body on
  *                    a `seed_source:'derived'` kind too (`routes.ts`, S3), so a classic-lane book starts a prose
  *                    phrase from a Seed the Author supplies, and only the composed press is shut;
- *   - `'waiting'`  — Plotlines are not signed off yet, so there is nothing to hand over.
+ *   - `'waiting'`  — Plotlines are not signed off yet. That is a fact about Plotlines, NOT a lock on Narrative:
+ *                    B4 lets a Narrative instance start from any started phrase's clean version or the Author's
+ *                    own text, and such a start touches Plotlines in no way.
  */
 export type NarrativeOpenState = 'started' | 'ready' | 'classic' | 'waiting';
 
@@ -2270,92 +2350,40 @@ export function narrativeOpenState(view: StoryViewData): NarrativeOpenState {
 }
 
 /**
- * Why the "Open Narrative" control is shut, `''` when it is live — the twin of `plotlinesHandoffRefusal`, and the
- * same U-16 rule: a shut control names the blocker, and an absent shell verb says WHICH route is missing.
- *
- * THE CLASSIC SENTENCE REFUSES ONE ARM, NOT THE PHRASE (C5, 2026-11-29). A classic-lane book is not a book that has
- * failed to open its next phrase; its phase ③ IS the classic chapters pipeline, and what that costs the Author is the
- * COMPOSED Seed — the sign-off's Summary-plus-contracts package this press copies. It used to cost the two text arms
- * as well, because the pane read this sentence as "no Narrative start" and hid the picker and the paste arm behind
- * it. That was the desk refusing a move the server accepts: `routes.ts` (S3) answers `source:'custom'` and
- * `source:'phrase'` on a `seed_source:'derived'` definition exactly as it answers them on Plotlines, so what stays
- * shut is the compiled arm, and the sentence says which arm and why.
- * WHY THE SENTENCE CAN POINT AT THE OTHER ARMS: its only reader on this lane is the phrase's Seed pane, which renders
- * them (`NarrativeOpenCard` never reaches `'classic'` — `StoryView` routes that book to the chapters records and
- * `NarrativeOverviewPane` answers the lane with its own line).
- */
-export function narrativeOpenRefusal(view: StoryViewData, hasAction: boolean): string {
-    switch (narrativeOpenState(view)) {
-        // S2 — `'started'` IS NOT A REFUSAL. It says the Story has a Narrative instance whose entries are the
-        // surface; it does not say the Author may not start ANOTHER one from a signed-off Plotlines instance, which
-        // is the press the seed-source picker exists for. Refusing here was the desk hiding a start control the
-        // server accepts, on the strength of a kind-level flag that stopped meaning "one per Story".
-        case 'started':
-            return hasAction
-                ? ''
-                : 'The phrase start route is not available in this shell, so Narrative cannot be opened from here.';
-        case 'classic':
-            // C5 (2026-11-29) — THE SENTENCE SPEAKS FOR THE OTHER ARMS, so it is only true when the shell wires the
-            // verb that renders them. A desk with no start route renders no picker and no paste arm on this lane
-            // either, and "a Narrative phrase still starts on this book, from another phrase's text" would then
-            // promise two controls the frame does not have — so the shared sentence names the missing route instead.
-            return hasAction
-                ? 'This Story signs its Plotlines on the classic lane, so phase 3 is the classic chapters pipeline and this press has no composed Seed to copy (L-25a). Only the composed arm is shut: a Narrative phrase still starts on this book, from another phrase\u2019s text or from a Seed you write.'
-                : 'The phrase start route is not available in this shell, so Narrative cannot be opened from here.';
-        case 'waiting':
-            return 'Accept the final Plotlines first: opening Narrative composes its Seed out of the accepted Summary and the chapter contracts that sign-off leaves behind, so there is nothing to hand over until the plotlines are signed off (L-7).';
-        default:
-            return hasAction
-                ? ''
-                : 'The phrase start route is not available in this shell, so Narrative cannot be opened from here.';
-    }
-}
-
-/**
- * What pressing "Open Narrative" does, in the same register as `summaryAcceptStatement`: the copy the Author reads
+ * What pressing a Narrative Start does, in the same register as `summaryAcceptStatement`: the copy the Author reads
  * BESIDE the control, naming the Seed's source and the acts the verb performs.
  *
- * WHAT THIS SENTENCE COVERS, AND WHAT IT DOES NOT. It describes the DEFAULT press — the composed Seed — because that
- * is the control on screen beside it. C5 (2026-11-29) took out the sentence that used to end it, "There is no brief of
- * your own to type: this phrase has the compiled arm only": the route stopped refusing the other arms (`routes.ts`,
- * S3), so the line both over-stated the contract and contradicted the two live controls under it. The closing clause
- * now says which arm this press is and where the other two are.
+ * B4-C1 (2026-12-02) — THE PHASE COUPLING THIS SENTENCE USED TO CLAIM IS RETIRED. Through T1 a start signed off the
+ * unsigned phase below it, killed that phase's runs and moved the loop's pointer, so the old arms said "this press
+ * signs them off ... and moves the loop's pointer into phase 3". B1/B2 made a start mint ONE independent instance
+ * from the chosen Seed/version and touch nothing else: Plotlines keeps refining until the Author stops or signs it
+ * off, and no global pointer moves.
  *
- * WHY IT SAYS THE SEED IS THE SIGN-OFF'S OWN PACKAGE. The server COMPOSES this phrase's Seed at the Phase-②
- * sign-off: the accepted Summary the lock froze, then every chapter's heading, beats and guardrails in chapter
- * order (`server/phrase/narrative.ts:narrativeSeedOf`, fed the frozen Summary by `routes.ts:568` / `routes.ts:2295`,
- * and the start's audit line says the same in words). The composed package is the phrase's DEFAULT Seed — the text the
- * route reaches when the press names none — and since S3 it is no longer the ONLY one: an explicit `custom` text or
- * `phrase` parent is accepted on this `seed_source:'derived'` kind exactly as on a supplied one, which is why the
- * sentence below names the arms instead of denying them.
+ * B4-C2 (2026-12-02) — NEITHER ARM MAY SAY PLOTLINES IS SIGNED OFF. The signed arm used to open "The plotlines are
+ * signed off", which the model forbids — a START never signs off, stops or pauses any phrase, Plotlines included —
+ * and which contradicted the sentence that followed it about every other phrase staying untouched. The lock flag now
+ * only picks WHICH truthful clause prints — the Author's own sign-off is named as their act, never as this press's —
+ * and both arms say the same model: the Plotlines and every other phrase are untouched, Plotlines keeps refining until
+ * the Author stops or signs it off, and no global pointer moves.
  *
- * T10 (2026-11-28) — WHY THE SENTENCE NOW NAMES BOTH HALVES. The desk's first version said "the Plotlines chapter
- * contracts" and stopped, which read as contracts-only and hid the Overview the Critic verifies each chapter
- * against as well (the product owner's rule: seed from Phrase 2, verified against the whole chain, Summary
- * included). Naming both halves is the honest version, and it still does not credit Phrase ① ALONE for the prose's
- * source — the R12 defect class this sentence has always avoided. The other arms are named in their own clause, one
- * sentence down: they are the Seed the Author supplies, not the package this press composes, so naming them here
- * would blur the two presses into one (and the R12 rule is about THIS press's Seed).
- *
- * IT ALSO NAMES WHAT THE VERB DOES TO PHASE ②. Starting a phrase that enters a phase performs the sign-off of the
- * unsigned phase below it (`routes.ts:lockAndOpenPhaseOnStart` → `engine.signOffPhase`, T1/R-T1b — the rule T7
- * corrected the desk's copy of), and the Narrative start is reached from that same call site. On the ordinary frame
- * the plotlines are already signed — that is what the accept did — so the sentence conditions the lock clause on
- * `plotlines_locked` rather than promising a lock this press does not write.
+ * THE SEED IS THE AUTHOR'S CHOICE, NOT THE SIGN-OFF'S PACKAGE. The start surface offers any started phrase and one
+ * of its clean compiled versions (the compiled Summary-and-contracts text among them), or the Author's own words.
+ * The sentence names that choice and never credits a Plotlines sign-off with composing the Seed.
  */
 export function narrativeOpenStatement(view: StoryViewData): string {
     const signed = view.story.plotlines_locked;
+    // The sentence shared by both arms: the instance is the Author's own, opens from their chosen Seed, moves no
+    // global pointer, and stays refinable until the Author stops or signs IT off — never the other way round.
+    const instance =
+        'This instance opens on its own from the Seed you chose — it moves no loop pointer — and stays refinable until you stop or sign it off. You can start another instance at any time.';
 
     return (
-        'Opening Narrative composes this phrase\u2019s Seed out of its Plotlines sign-off — the accepted Summary that sign-off froze, ' +
-        'then every chapter\u2019s contract, in chapter order — and writes one chapter entry per chapter the contracts declare, each ' +
-        'expanded into full prose beat for beat, so the Seed the prose is written from carries the Overview AND the contracts; the ' +
-        'Critic verifies every chapter against that whole Seed, so the prose has to hold the beats in order, the guardrails exactly, ' +
-        'and the active-voice story format (L-25a, D-72). ' +
+        'Opening Narrative starts an independent Narrative instance from the Seed you choose — any started phrase and one of its clean compiled versions, or a Seed you write. ' +
+        'The prose loop writes the chapters from that Seed, each expanded into full prose beat for beat, and the Critic verifies every chapter against it — holding the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). ' +
         (signed
-            ? 'The plotlines are signed off, so this press only opens the phrase and moves the loop\u2019s pointer into phase 3.'
-            : 'The plotlines are not signed off yet, so this press signs them off in its own act as well: its lock, its closed internal proposals and the end of the runs still working Plotlines come with it (T1 / R-T1b).') +
-        ' That composed Seed is the default, not the only Seed: the phrase\u2019s Seed row offers the other two arms as well — start the phrase from another phrase\u2019s text, or write a Seed of your own (S3).'
+            ? 'Starting Narrative leaves the Plotlines and every other phrase untouched: a Plotlines sign-off is your own act, never this press, and Plotlines keeps refining until you stop or sign it off. '
+            : 'Starting Narrative leaves the Plotlines and every other phrase untouched: this Start signs nothing off, stops nothing, pauses nothing and kills no runs, and Plotlines keeps refining until you stop or sign it off. ') +
+        instance
     );
 }
 
@@ -2773,78 +2801,6 @@ export function plotlinesCustomStartRefusal(view: Pick<StoryViewData, 'phrase_st
     if (!hasAction) return 'The phrase start route is not available in this shell.';
 
     return '';
-}
-
-/**
- * The sentence the card prints when the COMPILED arm is shut and the CUSTOM arm is open — `''` when there is
- * nothing to explain because both arms are live.
- *
- * WHY A SEPARATE SENTENCE INSTEAD OF RELAXING THE REFUSAL. The compiled arm's refusal is still true and the
- * Author still needs it (that button is genuinely shut, and U-16 says a shut control says why); what was
- * missing is the other half of the fact — the card is not blocked, only that one arm is. Two sentences, each
- * about the control it describes, is the honest shape; folding them would make the compiled arm look
- * optional when it is the default.
- *
- * THE CREW CLAUSE, AS THE SERVER STANDS ON 2026-11-28 (T4, corrected the same day by T7). It used to read "the
- * crew stays on Phrase ①: POST /lock is the act that signs phase summary off", quoting the Start route's OLD
- * guard — a route that moved the pointer only when phase ① was ALREADY signed off and refused to touch it
- * otherwise. That arm is gone from the server: `routes.ts:lockAndOpenPhaseOnStart` now calls
- * `loop/engine.ts:signOffPhase` on the earliest unsigned phase below the one the phrase enters, which runs
- * `loop/invalidation.ts:lockWrites` plus `acceptSummaryLeftovers` (the flag, its mirrors, the emptied tray, the
- * voided findings, the `wontfix` tasks, the pointer step) in ONE `lock_phase` commit, and then
- * `engine.killPhaseRuns`, which aborts every live run whose lane is the phase being left
- * (`run/executor.ts:kill(…, 'phase')`, attributed through `loop/phase-transition.ts:phaseRunsToKill`). BOTH
- * arms of the Start do this — `source: 'compiled'` and `source: 'custom'` alike, because the route reaches the
- * helper from one place (`routes.ts:2222`) — so pressing Start IS pressing Accept final Summary for everything
- * the accept's write does, minus the accept's two GATES (L-7a's tray and U-16's Goal decide whether an artifact
- * may be declared final, and this press is a different decision with its own preconditions). L-33's rule is
- * untouched: a phase is still entered only with every earlier phase locked — what moved is WHO writes that lock.
- *
- * WHY THE CLAUSE STILL SPLITS ON `story.summary_locked`, when both halves now land in Phrase ②. The two states
- * say different things about the WRITE: unsigned, this press performs the sign-off; signed, the sign-off is
- * already on the record and the press writes no lock a second time (`signOffPhase`'s idempotent arm returns
- * `null` and only runs the crew sweep — the findings and tasks are not voided twice), while the pointer either
- * already moved with the accept or moves with this press, which is what the route's own `phase_opened` reports.
- * A sentence that flattened the two would either promise a lock this press does not write, or hide the sweep it
- * does run. This is a CLIENT sentence about a SERVER act: the desk terminates no run of its own.
- */
-export function plotlinesCustomStartNotice(
-    view: Pick<StoryViewData, 'story' | 'summary_compiled'>,
-    hasAction: boolean
-): string {
-    // TWO PRECONDITIONS, both about whether the sentence would be TRUE. A compiled Summary means the compiled arm
-    // is live and there is nothing to explain; no verb means NEITHER arm is live, and a line claiming the Seed field
-    // is open above a card whose field a missing verb shuts is the lie U-16 refuses — that case already has its own
-    // sentence from `plotlinesHandoffRefusal`'s first clause.
-    //
-    // T8 (2026-11-30) — THE SENTENCE NAMED A BUTTON THAT NO LONGER EXISTS. It used to read "“Start from your own
-    // brief” is open", quoting the reveal control the card has now removed: the Author's Seed is the card's PRIMARY
-    // path, an open field with one Start (`PlotlinesHandoff.tsx`), and the same sentence serves the Seed pane. So it
-    // names the field, which is the thing that is actually open.
-    if (!hasAction || summaryIsCompiled(view)) return '';
-
-    // THE CREW CLAUSE, capitalized because it stands as its own sentence here while the route states it mid-line.
-    const phaseClause =
-        view.story.summary_locked === false
-            ? // UNSIGNED — the press performs the sign-off, so the sentence names what that write takes with it:
-              // the lock's leftovers (the internal proposals, the voided findings, the `wontfix` tasks) and the end
-              // of Phrase ①'s crew. IDEAS (2026-11-29): this clause used to say "empties its Ideas tray" and to
-              // explain the difference between the two controls with "L-7a's tray and U-16's Goal JUDGE whether an
-              // artifact may be declared final". Neither half survives: the tray word names a retired panel, and the
-              // route stopped judging with either of them — D-78 moved the Goal's answer into the receipt's
-              // `signoff_advisories` and the Ideas tray has no advisory at all
-              // (`server/api/routes.ts:4092,4180,4216`). So the sentence names the writes and says the bar belongs
-              // to the Accept, which is what the block under that button already says (`signOffAdvisory`).
-              'The Summary is not signed off yet, so this press IS the sign-off: it locks Phase ①, closes its internal proposals, voids the Summary phrase’s open findings and closes its open tasks as wontfix, stops every run still working the Summary, and opens Plotlines with it — the Accept’s writes without the Accept’s advice lines, because the Goal and the round’s open stages are the Accept’s own bar, and this press is a different decision (L-33: the lock Plotlines is entered with is the one this press writes; D-76 / D-84)'
-            : // SIGNED OFF — `signOffPhase` writes no lock twice (`:null` for an already-locked phase) but its crew
-              // sweep still runs, and the pointer is either already in Phase ② (the accept moved it) or moves with
-              // this press; the route’s `phase_opened` says which, and this sentence does not guess.
-              'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working the Summary — and the book lands in Plotlines either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84)';
-
-    return (
-        'There is no compiled Summary to copy yet, so the compiled arm stays shut — the Seed field is open, ' +
-        `and the text you write there is the Seed the phrase copies (the Start verb takes \`source: custom\` without a compiled Summary, R5 / D-76). ${phaseClause}.`
-    );
 }
 
 /**
@@ -3862,9 +3818,9 @@ export function summaryAcceptLeftovers(view: StoryViewData): {
  * row, and the receipt answers `phrase_started: false` with the sentence that names
  * `POST /stories/:id/phrases/<key>/start` as the only verb that starts a phrase — deliberately, because a phrase
  * may not begin without the Seed its Author chooses (`PhraseSeedPane.tsx` offers the compiled Summary, another
- * phrase's text, or the Author's own brief). So the closing leg now states the sign-off and names the NEXT press
- * instead of promising it; `PlotlinesHandoff.tsx` is that press, and the receipt line under this control
- * (`phaseLockReceiptNotice`) reports it, in the route's own words, until the phrase exists.
+ * phrase's text, or the Author's own brief). So the closing leg states the sign-off and names the NEXT press
+ * instead of promising it; `PlotlinesHandoff.tsx` is that press, and the frame's `lock_receipt` carries the
+ * route's own words about whether it opened.
  *
  * WHY THE TWO LEFTOVERS GET DIFFERENT SCOPE WORDS, which is defect 2 of the reported copy: the phrase read's
  * FINDINGS are phrase-scoped, and the clause narrows them once more to what the sweep actually swallows —
@@ -4073,74 +4029,6 @@ function receiptStartReason(receipt: PhaseLockReceipt): string {
           // a build that reports the outcome but not the cause — and the honest sentence is that it reported
           // no cause, never an invented one.
           'the route gave no reason';
-}
-
-/**
- * The sentence the desk prints under the Accept control when the accept did NOT open the phrase it hands over (T4,
- * extended to the phase-② leg by T6).
- *
- * WHAT IT SAYS, in the order the Author needs it: (1) that the accept itself succeeded — the lock is the part
- * that cannot be undone by ignoring a line, and the first thing they are wondering is whether the click did
- * anything; (2) that the next phrase did not open, with the ROUTE'S OWN reason quoted rather than a paraphrase (L-13:
- * a refusal's sentence is the server's, and a desk that rewords it is a desk with two stories about one 200);
- * (3) what the click DID do, in the receipt's numbers, so "seems to do nothing" is contradicted by figures;
- * (4) the one verb that finishes the job, which is the handoff card's own arm — `Start Phrase 2 from the compiled
- * Summary` after a Summary accept, `Open Narrative from the Summary and contracts` after a plotlines one (T10: the
- * label names both halves of the Seed the sign-off composes, because the old one named only the contracts).
- *
- * WHY THE LEG DECIDES THE SENTENCE, AND NOT A COMPOSED STRING. Both receipts carry the same two keys, and they name
- * DIFFERENT next phrases (§18.8). One sentence covering both would have to say "the next phrase", which is the desk
- * describing a shape rather than naming the thing in front of the Author — and the finishing verb differs anyway,
- * because the two seeds are different texts (the compiled Overview, versus the Summary-PLUS-contracts package the
- * plotlines sign-off composes — `server/phrase/narrative.ts:narrativeSeedOf`).
- *
- * THE CLASSIC LANE KEEPS ITS OWN ENDING (T3's pin #4). A plotlines accept on a classic-lane book starts NO Narrative
- * phrase — that book's phase ③ is the classic chapters pipeline — so naming a control the server would refuse is a
- * promise this build does not keep, and the sentence says which lane the book is on instead. It reads the Story row
- * (and Phrase ②'s own read, which answers first), never a row count, exactly like `isPlotlinesGroups` everywhere.
- *
- * WHY THE `''` ARMS ARE NOT ONE ARM. See the section header above: an absent receipt, a lock on the phase whose
- * lock IS completion (a `chapters` receipt has no next phrase to report), and a phrase that is now open are three
- * different reasons to say nothing, and each says nothing for a different reason than the other two. The callers
- * pass the raw frame value and print whatever this returns.
- */
-export function phaseLockReceiptNotice(
-    receipt: PhaseLockReceipt | null | undefined,
-    view: Pick<StoryViewData, 'phrase_started'> &
-        Partial<Pick<StoryViewData, 'narrativeDetail' | 'phraseDetail' | 'story'>>
-): string {
-    if (receipt === undefined || receipt === null) return '';
-
-    // PHASE ③'s lock is `status:'completed'` (L-25a): there is no phrase after it, so the completion surfaces own
-    // that answer and this line has nothing to add.
-    if (receipt.phase !== 'summary' && receipt.phase !== 'plotlines') return '';
-
-    const summaryLeg = receipt.phase === 'summary';
-
-    // THE PHRASE IS OPEN, by either proof. The desk has already moved (or the Author pressed the phrase's own verb
-    // since), and the paragraph would be a second account of something the surface under their eyes already shows.
-    if (summaryLeg ? phraseTwoIsOpen(view, receipt) : phraseThreeIsOpen(view, receipt)) return '';
-
-    const accounting = acceptAccounting(receipt);
-
-    if (!summaryLeg) {
-        const classicLane =
-            view.story !== undefined && !isPlotlinesGroups({ story: view.story, phraseDetail: view.phraseDetail });
-
-        return (
-            `The accept landed: the plotlines are signed off, and Narrative did not open — ${receiptStartReason(receipt)}. ` +
-            `${accounting} ` +
-            (classicLane
-                ? 'This Story signs its Plotlines on the classic lane, so phase 3 stays the classic chapters pipeline and no Narrative start is owed (L-25a).'
-                : '“Open Narrative from the Summary and contracts” on the Narrative pane is the verb that finishes the handoff (L-25a / D-72).')
-        );
-    }
-
-    return (
-        `The accept landed: the Summary is signed off, and the Plotlines phrase did not open — ${receiptStartReason(receipt)}. ` +
-        `${accounting} ` +
-        '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
-    );
 }
 
 // ---------------------------------------------------------------------------

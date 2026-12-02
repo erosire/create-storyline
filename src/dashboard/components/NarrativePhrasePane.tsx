@@ -25,7 +25,6 @@ import {
     isNarrativeGroups,
     narrativeDetailReadError,
     narrativeEntries,
-    narrativeOpenRefusal,
     narrativeOpenState,
     narrativeOpenStatement,
     unwrittenNarrativeEntries,
@@ -33,7 +32,7 @@ import {
     type StoryViewData
 } from './story-contract';
 import { NARRATIVE_SURFACE, PhraseEntryDetail, PhraseEntryRows, PhraseReadState } from './PhraseEntries';
-import { parseNarrativeGroupRef, phrasePaneTitle } from './story-nav';
+import { parseNarrativeGroupRef, phrasePaneTitle, phraseSeedRef } from './story-nav';
 import type { StorySelection } from './story-nav';
 
 export interface NarrativePhrasePaneProps {
@@ -76,14 +75,21 @@ export interface NarrativePhrasePaneProps {
  * one — a tick promising a verb and a shut button cannot appear on different frames. The refusal sentences are the
  * contract's too (L-13/U-16: a shut control names the blocker, in the module that owns the rule).
  */
-export function NarrativeOpenCard({ view, actions = {} }: { view: StoryViewData; actions?: StoryActions }) {
+export function NarrativeOpenCard({
+    view,
+    onOpenSeed
+}: {
+    view: StoryViewData;
+    actions?: StoryActions;
+    /** B4 — navigate to this phrase's Seed pane, the start surface with the source/clean-version picker. */
+    onOpenSeed?: () => void;
+}) {
     const state = narrativeOpenState(view);
-    const refusal = narrativeOpenRefusal(view, actions.startPhrase !== undefined);
-    const canOpen = refusal === '';
-    // The sentence under the control — what the press DOES, naming the Seed's composer (the Plotlines sign-off, whose
-    // package is the frozen Summary plus every chapter contract — T10) and the acts the verb performs. It is `''`
-    // only for the classic lane, which this card never renders.
-    const statement = narrativeOpenStatement(view);
+    // B4 (2026-12-02) — THE CARD NO LONGER STARTS ANYTHING. It used to fire `{source:'compiled'}` on its own, which
+    // is now a second start surface bypassing the source+clean-version picker. The one start surface is the rail's
+    // per-kind `+` (and the global `+`), whose form chooses a source instance and a specific clean version. This card
+    // says where that is, and the statement keeps the phrase's own account of what a Narrative Seed is.
+    const statement = state === 'classic' ? '' : narrativeOpenStatement(view);
 
     return (
         <div className="sv-pane sv-narrative-open" data-testid="narrative-open-card" data-state={state}>
@@ -93,69 +99,46 @@ export function NarrativeOpenCard({ view, actions = {} }: { view: StoryViewData;
                     above prints. `view` here is the phrase-SWAPPED frame, and the instance slots ride the swap
                     untouched, so this heading and the rail row agree by construction. */}
                 <h3 className="sv-pane-title">{phrasePaneTitle(view, 'narrative')}</h3>
-                {/* The state word is the contract's state, not a guess off row counts: `ready to open` (the verb is
-                    live), `waiting on the Plotlines` (nothing to hand over yet). The classic lane never reaches this
-                    card — `StoryView` routes that book to the chapters records. */}
                 <span
                     className="sv-pane-badge"
-                    data-tone={canOpen ? 'ready' : 'pending'}
+                    data-tone="ready"
                     data-testid="narrative-open-state"
                 >
-                    {/* S2 - an OPEN phrase has a third word: the verb is live (it starts another instance) and the
-                        phrase is already here, so neither 'ready to open' nor 'waiting' describes this frame. */}
-                    {state === 'started'
-                        ? 'open — start another'
-                        : canOpen
-                          ? 'ready to open'
-                          : 'waiting on the Plotlines'}
+                    {state === 'started' ? 'open — start another' : 'not started yet'}
                 </span>
             </div>
             <p className="sv-pane-subtitle" data-testid="narrative-open-statement">
                 {statement}
             </p>
-            {/* U-16 in the control itself: the reason rides the `title`, and the sentence above carries the same
-                facts, because a grey rectangle alone does not tell the Author WHICH wait this is. The verb sends the
-                compiled arm and nothing else — there is no text to type and no second press to confirm. */}
+            {/* B4 — THE DOOR, NOT A START. The card used to fire `{source:'compiled'}` itself, which bypasses the
+                source/clean-version choice. This press opens the Narrative Seed pane, whose primary path is that
+                choice; the rail's + beside Narrative opens the same choice as the new-instance form. */}
             <div className="sv-reviewed-actions">
                 <button
                     type="button"
                     className="sv-narrative-open-button"
-                    data-testid="narrative-open"
-                    disabled={!canOpen}
+                    data-testid="narrative-open-seed"
+                    disabled={onOpenSeed === undefined}
                     title={
-                        // S2 - on an open phrase the press starts ANOTHER instance, and the title says so rather than
-                        // promising to open a phrase that is open already.
-                        state === 'started'
-                            ? 'Open ANOTHER Narrative phrase from the Seed its Plotlines sign-off composes — the accepted Summary plus every chapter contract. The Narrative phrase already open keeps its chapters and its Seed (L-25a / D-72).'
-                            : canOpen
-                              ? 'Open Narrative from the Seed its Plotlines sign-off composes — the accepted Summary plus every chapter contract (L-25a / D-72).'
-                              : refusal
+                        onOpenSeed === undefined
+                            ? 'This pane was rendered without the rail’s navigation, so there is no Seed pane to open.'
+                            : 'Open Narrative’s Seed pane: choose any started phrase and one of its clean compiled versions, or write a Seed of your own.'
                     }
-                    onClick={() =>
-                        void actions.startPhrase?.(view.story.id, PHRASE_NARRATIVE_KEY, { source: 'compiled' })
-                    }
+                    onClick={() => onOpenSeed?.()}
                 >
-                    Open Narrative from the Summary and contracts
+                    Choose a Seed and a clean version
                 </button>
             </div>
-            {/* S2 (2026-11-29) — WHAT AN OPEN PHRASE MEANS NOW. The card used to answer a started phrase with the
-                refusal "one Narrative phrase per Story", which was the pre-instance wire's truth and is false since S2:
-                `POST /phrases/:key/start` always creates a NEW instance, and the desk's rail is a tree of them. So the
-                verb is live here, and the sentence below is what keeps it honest - without it, a live "Open Narrative"
-                over an open phrase reads like a control that will re-open the same phrase (and re-seed it, which D-72
-                forbids). It is a notice, not a refusal: nothing is shut, and the one already open is untouched. */}
+            <p className="sv-group-notice" data-testid="narrative-open-rail">
+                Start a Narrative instance with the + beside Narrative in the Phrases rail: choose any started phrase
+                and one of its clean compiled versions, or write a Seed of your own. Every start is independent — it
+                stops and signs off nothing else.
+            </p>
             {state === 'started' ? (
                 <p className="sv-group-notice" data-testid="narrative-open-another">
                     {
-                        'Narrative is open on this Story already. This press starts a SECOND Narrative phrase beside it, from the same Plotlines sign-off; the one that is open keeps its own Seed and its chapter entries (D-72).'
+                        'Narrative is open on this Story already. The rail’s + starts a SECOND Narrative instance beside it; the one that is open keeps its own Seed and its chapter entries (D-72).'
                     }
-                </p>
-            ) : null}
-            {/* A shut control whose blocker is ABOVE this card — the phase-② accept the Author has not pressed — needs
-                its sentence printed, not only parked in a tooltip (the same U-16 rule the handoff card follows). */}
-            {!canOpen ? (
-                <p className="sv-group-notice sv-group-notice--warn" data-testid="narrative-open-refusal">
-                    {refusal}
                 </p>
             ) : null}
         </div>
@@ -194,7 +177,12 @@ export function NarrativeOverviewPane({ view, actions, selection, onSelect }: Na
 
     // NOT STARTED YET — the accept is owed, or it landed and its start leg did not. One card, no rows.
     if (state !== 'started') {
-        return <NarrativeOpenCard view={view} actions={actions} />;
+        return (
+            <NarrativeOpenCard
+                view={view}
+                onOpenSeed={onSelect === undefined ? undefined : () => onSelect({ panel: 'narrative', ref: phraseSeedRef() })}
+            />
+        );
     }
 
     const phrase = view.phrase;
@@ -223,7 +211,7 @@ export function NarrativeOverviewPane({ view, actions, selection, onSelect }: Na
                 surface={NARRATIVE_SURFACE}
                 testId="narrative-overview-pending"
                 overrideLine={
-                    'This Narrative phrase is written as one chapter entry per chapter of the Plotlines seed. The prose arrives with the phrase read.'
+                    'This Narrative phrase is written as one chapter entry per chapter the Seed this Narrative copied declares. The prose arrives with the phrase read.'
                 }
             />
         );
@@ -248,11 +236,11 @@ export function NarrativeOverviewPane({ view, actions, selection, onSelect }: Na
             </div>
 
             <p className="sv-pane-subtitle">
-                The chapters below are the Narrative surface: one entry per chapter the Plotlines seed declares, each
-                one its Plotlines contract expanded BEAT FOR BEAT in active voice and story format, verified by the
-                Critic against the whole Seed chain for consistency and contradiction, and scored by the Reader like
-                every phrase before it. Each chapter is its own pane in the rail: its revisions, its findings, its marks
-                and its lock live there.
+                The chapters below are the Narrative surface: one entry per chapter the Seed this Narrative copied
+                declares, each one a chapter contract from that Seed expanded BEAT FOR BEAT in active voice and story
+                format, verified by the Critic against that whole Seed for consistency and contradiction, and scored
+                by the Reader like every phrase before it. Each chapter is its own pane in the rail: its revisions, its
+                findings, its marks and its lock live there.
             </p>
 
             {entries.length === 0 ? (

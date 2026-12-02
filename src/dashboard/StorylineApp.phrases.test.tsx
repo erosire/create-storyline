@@ -20,12 +20,13 @@
 //   5. DOES THE WORKSPACE HAVE ITS OWN DESTINATION? Settings is the gear on the workspace list's row
 //      (WORKSPACE SETTINGS, 2026-11-30), and the content area answers it with the workspace's Settings pane.
 import { describe, expect, it, vi } from 'vitest';
-import { act, screen, type RenderResult } from '@testing-library/react';
+import { act, fireEvent, screen, type RenderResult } from '@testing-library/react';
 
 import { StorylineApp } from './StorylineApp';
-import { click, fakeHarness, renderWithStore, storyRow, storyView } from './testing/shell-fakes';
+import { click, fakeHarness, renderWithStore, storyRow, storyView, type } from './testing/shell-fakes';
+import { fixturePhraseInstances } from './testing/story-fixtures';
 import { PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW } from './testing/product-values';
-import type { ApiClient, PhraseCatalogEntry, PhraseCreateInput } from './api';
+import type { ApiClient, PhraseCatalogEntry, PhraseCreateInput, PhraseInstanceRow } from './api';
 
 /**
  * The desk over one book, with the three phrase routes counted and the two catalog WRITE routes stateful: the
@@ -196,48 +197,159 @@ describe('the desk — the workspace ships three phrase kinds (WORKSPACE)', () =
     });
 });
 
-// R2b (2026-12-02) — THE DIRECTIVE BAR MAY NOT CONTRADICT THE CLEAN SEED LEAF.
+// ALWAYS-ON (2026-12-02) — THE DIRECTIVE BAR IS NEVER ABSENT, AND AN UNWRITTEN SEED IS STILL A LIVE CHANNEL.
 //
-// The pane is four elements now: title, source picker, field, one Start. The bar below it still printed a disabled
-// `Seed → Editor` field and the “This phrase has no Seed yet…” hint for the same unstarted leaf. It was inert, but
-// it was visible, so the screen did not match the requirement. The shell now skips the ACTIVE-STORY bar only when
-// the selection is a Seed child AND the projection explicitly says that phrase has not started.
-describe('the desk — the directive bar keeps the Seed leaf honest (R2b)', () => {
-    it('hides the bar on an unstarted Seed leaf, and keeps it on a started Seed and a regular pane', async () => {
-        // The projection is the one fact the shell reads: Summary has started, Narrative has not. `narrative: false`
-        // is the EXPLICIT unstarted answer the requirement hinges on. An absent key stays visible by construction —
-        // the condition compares with `=== false`, never with a falsy read — and every existing bar test on a regular
-        // pane leaves `phrase_started` off the wire and still sees the bar.
-        const { container } = await mountDesk({
+// The shell used to hide the bar on a Seed leaf whose phrase had not started (R2b), and the bar used to disable its
+// field there (SEED-ONE-PRESS / R4). Both rules are gone: the bar is mounted ONCE, as the last child of the story
+// region, whatever branch is on screen — so no branch (and no future branch) can suppress it. On a Seed leaf with no
+// Phrase row yet the line is still sent as `{ text }` with `[]` refs, which is a body the directive route accepts.
+describe('the desk — the directive bar is never absent (ALWAYS-ON)', () => {
+    /** Enter on the field — the path a hidden or disabled control cannot prove. */
+    async function pressEnter(element: HTMLElement) {
+        await act(async () => {
+            fireEvent.keyDown(element, { key: 'Enter' });
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+    }
+
+    it('keeps the bar, enabled, on an unstarted Narrative Seed leaf, and Enter sends text with no refs', async () => {
+        // The projection is the EXPLICIT unstarted answer the old hide keyed on: Summary and Plotlines started,
+        // Narrative not. An absent key is not a different case any more — nothing reads the flag.
+        const { container, client } = await mountDesk({
             getStory: vi.fn(async () => ({
                 ...storyView(storyRow('story_1', { title: 'Hollow Sea' })),
                 phrase_started: { summary: true, plotlines: true, narrative: false }
             }))
         });
 
-        // A REGULAR PANE STILL HAS ITS BAR. Plotlines 1 is a phrase landing, not a Seed leaf, so the shell must not
-        // hide the bar for it. (Its row does not sit above the Summary/Narrative Seed rows, so folding it here cannot
-        // remove the Seed buttons the next assertions press.)
+        // A REGULAR PANE STILL HAS ITS BAR.
         await pressPhrase(container, 'Plotlines 1');
         expect(screen.getByTestId('directive-bar')).toBeTruthy();
 
-        // THE UNSTARTED SEED LEAF. The Narrative kind row has no instance, so its Seed pane is the live form rather
-        // than a receipt. The pane renders; the bar and its hint do not.
+        // THE UNSTARTED SEED LEAF — the exact frame the bar used to disappear from. The Narrative kind row has no
+        // instance, so its Seed pane is the live form rather than a receipt.
         await click(seedRowFor(container, 'narrative'));
         expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
         expect(screen.getByTestId('phrase-seed-custom-text')).toBeTruthy();
-        expect(screen.queryByTestId('directive-bar')).toBeNull();
-        expect(screen.queryByTestId('directive-seed-hint')).toBeNull();
-        expect(container.querySelector('.directive-bar')).toBeNull();
 
-        // A STARTED SEED LEAF KEEPS THE BAR. Summary 1's Seed is a receipt, and `phrase_started.summary` is `true`,
-        // so the shell's condition is false.
+        const bar = screen.getByTestId('directive-bar');
+        // THE INVARIANT IS STRUCTURAL: the one bar is the story region's own last child, not a branch-local mount.
+        expect(document.querySelector('[data-region="story"] > .directive-bar')).toBe(bar);
+        expect(bar.getAttribute('data-focus')).toBe('Narrative → Seed → Editor');
+        // Usable, not visible-but-inert.
+        const input = screen.getByTestId('directive-input') as HTMLTextAreaElement;
+        expect(input.disabled).toBe(false);
+        expect(input.getAttribute('placeholder')).toBe('Tell the Editor what to change…');
+        expect(screen.queryByTestId('directive-seed-hint')).toBeNull();
+
+        await type(input, 'write the prose from the drowned archive');
+        await pressEnter(input);
+
+        // A Seed leaf with no phrase row addresses no artifact row: text + `[]` refs is the body the directive route
+        // accepts for a phrase that has not been started.
+        expect(client.sendDirective).toHaveBeenCalledTimes(1);
+        expect(client.sendDirective).toHaveBeenCalledWith('story_1', 'write the prose from the drowned archive', []);
+        expect((screen.getByTestId('directive-input') as HTMLTextAreaElement).value).toBe('');
+
+        // A STARTED SEED LEAF KEEPS THE BAR, and so does a regular pane after it.
         await click(seedRowFor(container, 'Summary'));
         expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
         expect(screen.getByTestId('directive-bar')).toBeTruthy();
 
-        // And a regular pane after the Seed leaves still has it too.
         await pressPhrase(container, 'Summary');
         expect(screen.getByTestId('directive-bar')).toBeTruthy();
+    });
+
+    it('keeps the bar on the screenshot frame: Plotlines has an instance row but is not started', async () => {
+        const { container } = await mountDesk({
+            getStory: vi.fn(async () => ({
+                ...storyView(storyRow('story_1', { title: 'Hollow Sea' })),
+                phrase_started: { summary: true, plotlines: false }
+            }))
+        });
+
+        // The reported workspace TEST: `plotlines · Seed` open with no Plotlines instance started.
+        await click(seedRowFor(container, 'Plotlines'));
+
+        expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
+        const bar = screen.getByTestId('directive-bar');
+        expect(document.querySelector('[data-region="story"] > .directive-bar')).toBe(bar);
+        expect(bar.getAttribute('data-focus')).toBe('Plotlines → Seed → Editor');
+
+        const input = screen.getByTestId('directive-input') as HTMLTextAreaElement;
+        expect(input.disabled).toBe(false);
+        expect(input.getAttribute('placeholder')).toBe('Tell the Editor what to change…');
+        expect(screen.queryByTestId('directive-seed-hint')).toBeNull();
+    });
+});
+
+// B4 (2026-12-02) — SIGN OFF / DELETE LIVE IN THE PANE, NOT THE RAIL.
+//
+// The rail is a navigator: it carries each row's state badge and its Stop/Resume. Signing or discarding an instance is
+// done from the detail pane the Author is reading (`PhraseInstanceBar`), so the rail renders none of those presses and
+// the pane renders all of them for the instance under the cursor.
+describe('the desk — instance actions live in the pane, never on the rail (B4)', () => {
+    async function mountWithInstances(rows: PhraseInstanceRow[]) {
+        return mountDesk({
+            getStoryPhraseInstances: vi.fn(async () => rows.map((row) => ({ ...row })))
+        });
+    }
+
+    it('renders no Sign off / Delete on the flat rail', async () => {
+        const { container } = await mountDesk();
+
+        // The negative is exact: not one rail node carries the old action class or either id prefix.
+        expect(container.querySelectorAll('.outline-instance-action')).toHaveLength(0);
+        expect(container.querySelector('[data-testid^="outline-phrase-signoff-"]')).toBeNull();
+        expect(container.querySelector('[data-testid^="outline-phrase-delete-"]')).toBeNull();
+        // Not vacuous: the rail still renders the rows, their own state badge and the lifecycle press.
+        expect(container.querySelector('[data-testid^="outline-state-"]')).toBeTruthy();
+        expect(container.querySelector('[data-testid^="outline-phrase-lifecycle-"]')).toBeTruthy();
+    });
+
+    it('keeps both verbs on the Summary and Plotlines detail panes', async () => {
+        const { container } = await mountWithInstances(fixturePhraseInstances());
+
+        // Summary 2 is open (not signed off), so both presses are honest.
+        await pressPhrase(container, 'Summary 2');
+        expect(screen.getByTestId('phrase-instance-bar').getAttribute('data-phrase-id')).toBe('ph_summary_2');
+        expect(screen.getByTestId('phrase-instance-signoff')).toBeTruthy();
+        expect(screen.getByTestId('phrase-instance-delete')).toBeTruthy();
+
+        await pressPhrase(container, 'Plotlines 1');
+        expect(screen.getByTestId('phrase-instance-bar').getAttribute('data-phrase-id')).toBe('ph_plotlines_1');
+        expect(screen.getByTestId('phrase-instance-signoff')).toBeTruthy();
+        expect(screen.getByTestId('phrase-instance-delete')).toBeTruthy();
+    });
+
+    it('keeps both verbs on the Narrative detail pane, and none on a Seed leaf', async () => {
+        const narrative: PhraseInstanceRow = {
+            ...fixturePhraseInstances()[1]!,
+            id: 'ph_narrative_1',
+            key: 'narrative',
+            title: 'Narrative Phrase',
+            label: 'Narrative 1',
+            instance: 1,
+            parent_phrase_id: 'ph_plotlines_1',
+            signed_off: false,
+            signed_off_at: null,
+            signed_off_by: null
+        };
+        const { container } = await mountWithInstances([...fixturePhraseInstances(), narrative]);
+
+        await pressPhrase(container, 'Narrative 1');
+        expect(screen.getByTestId('phrase-instance-bar').getAttribute('data-phrase-id')).toBe('ph_narrative_1');
+        expect(screen.getByTestId('phrase-instance-signoff')).toBeTruthy();
+        expect(screen.getByTestId('phrase-instance-delete')).toBeTruthy();
+
+        // A SEED LEAF IS NOT AN INSTANCE ACTION SURFACE: the pane form is above, and no bar for a row. The first
+        // press folded the instance row, so the second opens it again before its Seed child can be pressed.
+        await pressPhrase(container, 'Narrative 1');
+        await click(seedRowFor(container, 'Narrative'));
+        expect(screen.getByTestId('phrase-seed-pane')).toBeTruthy();
+        expect(screen.queryByTestId('phrase-instance-bar')).toBeNull();
+        expect(screen.queryByTestId('phrase-instance-signoff')).toBeNull();
+        expect(screen.queryByTestId('phrase-instance-delete')).toBeNull();
     });
 });

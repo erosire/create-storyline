@@ -22,14 +22,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-    flattenPhraseTree,
     phraseInstanceSpec,
+    phraseSpecStatusWord,
     customPhraseSpec,
     phraseLabel,
     phrasePaneTitle,
     phraseSeedTitle,
+    railPhraseGroups,
     railPhraseSpecs,
-    railPhraseTree,
     // T5 / T7 C2 — the SAME authority under the prose surfaces' name (`phraseTitle` = label, else id), pinned beside
     // `phraseLabel` in the test below, plus the row lookup that carries a label into a pane at all.
     phraseSurfaceSpec,
@@ -52,62 +52,76 @@ import type { PhraseInstanceRow } from '../api';
  */
 const ROWS = fixturePhraseInstances();
 
-/** One line per rail row: `[row address, printed label, depth]` — the rail's whole shape in one value. */
-function railShape(instances: PhraseInstanceRow[] | null | undefined): Array<[string, string, number]> {
-    return flattenPhraseTree(railPhraseTree(PHRASE_CATALOG_ROWS, instances)).map((row) => [
-        // An instance row is addressed by its id; a kind row has no id, so its panel key is the address.
-        row.node.spec.id ?? row.node.spec.key,
-        row.node.spec.label ?? row.node.spec.title,
-        row.depth
-    ]);
+/**
+ * B4 (2026-12-02) — one line per KIND section: `[kind, [row address, printed label]]`, in the order the rail paints.
+ *
+ * `railPhraseGroups` is the flat model now: the family-tree nesting is gone, and the assertion that matters is which
+ * SECTION a row belongs to and in what order the section lists it — never a depth.
+ */
+function railShape(instances: PhraseInstanceRow[] | null | undefined): Array<[string, string]> {
+    return railPhraseGroups(instances).flatMap((group) =>
+        group.rows.map((spec) => [group.spec.key, spec.id ?? spec.key] as [string, string])
+    );
+}
+
+/** The rail's rows as `[kind, printed label]` — the same flat shape with the label `phraseLabel` prints. */
+function groupShape(instances: PhraseInstanceRow[] | null | undefined): Array<[string, string]> {
+    return railPhraseGroups(instances).flatMap((group) =>
+        group.rows.map((spec) => [group.spec.key, spec.label ?? spec.title] as [string, string])
+    );
 }
 
 describe('story-nav — the rail is a tree of phrase instances (S2)', () => {
-    it('lists every instance row, in the server’s order, nested under the instance its Seed came from', () => {
-        // EXACT, in walk order. `Summary 1` and `Summary 2` are both roots (order 1, ordinal 1 then 2); each kind's
-        // children follow their own parent at depth 1 — `Plotlines 3` under `Summary 2`, NOT under `Summary 1` — and the
-        // unstarted Narrative keeps its kind row last because the book has no row of that kind.
+    it('lists every instance row under its KIND, in the server’s order, with no lineage nesting', () => {
+        // B4 — FLAT AND GROUPED. `Plotlines 3` was seeded from `Summary 2`, and it renders in the PLOTLINES section:
+        // the family-tree edge is data on the row (`parentId`), not a nesting edge. The unstarted Narrative keeps
+        // its kind placeholder so the section still exists to press `+` from.
         expect(railShape(ROWS)).toEqual([
-            ['ph_summary_1', 'Summary 1', 0],
-            ['ph_plotlines_1', 'Plotlines 1', 1],
-            ['ph_plotlines_2', 'Plotlines 2', 1],
-            ['ph_summary_2', 'Summary 2', 0],
-            ['ph_plotlines_3', 'Plotlines 3', 1],
-            ['narrative', 'Narrative', 0]
+            ['summary', 'ph_summary_1'],
+            ['summary', 'ph_summary_2'],
+            ['plotlines', 'ph_plotlines_1'],
+            ['plotlines', 'ph_plotlines_2'],
+            ['plotlines', 'ph_plotlines_3'],
+            ['narrative', 'narrative']
         ]);
+        // The heading order is `STORY_PHRASES`, and every section carries its rows (never an empty list).
+        expect(railPhraseGroups(ROWS).map((group) => group.spec.key)).toEqual(['summary', 'plotlines', 'narrative']);
+        expect(railPhraseGroups(ROWS).every((group) => group.rows.length > 0)).toBe(true);
+        // The lineage edge survives ON the spec, so provenance is still readable without being a rail nest.
+        expect(railPhraseGroups(ROWS)[1]!.rows[2]!.parentId).toBe('ph_summary_2');
     });
 
-    it('keeps the KIND rail while the instance read is out, and keeps it when the book has no rows at all', () => {
-        // `null` is "the read has not landed", which is the rail the desk showed before instances existed — three kind
-        // rows at the top level, never an empty rail. An EMPTY list is a landed answer that says "no instances", and the
-        // rail still has to offer a row to press "+ phrase" from, so it answers the same three kind rows.
-        expect(railShape(null)).toEqual([
-            ['summary', 'Summary', 0],
-            ['plotlines', 'Plotlines', 0],
-            ['narrative', 'Narrative', 0]
+    it('keeps the KIND placeholders while the instance read is out, and when the book has no rows at all', () => {
+        // `null` is "the read has not landed", and `[]` is a landed answer with no instances: both answer the three
+        // kind placeholders, never an empty rail, because the `+` start affordance lives on the section.
+        expect(groupShape(null)).toEqual([
+            ['summary', 'Summary'],
+            ['plotlines', 'Plotlines'],
+            ['narrative', 'Narrative']
         ]);
-        expect(railShape([])).toEqual(railShape(null));
+        expect(groupShape([])).toEqual(groupShape(null));
+        // A kind placeholder has no row id: it is the kind's own spec, and the rail must not offer it sign-off/delete.
+        expect(railPhraseGroups([]).every((group) => group.rows[0]!.id === undefined)).toBe(true);
     });
 
-    it('files a row whose parent the read does not carry as a root, rather than losing the row', () => {
-        // The Author deleted `Summary 2`; its child is still a phrase this book holds, and a rail that hung it on a
-        // missing parent would leave it unreachable. Absent parent is the same case, spelled separately.
+    it('files a row whose parent the read does not carry in its OWN kind section, rather than losing it', () => {
+        // The Author deleted `Summary 2`; its child is still a phrase this book holds. The flat rail cannot lose it
+        // to a missing parent — the row is Plotlines, so it belongs to the Plotlines section.
         const orphan: PhraseInstanceRow = { ...ROWS[4], parent_phrase_id: 'ph_summary_gone' };
+        const groups = railPhraseGroups([orphan]);
+        const plotlines = groups.find((group) => group.spec.key === 'plotlines')!;
 
-        expect(flattenPhraseTree(railPhraseTree(PHRASE_CATALOG_ROWS, [orphan])).slice(0, 1)).toEqual([
-            { node: { spec: phraseInstanceSpec(orphan), children: [] }, depth: 0 }
-        ]);
+        expect(plotlines.rows.map((row) => row.id)).toEqual(['ph_plotlines_3']);
+        expect(plotlines.rows[0]!.parentId).toBe('ph_summary_gone');
     });
 
     it('names a row with the projection’s label and never with a phrase number (AC4)', () => {
-        const labels = flattenPhraseTree(railPhraseTree(PHRASE_CATALOG_ROWS, ROWS)).map(
-            (row) => row.node.spec.label ?? row.node.spec.title
-        );
+        const labels = railPhraseGroups(ROWS).flatMap((group) => group.rows.map((row) => row.label ?? row.title));
 
         // One assertion over the whole list rather than four substring checks: a rail that printed `Phrase 2` again is
         // the exact defect, and `Phrase 2` also contains the digits of a legitimate label.
         expect(labels.filter((label) => /Phrase\s*\d/.test(label))).toEqual([]);
-        expect(labels).toEqual(['Summary 1', 'Plotlines 1', 'Plotlines 2', 'Summary 2', 'Plotlines 3', 'Narrative']);
+        expect(labels).toEqual(['Summary 1', 'Summary 2', 'Plotlines 1', 'Plotlines 2', 'Plotlines 3', 'Narrative']);
     });
 
     it('prints an instance row’s own label through `phraseLabel`, and a kind row’s phrase id', () => {
@@ -300,25 +314,23 @@ describe('story-nav — the rail is a tree of phrase instances (S2)', () => {
             parent_phrase_id: 'ph_world_bible_1'
         };
         const legacyCatalog = [...PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW];
-        const shape = (instances: PhraseInstanceRow[]): Array<[string, string, number]> =>
-            flattenPhraseTree(railPhraseTree(legacyCatalog, instances)).map((row) => [
-                row.node.spec.id ?? row.node.spec.key,
-                row.node.spec.label ?? row.node.spec.title,
-                row.depth
-            ]);
+        const shape = (instances: PhraseInstanceRow[]): Array<[string, string]> =>
+            railPhraseGroups(instances, legacyCatalog).flatMap((group) =>
+                group.rows.map((spec) => [spec.id ?? spec.key, spec.label ?? spec.title] as [string, string])
+            );
 
         // The custom INSTANCE row is gone, AND the custom CATALOG row adds no kind row (the fallback list is the
         // presets), so the rail is byte-identical to the one the same book drew before the lane existed.
         expect(shape([...ROWS, customRow, customChild])).toEqual([
-            ['ph_summary_1', 'Summary 1', 0],
-            ['ph_plotlines_1', 'Plotlines 1', 1],
-            ['ph_plotlines_2', 'Plotlines 2', 1],
-            ['ph_summary_2', 'Summary 2', 0],
-            ['ph_plotlines_3', 'Plotlines 3', 1],
-            // The child of the filtered row SURVIVES, filed as a root by the missing-parent rule: dropping the lane
-            // may not silently drop a phrase this book still holds.
-            ['ph_plotlines_9', 'Plotlines 9', 0],
-            ['narrative', 'Narrative', 0]
+            ['ph_summary_1', 'Summary 1'],
+            ['ph_summary_2', 'Summary 2'],
+            ['ph_plotlines_1', 'Plotlines 1'],
+            ['ph_plotlines_2', 'Plotlines 2'],
+            ['ph_plotlines_3', 'Plotlines 3'],
+            // The child of the filtered row SURVIVES in its own kind's section: dropping the lane may not silently
+            // drop a phrase this book still holds.
+            ['ph_plotlines_9', 'Plotlines 9'],
+            ['narrative', 'Narrative']
         ]);
         // The spec for the filtered row still describes it (a reader of the payload can title it), and the desk's
         // answer to "is this a kind we ship" is the one place every surface reads.
@@ -359,4 +371,16 @@ describe('story-nav — the rail is a tree of phrase instances (S2)', () => {
             )
         ).toBe('summary');
     });
+    // B4 (2026-12-02) — THE ROW'S ONE STATUS WORD. The rail badge and the pane bar read this rule; it uses the ROW's
+    // flags only (never `story.phase`, never the kind-level `phrase_started` map), and precedence is
+    // signed off → stopped → open.
+    it('prints one status word from the row’s own flags: signed off, stopped, open', () => {
+        expect(phraseSpecStatusWord({ signedOff: true })).toBe('signed off');
+        expect(phraseSpecStatusWord({ stopped: true })).toBe('stopped');
+        expect(phraseSpecStatusWord({})).toBe('open');
+        // A signed-off row that is also stopped is still signed off: the accepted text is the stronger fact, and it
+        // is what a downstream phrase seeds from.
+        expect(phraseSpecStatusWord({ signedOff: true, stopped: true })).toBe('signed off');
+    });
+
 });

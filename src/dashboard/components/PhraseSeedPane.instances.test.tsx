@@ -6,26 +6,40 @@
 // list ALL started phrases, status-labelled, a clean/signed-off Summary first, and FILL the seed field for review
 // when one is picked (never start on the pick itself).
 //
+// B4 (2026-12-02) — THE PICK IS NOW TWO CHOICES: WHICH PHRASE, AND WHICH CLEAN COMPILED VERSION of it. A source
+// pick reads `GET …/phrases/:phraseId/versions`; the second select names one of the selectable versions, newest
+// first, and choosing it fills the field with that version's text. The Start copies that exact version while the
+// field still holds its text (`{source:'phrase', from_phrase_id, from_vector_hash}`), and ONE edit makes the same
+// press the Author's own Seed (`{source:'custom', text}`).
+//
 // Five rules are pinned here, on the pane the Author actually sees:
 //
 //   1. THE PICKER IS VISIBLE — the primary branch renders the labelled select with no disclosure click, and the old
 //      `phrase-seed-alternatives` area is not on this path at all;
 //   2. THE OPTIONS ARE EVERY OTHER STARTED PHRASE, in `allPhraseSeedCandidates` order (Summary first, signed off
-//      first), each printed as `kind · label — state`; the row under the cursor is never an option;
-//   3. PICKING READS, IT DOES NOT START — the select calls `loadPhraseSeedText(storyId, key, phraseId)` and puts the
-//      answer in the field; no start verb and no `submitPhraseSeed` is called;
-//   4. AN UNCHANGED FIELD STARTS AS THE PHRASE (`{source:'phrase', from_phrase_id}` — lineage kept), and ONE EDIT
-//      turns the same press into the Author's own Seed (`{source:'custom', text}`);
-//   5. THE READ'S THREE FAILURES KEEP THE FIELD — loading shuts the Start, an empty answer and a rejected read say
-//      so quietly, and neither erases what the Author had typed.
+//      first), each printed as `kind · label — state`;
+//   3. PICKING READS, IT DOES NOT START — the select calls `loadPhraseVersions(storyId, phraseId)`, the second
+//      select names one of the clean versions, and choosing it puts that version's text in the field; no start verb
+//      and no `submitPhraseSeed` is called;
+//   4. AN UNCHANGED FIELD STARTS AS THE CHOSEN VERSION (`{source:'phrase', from_phrase_id, from_vector_hash}` —
+//      lineage kept), and ONE EDIT turns the same press into the Author's own Seed (`{source:'custom', text}`);
+//   5. THE READ'S FAILURES KEEP THE FIELD — loading shuts the Start, an empty answer says "No clean version yet",
+//      a rejected read says so quietly, and none of them erases what the Author had typed.
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, waitFor } from '@testing-library/react';
 
 import { PhraseSeedPane } from './PhraseSeedPane';
 import { ALL_STORY_PHRASES, phraseInstanceSpec } from './story-nav';
-import { fixtureActions, fixturePhrase, fixturePhraseInstances, fixtureView } from '../testing/story-fixtures';
+import {
+    fixtureActions,
+    fixtureCleanVersion,
+    fixturePhrase,
+    fixturePhraseInstances,
+    fixturePhraseVersions,
+    fixtureView
+} from '../testing/story-fixtures';
 import type { StoryPhraseSpec } from './story-nav';
-import type { PhraseInstanceRow } from '../api';
+import type { PhraseInstanceRow, PhraseVersionsResult } from '../api';
 import type { StorySeedActions, StoryViewData } from './story-contract';
 
 /** The kind the platform starts from a copied Seed. */
@@ -34,15 +48,6 @@ const PLOTLINES: StoryPhraseSpec = ALL_STORY_PHRASES.find((row) => row.key === '
 const SUMMARY: StoryPhraseSpec = ALL_STORY_PHRASES.find((row) => row.key === 'summary')!;
 
 const ROWS = fixturePhraseInstances();
-
-/** The text each fixture row hands on — the answer `loadPhraseSeedText` gives unless a test overrides it. */
-const LOADED: Record<string, string> = {
-    ph_summary_1: '## Premise\nThe compiled Overview of Summary 1.',
-    ph_summary_2: 'Summary 2 is open, and its text is still moving.',
-    ph_plotlines_1: 'Chapter 1 of the salt road.',
-    ph_plotlines_2: 'Chapter 1 of the second salt road.',
-    ph_plotlines_3: 'Chapter 1 of the third salt road.'
-};
 
 /**
  * A grouped book with a compiled Overview and a Plotlines phrase nobody has started yet.
@@ -80,22 +85,21 @@ function mount(
     phrase: StoryPhraseSpec = PLOTLINES,
     options: {
         withActions?: boolean;
-        /** Replace the read for one case (empty answer, rejection, a deferred promise). */
-        load?: (storyId: string, phraseKey: string, phraseId: string) => Promise<string> | string;
+        /** Replace the versions read for one case (empty answer, rejection, a deferred promise). */
+        load?: (storyId: string, phraseId: string) => Promise<PhraseVersionsResult> | PhraseVersionsResult;
     } = {}
 ) {
     const fixture = fixtureActions();
-    const load =
-        options.load ?? ((_: string, __: string, id: string) => LOADED[id] ?? '');
-    // The read is NOT a member of `StoryActions` (it is the pane's own widened verb — `StorySeedTextActions`), so the
-    // fixture has no recorder for it; this wrapper is the recorder, and the assertions below read its argument list
-    // exactly like every other verb's (`calls.loadPhraseSeedText`).
+    const load = options.load ?? ((_: string, id: string) => fixturePhraseVersions(id));
+    // The versions read IS a member of `StoryActions` (B4), and the fixture already records it; this wrapper replaces
+    // the answer while keeping the recorder, so the assertions below read `calls.loadPhraseVersions` exactly like
+    // every other verb (`calls.startPhrase`).
     const actions: StorySeedActions = {
         ...fixture.actions,
-        loadPhraseSeedText: (storyId: string, key: string, id: string) => {
-            (fixture.calls.loadPhraseSeedText ??= []).push([storyId, key, id]);
+        loadPhraseVersions: (storyId: string, id: string) => {
+            (fixture.calls.loadPhraseVersions ??= []).push([storyId, id]);
 
-            return load(storyId, key, id);
+            return load(storyId, id);
         }
     };
 
@@ -134,6 +138,14 @@ function sourceOptions(find: (testId: string) => HTMLElement): Array<[string, st
     ]);
 }
 
+/** The clean-version select's options as `[value, text]` pairs — the second choice's whole list. */
+function versionOptions(find: (testId: string) => HTMLElement): Array<[string, string]> {
+    return Array.from(find('phrase-seed-version').querySelectorAll('option')).map((option) => [
+        option.value,
+        option.textContent ?? ''
+    ]);
+}
+
 describe('PhraseSeedPane — the visible Seed picker (SEED PICKER, R4)', () => {
     it('shows the picker with no disclosure click, every started phrase status-labelled and Summary first', () => {
         const { find, absent, calls } = mount(seedView());
@@ -151,9 +163,9 @@ describe('PhraseSeedPane — the visible Seed picker (SEED PICKER, R4)', () => {
                 Node.DOCUMENT_POSITION_FOLLOWING
         ).not.toBe(0);
 
-        // THE OPTIONS: the placeholder, then every started row EXCEPT the one under the cursor, in the picker's own
-        // order — Summary 1 (signed off) before Summary 2 (open), then the Plotlines rows. The status is in the text
-        // because two rows can share a kind and the difference that matters is what state they are in.
+        // THE OPTIONS: the placeholder, then every started row, in the picker's own order — Summary 1 (signed off)
+        // before Summary 2 (open), then the Plotlines rows. The status is in the text because two rows can share a
+        // kind and the difference that matters is what state they are in.
         expect(sourceOptions(find)).toEqual([
             ['', SOURCE_PLACEHOLDER],
             ['ph_summary_1', 'Summary · Summary 1 — signed off'],
@@ -171,38 +183,64 @@ describe('PhraseSeedPane — the visible Seed picker (SEED PICKER, R4)', () => {
         expect(absent('phrase-seed-source-error')).toBe(true);
 
         // NOTHING IS READ OR STARTED BY RENDERING.
-        expect(calls.loadPhraseSeedText).toBeUndefined();
+        expect(calls.loadPhraseVersions).toBeUndefined();
         expect(calls.startPhrase).toBeUndefined();
         expect(calls.submitPhraseSeed).toBeUndefined();
     });
 
-    it('fills the field from the picked phrase, then starts from it unchanged with `from_phrase_id`', async () => {
+    it('fills the field from the picked phrase’s chosen clean version, then starts with `from_vector_hash`', async () => {
         const { find, absent, calls } = mount(seedView());
 
         fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
 
-        // R5 — THE PICK IS A READ. The row id, the kind and the story are the exact three arguments the read takes;
-        // nothing was started, and the field is the ONLY thing that moves.
-        await waitFor(() => expect(calls.loadPhraseSeedText).toEqual([['s1', 'summary', 'ph_summary_1']]));
-        const field = find('phrase-seed-custom-text') as HTMLTextAreaElement;
-
-        await waitFor(() => expect(field.value).toBe(LOADED.ph_summary_1 ?? ''));
+        // B4 — THE SOURCE PICK IS A READ OF THE VERSIONS. The row id and the story are the exact two arguments the
+        // read takes; nothing was started, and the field is still empty because no VERSION has been chosen yet.
+        await waitFor(() => expect(calls.loadPhraseVersions).toEqual([['s1', 'ph_summary_1']]));
         expect(calls.startPhrase).toBeUndefined();
         expect(calls.submitPhraseSeed).toBeUndefined();
+        expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe('');
+        expect((find('phrase-seed-source') as HTMLSelectElement).value).toBe('ph_summary_1');
+
+        // THE SECOND SELECT: the versions the route answered, newest first, printed by `phraseVersionOptionLabel`.
+        await waitFor(() =>
+            expect(versionOptions(find)).toEqual([
+                ['', 'Choose a clean version…'],
+                ['vhash_clean_2', 'Premise v2 · Promise v1 — chosen'],
+                ['vhash_clean_1', 'Premise v1 · Promise v1']
+            ])
+        );
+
+        // THE START IS SHUT UNTIL A VERSION IS CHOSEN — the field alone is not the provenance.
+        expect((find('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(true);
+        expect(find('phrase-seed-custom-submit').getAttribute('title')).toBe(
+            'Choose a clean version from that phrase first.'
+        );
+
+        fireEvent.change(find('phrase-seed-version'), { target: { value: 'vhash_clean_2' } });
+
+        const field = find('phrase-seed-custom-text') as HTMLTextAreaElement;
+
+        expect(field.value).toBe('## Premise\nThe clean compiled text of the version.');
+        expect(calls.startPhrase).toBeUndefined();
         // R2.2 — no loaded paragraph: the filled field is the feedback, and the picker's value still names the row.
         expect(absent('phrase-seed-source-loaded')).toBe(true);
-        expect((find('phrase-seed-source') as HTMLSelectElement).value).toBe('ph_summary_1');
-        // The press now NAMES what it will copy, because the field still holds that phrase's text.
+        // The press now NAMES the source, because the field still holds that version's text.
         expect(find('phrase-seed-custom-submit').textContent).toBe('Start Plotlines from Summary · Summary 1');
         expect(find('phrase-seed-custom-submit').getAttribute('title')).toBe(
-            'Start this phrase on the Seed Summary · Summary 1 already carries — copied whole into the new phrase as its own Seed (D-72).'
+            'Start this phrase on Summary · Summary 1’s clean version Premise v2 · Promise v1 — copied whole into the new phrase as its own Seed (D-72).'
         );
 
         fireEvent.click(find('phrase-seed-custom-submit'));
 
-        // R5 — UNCHANGED MEANS THE PHRASE ARM: the route copies that instance's compiled result and records the
-        // lineage (`from_phrase_id`), exactly the body the old relabelled copy button sent.
-        expect(calls.startPhrase).toEqual([['s1', 'plotlines', { source: 'phrase', from_phrase_id: 'ph_summary_1' }]]);
+        // B4 — UNCHANGED MEANS THE PHRASE ARM WITH THE HASH: the route copies that exact clean compiled version and
+        // records the lineage (`from_phrase_id` + `from_vector_hash`).
+        expect(calls.startPhrase).toEqual([
+            [
+                's1',
+                'plotlines',
+                { source: 'phrase', from_phrase_id: 'ph_summary_1', from_vector_hash: 'vhash_clean_2' }
+            ]
+        ]);
         expect(calls.submitPhraseSeed).toBeUndefined();
     });
 
@@ -210,10 +248,16 @@ describe('PhraseSeedPane — the visible Seed picker (SEED PICKER, R4)', () => {
         const { find, absent, calls } = mount(seedView());
 
         fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_2' } });
+        await waitFor(() =>
+            expect(versionOptions(find).map((option) => option[0])).toEqual(['', 'vhash_clean_2', 'vhash_clean_1'])
+        );
+        fireEvent.change(find('phrase-seed-version'), { target: { value: 'vhash_clean_2' } });
+
         const field = find('phrase-seed-custom-text') as HTMLTextAreaElement;
 
-        await waitFor(() => expect(field.value).toBe(LOADED.ph_summary_2 ?? ''));
-        // The label says "this Seed" again — the field is no longer that row's text, and the button may not claim it.
+        expect(field.value).toBe('## Premise\nThe clean compiled text of the version.');
+        // The label says "this Seed" again — the field is no longer that version's text, and the button may not
+        // claim it.
         fireEvent.change(field, { target: { value: 'six chapters of my own, no frame story' } });
 
         expect(find('phrase-seed-custom-submit').textContent).toBe('Start Plotlines from this Seed');
@@ -221,35 +265,31 @@ describe('PhraseSeedPane — the visible Seed picker (SEED PICKER, R4)', () => {
 
         fireEvent.click(find('phrase-seed-custom-submit'));
 
-        // R5 — EDITED MEANS `source:'custom'`: the Author now owns the bytes, so the Start writes no lineage and the
-        // generic desk verb (which may write a first Summary's premise) is the one that presses.
+        // B4 — EDITED MEANS `source:'custom'`: the Author now owns the bytes, so the Start writes no lineage (no
+        // `from_vector_hash`) and the generic desk verb (which may write a first Summary's premise) is the one that
+        // presses.
         expect(calls.submitPhraseSeed).toEqual([
             ['s1', 'plotlines', { source: 'custom', text: 'six chapters of my own, no frame story' }]
         ]);
         expect(calls.startPhrase).toBeUndefined();
     });
 
-    it('never offers the row under the cursor, whatever the kind it names', () => {
-        // The pane opened on `ph_plotlines_1`: seeding a phrase from its own row would be a re-seed, and D-72 says a
-        // copied Seed never moves.
-        const { find } = mount(
-            seedView(),
-            { ...phraseInstanceSpec(ROWS[1]), key: 'narrative', number: 3, label: 'Narrative 1' }
-        );
+    it('shows a started row as the read-only receipt, not a picker that could re-seed it (B4)', () => {
+        // B4 replaced the old "exclude the row under the cursor from the list" case: a started row is READ-ONLY now,
+        // so the source select is not on its surface at all — there is no picker to offer the row to itself. The
+        // exclusion by id survives in `allPhraseSeedCandidates` for the rail's start form, but this pane never
+        // reaches it while the spec has an id.
+        const { find, absent } = mount(seedView(), phraseInstanceSpec(ROWS[1]));
 
-        expect(sourceOptions(find).map((option) => option[0])).toEqual([
-            '',
-            'ph_summary_1',
-            'ph_summary_2',
-            'ph_plotlines_2',
-            'ph_plotlines_3'
-        ]);
+        expect(absent('phrase-seed-source')).toBe(true);
+        expect(absent('phrase-seed-version')).toBe(true);
+        expect(find('phrase-seed-state').textContent).toBe('started');
     });
 
-    it('starts from a picked phrase on a book with no compiled Summary — the picker never borrowed the compiled gate', async () => {
+    it('starts from a picked phrase’s version on a book with no compiled Summary — the picker never borrowed the compiled gate', async () => {
         // No compiled Overview: the retired compiled press used to be shut here and say why. R2.2 removed that press
         // from the unstarted leaf; the picker is the way to seed from another phrase, and its own gate is the
-        // candidate list plus the start verb, never the Summary's flag.
+        // candidate list plus the versions route, never the Summary's compiled flag.
         const { find, absent, calls } = mount(seedView({ compiled: false }));
 
         expect(absent('phrase-seed-compiled')).toBe(true);
@@ -258,24 +298,35 @@ describe('PhraseSeedPane — the visible Seed picker (SEED PICKER, R4)', () => {
         expect(calls.startPhrase).toBeUndefined();
 
         fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
-        await waitFor(() => expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe(LOADED.ph_summary_1 ?? ''));
+        await waitFor(() =>
+            expect(versionOptions(find).map((option) => option[0])).toEqual(['', 'vhash_clean_2', 'vhash_clean_1'])
+        );
+        fireEvent.change(find('phrase-seed-version'), { target: { value: 'vhash_clean_1' } });
         fireEvent.click(find('phrase-seed-custom-submit'));
 
-        // The picked press answers the ROUTE's phrase arm, whose only precondition is the candidate list's own
-        // (the row has text), never the compiled Summary's flag — so it goes out on a book with nothing compiled.
-        expect(calls.startPhrase).toEqual([['s1', 'plotlines', { source: 'phrase', from_phrase_id: 'ph_summary_1' }]]);
+        // The picked press answers the ROUTE's phrase arm, whose only precondition is the chosen clean version,
+        // never the compiled Summary's flag.
+        expect(calls.startPhrase).toEqual([
+            [
+                's1',
+                'plotlines',
+                { source: 'phrase', from_phrase_id: 'ph_summary_1', from_vector_hash: 'vhash_clean_1' }
+            ]
+        ]);
     });
 
-    it('leaves no second copy press on the unstarted leaf, even after a pick (R2.2)', async () => {
+    it('leaves no second copy press on the unstarted leaf, even after a source pick (R2.2)', async () => {
         // The compiled arm used to sit beside the field; the requirement replaced it with the dropdown as the way to
-        // seed from another phrase. The pick fills the one field, and the one Start is the only press.
+        // seed from another phrase. The source pick only reads versions; the one Start is the only press.
         const { find, absent, calls } = mount(seedView());
 
         expect(absent('phrase-seed-compiled')).toBe(true);
         expect(absent('phrase-seed-refusal')).toBe(true);
 
         fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
-        await waitFor(() => expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe(LOADED.ph_summary_1 ?? ''));
+        await waitFor(() =>
+            expect(versionOptions(find).map((option) => option[0])).toEqual(['', 'vhash_clean_2', 'vhash_clean_1'])
+        );
 
         expect(absent('phrase-seed-compiled')).toBe(true);
         expect(absent('phrase-seed-refusal')).toBe(true);
@@ -304,13 +355,15 @@ describe('PhraseSeedPane — the visible Seed picker (SEED PICKER, R4)', () => {
         );
 
         expect(sourceOptions(find)).toEqual([
-            ['', SOURCE_PLACEHOLDER],
+            // B4 — THE SUMMARY'S DEFAULT OPTION IS THE STORY SEED: this kind's own Seed is `story.idea`, written
+            // through the premise PATCH on the first press, so the placeholder names that arm instead of a pick.
+            ['', 'The Story Seed — your own words'],
             ['ph_plotlines_1', 'Plotlines · Plotlines 1 — open'],
             ['ph_plotlines_2', 'Plotlines · Plotlines 2 — open'],
             ['ph_plotlines_3', 'Plotlines · Plotlines 3 — open']
         ]);
-        // The select offers the read; nothing is sent until the Author presses one.
-        expect(calls.loadPhraseSeedText).toBeUndefined();
+        // The select offers the read; nothing is sent until the Author picks a source (and then a version).
+        expect(calls.loadPhraseVersions).toBeUndefined();
         expect(calls.startPhrase).toBeUndefined();
     });
 
@@ -391,91 +444,116 @@ describe('PhraseSeedPane — the visible Seed picker (SEED PICKER, R4)', () => {
     });
 });
 
-describe('PhraseSeedPane — the pick-read’s three failures (SEED PICKER, R5)', () => {
-    it('shuts the Start while the read is out, and drops the guard when the text lands', async () => {
-        let settle: ((value: string) => void) | undefined;
+describe('PhraseSeedPane — the versions read’s states (B4)', () => {
+    it('shuts the Start while the versions read is out, then asks for a version once it lands', async () => {
+        let settle: ((value: PhraseVersionsResult) => void) | undefined;
 
         const { find, absent } = mount(seedView(), PLOTLINES, {
             load: () =>
-                new Promise<string>((resolve) => {
+                new Promise<PhraseVersionsResult>((resolve) => {
                     settle = resolve;
                 })
         });
 
         fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
 
-        // THE FLIGHT: the one press is inert because the field is about to be replaced — a press here would start on
-        // a draft the Author did not mean. R2.2 removed the "Reading …" paragraph; the disabled button and its title
+        // THE FLIGHT: the version select is on screen, disabled, and says it is reading; the one press is inert
+        // until a version is chosen. R2.2 removed the "Reading …" paragraph — the selects and the button's title
         // are the state now.
         expect(absent('phrase-seed-source-loading')).toBe(true);
+        expect(absent('phrase-seed-version-empty')).toBe(true);
+        expect((find('phrase-seed-version') as HTMLSelectElement).disabled).toBe(true);
+        expect(versionOptions(find)).toEqual([['', 'Reading clean versions…']]);
         expect((find('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(true);
         expect(find('phrase-seed-custom-submit').getAttribute('title')).toBe(
-            'Reading that phrase’s text — the press is shut until the field holds it.'
+            'Reading that phrase’s clean versions — the press is shut until one is chosen.'
         );
 
-        settle!('## Premise\nThe compiled Overview of Summary 1.');
+        settle!(fixturePhraseVersions('ph_summary_1'));
 
         await waitFor(() =>
-            expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe(
-                '## Premise\nThe compiled Overview of Summary 1.'
-            )
+            expect(versionOptions(find).map((option) => option[0])).toEqual(['', 'vhash_clean_2', 'vhash_clean_1'])
         );
         expect(absent('phrase-seed-source-loaded')).toBe(true);
-        expect((find('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(false);
-    });
-
-    it('answers an empty read with a quiet line and leaves the field exactly as it was', async () => {
-        const { find, calls } = mount(seedView(), PLOTLINES, { load: () => '' });
-
-        fireEvent.change(find('phrase-seed-custom-text'), { target: { value: 'a draft of my own' } });
-        fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_2' } });
-
-        await waitFor(() => expect(find('phrase-seed-source-error')).toBeTruthy());
-
-        expect(find('phrase-seed-source-error').textContent).toBe(
-            'Summary · Summary 2 has no text to hand on yet — nothing was loaded, and this field is unchanged.'
+        // The read landed; the press is still shut until a VERSION is named, which is the new second choice.
+        expect((find('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(true);
+        expect(find('phrase-seed-custom-submit').getAttribute('title')).toBe(
+            'Choose a clean version from that phrase first.'
         );
-        // R5 — A FAILED READ IS NOT PERMISSION TO CLEAR THE AUTHOR'S DRAFT.
-        expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe('a draft of my own');
-        // And no press can claim the row: the field does not hold its text, so the submit is still the custom one.
-        expect(find('phrase-seed-custom-submit').textContent).toBe('Start Plotlines from this Seed');
-        expect(calls.loadPhraseSeedText).toEqual([['s1', 'summary', 'ph_summary_2']]);
     });
 
-    it('prints the server’s sentence when the read rejects, and keeps the draft', async () => {
-        const { find, absent } = mount(seedView(), PLOTLINES, {
+    it('answers an empty versions list with "No clean version yet" and keeps a draft typed after the pick', async () => {
+        const { find, calls } = mount(seedView(), PLOTLINES, {
+            load: () => fixturePhraseVersions('ph_summary_2', [])
+        });
+
+        fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_2' } });
+        // A SOURCE CHANGE CLEARS THE FIELD ON PURPOSE (the previous source's text under a new selection would be a
+        // lineage the Author did not mean), so the draft is typed AFTER the pick and before the answer lands. The
+        // rule under test is that the READ's empty answer does not erase it.
+        fireEvent.change(find('phrase-seed-custom-text'), { target: { value: 'a draft of my own' } });
+
+        await waitFor(() => expect(find('phrase-seed-version-empty')).toBeTruthy());
+
+        expect(find('phrase-seed-version-empty').textContent).toBe(
+            'No clean version yet — that phrase has nothing certified to hand on. Write a Seed instead, or pick another phrase.'
+        );
+        // The version select names the state and is disabled; the source read is what happened, with the row's id.
+        expect((find('phrase-seed-version') as HTMLSelectElement).disabled).toBe(true);
+        expect(versionOptions(find)).toEqual([['', 'No clean version yet']]);
+        expect(calls.loadPhraseVersions).toEqual([['s1', 'ph_summary_2']]);
+        // AN EMPTY VERSIONS READ IS NOT PERMISSION TO CLEAR THE AUTHOR'S DRAFT...
+        expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe('a draft of my own');
+        // ...and no press can claim the row: the field does not hold a chosen version, so the one Start is shut by
+        // the missing version (not by the field's text).
+        expect((find('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(true);
+        expect(find('phrase-seed-custom-submit').getAttribute('title')).toBe('No clean version yet');
+    });
+
+    it('prints the server’s sentence when the versions read rejects, and keeps a draft typed after the pick', async () => {
+        const { find, calls } = mount(seedView(), PLOTLINES, {
             load: () => Promise.reject(new Error('the phrase row is not readable'))
         });
 
-        fireEvent.change(find('phrase-seed-custom-text'), { target: { value: 'a draft of my own' } });
         fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_1' } });
+        fireEvent.change(find('phrase-seed-custom-text'), { target: { value: 'a draft of my own' } });
 
         await waitFor(() => expect(find('phrase-seed-source-error')).toBeTruthy());
 
-        // L-13 — the server's own words, quoted rather than rewritten.
+        // L-13 — the server's own words, quoted rather than rewritten; the row is named by the picker's title.
         expect(find('phrase-seed-source-error').textContent).toBe(
-            'Could not read Summary · Summary 1: the phrase row is not readable'
+            'Could not read Summary · Summary 1’s clean versions: the phrase row is not readable'
         );
         expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe('a draft of my own');
-        // The loading line is gone with the answer, and the Start is live again on the draft.
-        expect(absent('phrase-seed-source-loading')).toBe(true);
-        expect((find('phrase-seed-custom-submit') as HTMLButtonElement).disabled).toBe(false);
+        // The load is over: the version select says there is nothing to choose and the press is shut for that same
+        // reason, not because it is still reading.
+        expect(versionOptions(find)).toEqual([['', 'No clean version yet']]);
+        expect(find('phrase-seed-custom-submit').getAttribute('title')).toBe('No clean version yet');
+        expect(calls.loadPhraseVersions).toEqual([['s1', 'ph_summary_1']]);
     });
 
-    it('lets a second pick supersede a slow first read — the field never holds the wrong row’s text', async () => {
-        // Two reads, the FIRST answering LAST. The token guard is the only thing that keeps the field on the row the
-        // Author is pointing at, and a select they changed twice is exactly this frame.
-        const first: Array<(value: string) => void> = [];
-        const { find, absent } = mount(seedView(), PLOTLINES, {
-            load: (_storyId, _key, id) =>
-                new Promise<string>((resolve) => {
+    it('lets a second pick supersede a slow first versions read — the list never describes the wrong row', async () => {
+        // Two reads, the FIRST answering LAST. The token guard is the only thing that keeps the version list on the
+        // row the Author is pointing at, and a select they changed twice is exactly this frame.
+        const first: Array<(value: PhraseVersionsResult) => void> = [];
+        const { find } = mount(seedView(), PLOTLINES, {
+            load: (_storyId, id) =>
+                new Promise<PhraseVersionsResult>((resolve) => {
                     if (id === 'ph_summary_1') {
                         first.push(resolve);
 
                         return;
                     }
 
-                    resolve(LOADED.ph_summary_2 ?? '');
+                    resolve(
+                        fixturePhraseVersions(id, [
+                            fixtureCleanVersion({
+                                vector_hash: 'vhash_summary_2',
+                                label: 'Summary 2 · v1',
+                                text: '## Premise\nThe second Summary’s clean text.'
+                            })
+                        ])
+                    );
                 })
         });
 
@@ -483,17 +561,20 @@ describe('PhraseSeedPane — the pick-read’s three failures (SEED PICKER, R5)'
         fireEvent.change(find('phrase-seed-source'), { target: { value: 'ph_summary_2' } });
 
         await waitFor(() =>
-            expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe(LOADED.ph_summary_2 ?? '')
+            expect(versionOptions(find).map((option) => option[0])).toEqual(['', 'vhash_summary_2'])
         );
 
-        // The stale answer arrives now; it may not write.
-        first.forEach((resolve) => resolve('STALE TEXT FROM SUMMARY 1'));
+        // The stale answer arrives now; it may not write the version list under the new source.
+        first.forEach((resolve) => resolve(fixturePhraseVersions('ph_summary_1')));
 
         await waitFor(() =>
-            expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe(LOADED.ph_summary_2 ?? '')
+            expect(versionOptions(find).map((option) => option[0])).toEqual(['', 'vhash_summary_2'])
         );
-        // R2.2 — no loaded paragraph: the button names the row whose text the field still holds.
-        expect(absent('phrase-seed-source-loaded')).toBe(true);
+        // The press still names the second row once ITS version is chosen, never Summary 1's.
+        fireEvent.change(find('phrase-seed-version'), { target: { value: 'vhash_summary_2' } });
         expect(find('phrase-seed-custom-submit').textContent).toBe('Start Plotlines from Summary · Summary 2');
+        expect((find('phrase-seed-custom-text') as HTMLTextAreaElement).value).toBe(
+            '## Premise\nThe second Summary’s clean text.'
+        );
     });
 });

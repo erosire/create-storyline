@@ -200,7 +200,10 @@ function plotlinesHarness(
                         input?.source === 'custom'
                             ? String(input.text ?? '')
                             : 'A smuggler pays the tide to cross the salt road, and the road collects.',
-                    started: { phrase_id: 'phrase_plotlines_1', key, started_at: '2026-11-09T10:00:00.000Z' },
+                    instance: 1,
+                    parent_phrase_id: null,
+                    seed_from_vector_hash: null,
+                    started: true,
                     // R11 / T1 — the two pointer fields every Start receipt carries. This fake's book has an
                     // unsigned Summary, and a Phrase ② start signs that phase off, ends its crew and moves the
                     // pointer in its own act (`routes.ts:lockAndOpenPhaseOnStart`), so the press reports the move

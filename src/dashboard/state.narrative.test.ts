@@ -171,7 +171,10 @@ function harness(
                 source: 'compiled',
                 seed_chars: 138,
                 seed_head: 'Heading: The Salt Road\nBeats:\n- The crossing is attempted.',
-                started: { phrase_id: `phrase_${key}_1`, key, started_at: '2026-11-09T10:00:00.000Z' },
+                instance: 1,
+                parent_phrase_id: null,
+                seed_from_vector_hash: null,
+                started: true,
                 phase_opened: true,
                 phase_open_reason: '',
                 view: narrativeDetailView(storyId)

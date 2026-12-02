@@ -39,13 +39,11 @@ import {
     // R5 — the two compatibility reads every contract surface shares.
     plotlineBeatsOf,
     plotlineDialogueOf,
-    // T4 — the guardrails list, in the one shape every surface reads it, and the accept's receipt: whether Phrase ②
-    // is open, and what the desk says when the accept did not open it.
+    // T4 — the guardrails list, in the one shape every surface reads it, and the accept's receipt proof of whether
+    // Phrase ② is open.
     plotlineGuardrailsOf,
     isSummaryLockReceipt,
     phraseTwoIsOpen,
-    phaseLockReceiptNotice,
-    plotlinesCustomStartNotice,
     plotlinesCustomStartRefusal,
     plotlinesHandoffRefusal,
     // R7 — the cleanup's sentences and the receipt's provenance clause: every one is a wire state's words, so each
@@ -621,7 +619,7 @@ describe('story-contract — Phase ①\u2019s Accept gate names the waits the en
         // 3 passes are owed in total (the Author's own `summary_critics`); pass 1 is closed, pass 2 is
         // alive, so exactly one more is owed — and the reason says which wait it is, not "another round".
         expect(gate.reasons).toEqual([
-            '1 critical/major finding on the Summary still unconfirmed — the phase cannot sign off while a suspicion is undecided (D-33)',
+            '1 critical/major finding on the Summary still unconfirmed — the Summary’s own sign-off waits until a suspicion is decided (D-33)',
             "2 deep-review passes still owed on the selected Summary revision — the round's evidence is not complete (1 still running) (§6.4 step 6)"
         ]);
         expect(gate.canLock).toBe(false);
@@ -758,7 +756,7 @@ describe('story-contract — Phase ①\u2019s Accept gate names the waits the en
 
         expect(gate.canLock).toBe(false);
         expect(gate.reasons).toEqual([
-            '2 critical/major findings on the Summary still unconfirmed — the phase cannot sign off while a suspicion is undecided (D-33)'
+            '2 critical/major findings on the Summary still unconfirmed — the Summary’s own sign-off waits until a suspicion is decided (D-33)'
         ]);
     });
 
@@ -1112,42 +1110,6 @@ describe('story-contract — the custom-seed start gate (R7, D-76)', () => {
         expect(plotlinesHandoffRefusal(handoffView({ compiled: true, started: true }), true)).toBe('');
     });
 
-    it('explains the partly-shut card, and names the sign-off either press performs (T1 / R-T1b)', () => {
-        // UNSIGNED (T7). The Start does not wait for the Accept and does not leave the crew behind: the route signs
-        // the unsigned phase below the phrase IN THE START'S OWN ACT — `routes.ts:lockAndOpenPhaseOnStart` →
-        // `loop/engine.ts:signOffPhase` runs `lockWrites` + `acceptSummaryLeftovers` (the lock, the phase's internal
-        // proposals, the voided findings, the `wontfix` tasks) and then `killPhaseRuns` ends Phrase ①'s runs — so the
-        // sentence names those writes. IDEAS (2026-11-29): it used to name "the two gates that deliberately do NOT
-        // gate this press (L-7a's tray, U-16's Goal)", and neither half survives. The tray word names a panel the
-        // desk no longer draws, and the Accept has no gates left to be different from — `routes.ts` moved the Goal's
-        // answer into the receipt's `signoff_advisories` and stopped reading the tray there at all
-        // (`routes.ts:4092,4180`), so the bar is REPORTED, not enforced. The sentence now names the writes and says
-        // the judgement belongs to the Accept, which is what the block under that button already prints. L-33 is
-        // unchanged: this press writes the lock Phrase ② is entered with.
-        expect(plotlinesCustomStartNotice(handoffView({ compiled: false, locked: false }), true)).toBe(
-            'There is no compiled Summary to copy yet, so the compiled arm stays shut — the Seed field is open, ' +
-                'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
-                'The Summary is not signed off yet, so this press IS the sign-off: it locks Phase ①, closes its internal proposals, voids the Summary phrase’s open ' +
-                'findings and closes its open tasks as wontfix, stops every run still working the Summary, and opens Plotlines with it — the Accept’s writes ' +
-                'without the Accept’s advice lines, because the Goal and the round’s open stages are the Accept’s own bar, and this press is a ' +
-                'different decision (L-33: the lock Plotlines is entered with is the one this press writes; D-76 / D-84).'
-        );
-        // SIGNED OFF — the write splits from the unsigned arm, and the sentence has to split with it:
-        // `signOffPhase`'s idempotent arm returns `null` and writes no lock twice, while its crew sweep STILL runs,
-        // and the pointer is either already in Phase ② (the accept moved it) or moves with this press — which the
-        // route's own `phase_opened` reports, so this file does not guess.
-        expect(plotlinesCustomStartNotice(handoffView({ compiled: false }), true)).toBe(
-            'There is no compiled Summary to copy yet, so the compiled arm stays shut — the Seed field is open, ' +
-                'and the text you write there is the Seed the phrase copies (the Start verb takes `source: custom` without a compiled Summary, R5 / D-76). ' +
-                'Phase ① is signed off already, so this press writes that lock no second time — its sweep still ends any run still working the Summary — and the ' +
-                'book lands in Plotlines either way: the Accept moved the pointer, or this press does, and the route’s phase_opened field says which (D-84).'
-        );
-        // Nothing to explain when both arms are live…
-        expect(plotlinesCustomStartNotice(handoffView({ compiled: true }), true)).toBe('');
-        // …and nothing when NEITHER is: with no verb the card renders no custom button at all, so a line claiming
-        // that arm is open would be U-16's lie rather than an explanation.
-        expect(plotlinesCustomStartNotice(handoffView({ compiled: false }), false)).toBe('');
-    });
 
     // R7 — THE CLEANUP'S SENTENCES. Four guard codes, one sentence each: `SeedCleanupRefusal` is a closed
     // vocabulary (`run/seed-cleanup.ts`), so a desk that folded two of them into one shrug would hide WHICH rule
@@ -1547,75 +1509,6 @@ describe('story-contract — the accept\u2019s receipt decides the landing and t
         expect(isSummaryLockReceipt(null)).toBe(false);
     });
 
-    it('prints the notice only for a Summary accept whose Phrase ② stayed shut', () => {
-        const shut = started(false);
-
-        // NOTHING TO REPORT, for three different reasons: no receipt at all, a lock that is not the accept, and a
-        // phrase that IS open — the last because the desk has already moved to Phrase ②'s landing card, which is
-        // itself the report, and a paragraph about the click would be a second account of what is on the screen.
-        expect(phaseLockReceiptNotice(undefined, shut)).toBe('');
-        expect(phaseLockReceiptNotice(null, shut)).toBe('');
-        expect(phaseLockReceiptNotice(accept({ phase: 'plotlines' }), shut)).toBe('');
-        expect(phaseLockReceiptNotice(accept(), shut)).toBe('');
-        expect(phaseLockReceiptNotice(accept(), started(true))).toBe('');
-
-        // THE SENTENCE, in the order the Author needs it: the accept landed, the ROUTE'S OWN reason quoted rather
-        // than paraphrased, the receipt's numbers, and the one verb that finishes the handoff.
-        expect(
-            phaseLockReceiptNotice(
-                accept({
-                    phrase_started: false,
-                    phrase_start_reason:
-                        'this Story has no compiled Summary to start the plotlines Phrase from, so the Summary is locked and Phrase ② is unchanged (R5, D-76).'
-                }),
-                shut
-            )
-        ).toBe(
-            'The accept landed: the Summary is signed off, and the Plotlines phrase did not open — this Story has no compiled Summary ' +
-                'to start the plotlines Phrase from, so the Summary is locked and Phrase ② is unchanged (R5, D-76). ' +
-                'It voided 3 open findings, closed 1 open task as wontfix and closed 2 internal proposals. ' +
-                '“Start Plotlines from the compiled Summary” on the handoff card is the verb that finishes the handoff (D-72).'
-        );
-    });
-
-    it('states the receipt\u2019s counts as the receipt has them, and never invents a cause', () => {
-        const shut = started(false);
-        const failed = {
-            phrase_started: false,
-            phrase_start_reason: 'the Plotlines Phrase is not an enabled catalog kind (R1).'
-        };
-
-        // EVERY COUNT PRESENT: the three sets the accept swept, in the receipt's own numbers — which is the point of
-        // printing them, because the confirm line PREDICTS those figures off the phrase read.
-        expect(phaseLockReceiptNotice(accept(failed), shut)).toContain(
-            'It voided 3 open findings, closed 1 open task as wontfix and closed 2 internal proposals.'
-        );
-        // ONE COUNT ONLY (`deleted_ideas` is the field every leg carries; the leftover pair is absent on a book with
-        // nothing to sweep): one clause, joined by nothing.
-        expect(
-            phaseLockReceiptNotice(
-                { ...accept(failed), voided_findings: 0, wontfixed_tasks: 0, deleted_ideas: 1 },
-                shut
-            )
-        ).toContain('It closed 1 internal proposal.');
-        // NOTHING SWEPT is still a fact, and the sentence says so rather than stopping mid-thought.
-        expect(
-            phaseLockReceiptNotice(
-                { ...accept(failed), voided_findings: 0, wontfixed_tasks: 0, deleted_ideas: 0 },
-                shut
-            )
-        ).toContain('It voided no findings, closed no tasks and swept no internal proposals.');
-        // THE ABSENT REASON IS THE ROUTE'S SILENCE. `phrase_start_reason` is `''` exactly when the phrase started, so
-        // an empty one beside `phrase_started: false` is a body from a build that reports the outcome but not the
-        // cause — the desk says it reported no cause, and never guesses one.
-        expect(phaseLockReceiptNotice({ ...accept(failed), phrase_start_reason: '' }, shut)).toContain(
-            'the Plotlines phrase did not open — the route gave no reason.'
-        );
-        // A whitespace-only reason is the same silence.
-        expect(phaseLockReceiptNotice({ ...accept(failed), phrase_start_reason: '   ' }, shut)).toContain(
-            'the Plotlines phrase did not open — the route gave no reason.'
-        );
-    });
 });
 
 // R4 (W2) — THE CHAPTER COUNT, IN THE THREE STATES THE WIRE ACTUALLY HAS.

@@ -23,14 +23,19 @@
 // descendants, and a child list is addressed by the header's `aria-controls` because three instances of one kind cannot
 // share one list id.
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 
 import { StoryOutline } from './StoryOutline';
 import { DEFAULT_STORY_SELECTION } from './story-nav';
-import { railChildRows, railPhraseRow, railRowDepth, railRowLabels } from '../testing/rail-queries';
+import { railChildRows, railKindGroups, railPhraseRow, railRowGroup, railRowLabels } from '../testing/rail-queries';
 import { PHRASE_CATALOG_ROWS, PHRASE_CUSTOM_ROW } from '../testing/product-values';
-import { fixturePhrase, fixturePhraseInstances, fixtureView } from '../testing/story-fixtures';
-import type { PhraseCatalogEntry, PhraseInstanceRow, PhraseStartInput } from '../api';
+import {
+    fixturePhrase,
+    fixturePhraseInstances,
+    fixturePhraseVersions,
+    fixtureView
+} from '../testing/story-fixtures';
+import type { PhraseCatalogEntry, PhraseInstanceRow, PhraseStartInput, PhraseVersionsResult } from '../api';
 import type { StorySelection } from './story-nav';
 import type { StoryViewData } from './story-contract';
 
@@ -62,6 +67,11 @@ function mount(
         phrases?: PhraseCatalogEntry[];
         /** `noStart` is the ABSENT prop spelled deliberately: the rail renders no instance form without a verb. */
         noStart?: boolean;
+        /**
+         * B4 — the clean-version read the start form's source picker uses. Absent is the shell that binds no read:
+         * the form renders its text arm alone, exactly as before B4.
+         */
+        loadVersions?: (phraseId: string) => Promise<PhraseVersionsResult> | PhraseVersionsResult;
     } = {}
 ) {
     const selections: StorySelection[] = [];
@@ -74,7 +84,10 @@ function mount(
             onSelect={(selection) => selections.push(selection)}
             {...(props.noStart === true
                 ? {}
-                : { onStartPhrase: (key: string, input: PhraseStartInput) => starts.push([key, input]) })}
+                : {
+                      onStartPhrase: (key: string, input: PhraseStartInput) => starts.push([key, input]),
+                      onLoadPhraseVersions: props.loadVersions
+                  })}
         />
     );
 
@@ -111,11 +124,18 @@ describe('StoryOutline — the rail is a tree of instance rows (AC1 / AC4)', () 
         // (`story-nav.phraseLabel`). The five rows above it print the projection's own labels, untouched.
         expect(railRowLabels(rail)).toEqual([
             'Summary 1',
+            'Summary 2',
             'Plotlines 1',
             'Plotlines 2',
-            'Summary 2',
             'Plotlines 3',
             'narrative'
+        ]);
+        // B4 — the flat, KIND-GROUPED rail. The headings are the three kinds in `STORY_PHRASES` order, and they do not
+        // wear `.outline-name` (that span is a ROW's label, and `railRowLabels` above counts rows by it).
+        expect(railKindGroups(rail)).toEqual([
+            'outline-kind-summary',
+            'outline-kind-plotlines',
+            'outline-kind-narrative'
         ]);
         expect(railRowLabels(rail).filter((label) => /Phrase\s*\d/.test(label))).toEqual([]);
         // The `Phrase N` chip is gone from every row — AC4's other half, and the reason a custom row and a preset row
@@ -123,19 +143,20 @@ describe('StoryOutline — the rail is a tree of instance rows (AC1 / AC4)', () 
         expect(document.querySelectorAll('.outline-index')).toHaveLength(0);
     });
 
-    it('hangs a row under the instance its Seed came from, not under its kind’s ancestor (AC1)', () => {
+    it('puts every row in its KIND section, whatever instance its Seed came from', () => {
         const { rail } = mount();
 
-        // `Plotlines 3`'s `parent_phrase_id` is `ph_summary_2`, so the rail nests it there — the exact case the fixed
-        // rail drew wrong by putting every Plotlines row under the first Summary.
-        expect(railRowDepth(rail, 'Summary 1')).toBe('0');
-        expect(railRowDepth(rail, 'Summary 2')).toBe('0');
-        expect(railRowDepth(rail, 'Plotlines 1')).toBe('1');
-        expect(railRowDepth(rail, 'Plotlines 3')).toBe('1');
-        // And the nesting is real DOM containment, not a margin: the row lives inside `Summary 2`'s own child list.
-        const secondSummary = railChildRows(rail, 'Summary 2');
-
-        expect(secondSummary).toHaveLength(0);
+        // B4 — FLAT BY KIND. `Plotlines 3`'s `parent_phrase_id` is `ph_summary_2`, and it still renders in the
+        // Plotlines section: lineage is data on the spec, not a rail nest.
+        expect(railRowGroup(rail, 'Summary 1')).toBe('outline-kind-summary');
+        expect(railRowGroup(rail, 'Summary 2')).toBe('outline-kind-summary');
+        expect(railRowGroup(rail, 'Plotlines 1')).toBe('outline-kind-plotlines');
+        expect(railRowGroup(rail, 'Plotlines 3')).toBe('outline-kind-plotlines');
+        // The old depth hooks are gone from the DOM entirely.
+        expect(rail.querySelector('[data-depth]')).toBeNull();
+        expect(rail.querySelector('[class*="outline-phase--depth-"]')).toBeNull();
+        // A sibling instance that is not focused still owns no record rows.
+        expect(railChildRows(rail, 'Summary 2')).toHaveLength(0);
         // (Focused-instance rule, pinned below: the list is empty while the frame is on `Summary 1`, so the containment
         // claim is pinned on the depth attribute AND on the row that owns the list.)
         const focused = railPhraseRow(rail, 'Summary 1');
@@ -297,6 +318,166 @@ describe('StoryOutline — "+ new phrase" starts an instance (AC5)', () => {
     });
 });
 
+describe('StoryOutline — the start form’s source + clean-version choice (B4)', () => {
+    /** The select's options as `[value, text]` pairs. */
+    function options(select: HTMLElement): Array<[string, string]> {
+        return Array.from((select as HTMLSelectElement).querySelectorAll('option')).map((option) => [
+            option.value,
+            option.textContent ?? ''
+        ]);
+    }
+
+    /** Opens the Plotlines group's `+`, with the version read the caller names (default: the fixture pair). */
+    function openVersioned(
+        load: (phraseId: string) => Promise<PhraseVersionsResult> | PhraseVersionsResult = (id) =>
+            fixturePhraseVersions(id)
+    ) {
+        const mounted = mount({ loadVersions: load });
+
+        fireEvent.click(mounted.find('outline-start-instance-plotlines'));
+
+        return mounted;
+    }
+
+    it('opens each KIND section’s + on that kind, never on the catalog’s first row', () => {
+        // B4 — the `+` lives beside each kind heading. The section that was pressed is the kind the form starts on,
+        // so "New Plotlines instance" cannot open on Summary.
+        for (const key of ['summary', 'plotlines', 'narrative'] as const) {
+            const mounted = mount();
+
+            fireEvent.click(mounted.find(`outline-start-instance-${key}`));
+
+            expect((mounted.find('outline-instance-kind') as HTMLSelectElement).value).toBe(key);
+            mounted.unmount();
+        }
+    });
+
+    it('lists every started phrase as a source, Summary first and signed off first', () => {
+        const { find } = openVersioned();
+
+        expect(options(find('outline-instance-source'))).toEqual([
+            ['', 'Take the Seed from another phrase…'],
+            ['ph_summary_1', 'Summary · Summary 1 — signed off'],
+            ['ph_summary_2', 'Summary · Summary 2 — open'],
+            ['ph_plotlines_1', 'Plotlines · Plotlines 1 — open'],
+            ['ph_plotlines_2', 'Plotlines · Plotlines 2 — open'],
+            ['ph_plotlines_3', 'Plotlines · Plotlines 3 — open']
+        ]);
+    });
+
+    it('reads the chosen source’s clean versions, fills the field, and starts with the chosen hash', async () => {
+        const loads: string[] = [];
+        const { find, starts } = openVersioned((id) => {
+            loads.push(id);
+
+            return fixturePhraseVersions(id);
+        });
+
+        fireEvent.change(find('outline-instance-source'), { target: { value: 'ph_summary_2' } });
+
+        // THE SOURCE PICK IS A READ of that ROW's versions — not a start, and not the row's kind.
+        expect(loads).toEqual(['ph_summary_2']);
+        expect(starts).toEqual([]);
+
+        await waitFor(() =>
+            expect(options(find('outline-instance-version'))).toEqual([
+                ['', 'Choose a clean version…'],
+                ['vhash_clean_2', 'Premise v2 · Promise v1'],
+                ['vhash_clean_1', 'Premise v1 · Promise v1']
+            ])
+        );
+
+        // Until a version is chosen the press is shut: the text in the box is not a provenance claim yet.
+        const start = find('outline-instance-start') as HTMLButtonElement;
+
+        expect(start.disabled).toBe(true);
+        expect(start.getAttribute('title')).toBe('Choose a clean version from that phrase first.');
+
+        fireEvent.change(find('outline-instance-version'), { target: { value: 'vhash_clean_1' } });
+
+        // The chosen version's bytes are the field's text, which is what makes the press a phrase arm.
+        expect((find('outline-instance-seed') as HTMLTextAreaElement).value).toBe(
+            '## Premise\nThe earlier clean compiled text.'
+        );
+        expect((find('outline-instance-start') as HTMLButtonElement).disabled).toBe(false);
+
+        fireEvent.click(find('outline-instance-start'));
+
+        expect(starts).toEqual([
+            [
+                'plotlines',
+                {
+                    source: 'phrase',
+                    from_phrase_id: 'ph_summary_2',
+                    from_vector_hash: 'vhash_clean_1'
+                }
+            ]
+        ]);
+    });
+
+    it('shuts the press and says “No clean version yet” when the source has none', async () => {
+        const { find, starts } = openVersioned((id) => fixturePhraseVersions(id, []));
+
+        fireEvent.change(find('outline-instance-source'), { target: { value: 'ph_plotlines_1' } });
+
+        await waitFor(() =>
+            expect(find('outline-instance-version-empty').textContent).toBe(
+                'No clean version yet — that phrase has nothing certified to hand on. Paste a Seed instead, or pick another phrase.'
+            )
+        );
+        expect(options(find('outline-instance-version'))).toEqual([['', 'No clean version yet']]);
+        expect((find('outline-instance-version') as HTMLSelectElement).disabled).toBe(true);
+
+        const start = find('outline-instance-start') as HTMLButtonElement;
+
+        expect(start.disabled).toBe(true);
+        expect(start.getAttribute('title')).toBe(
+            'No clean version yet — that phrase has nothing certified to hand on.'
+        );
+
+        fireEvent.click(start);
+        expect(starts).toEqual([]);
+    });
+
+    it('sends the Author’s own text after an edit, with no lineage keys', async () => {
+        const { find, starts } = openVersioned();
+
+        fireEvent.change(find('outline-instance-source'), { target: { value: 'ph_summary_1' } });
+        await waitFor(() => expect(options(find('outline-instance-version'))).toHaveLength(3));
+        fireEvent.change(find('outline-instance-version'), { target: { value: 'vhash_clean_2' } });
+        // ONE EDIT turns the same press into the custom arm — the field is now the Author's bytes, not the version's.
+        fireEvent.change(find('outline-instance-seed'), {
+            target: { value: '  the flood, told from the index  ' }
+        });
+
+        expect((find('outline-instance-start') as HTMLButtonElement).disabled).toBe(false);
+        fireEvent.click(find('outline-instance-start'));
+
+        expect(starts).toEqual([
+            ['plotlines', { source: 'custom', text: 'the flood, told from the index' }]
+        ]);
+    });
+
+    it('prints the version read’s failure, and still lets the Author paste a Seed', async () => {
+        const { find, starts } = openVersioned(() => Promise.reject(new Error('the versions route is offline')));
+
+        fireEvent.change(find('outline-instance-source'), { target: { value: 'ph_summary_1' } });
+
+        await waitFor(() =>
+            expect(find('outline-instance-version-error').textContent).toBe(
+                'Could not read Summary · Summary 1 — signed off: the versions route is offline'
+            )
+        );
+        // The failed read leaves an empty versions list, which shuts the phrase arm for THIS source. Clearing the
+        // source returns the form to the plain paste arm — the shape it had before any pick.
+        fireEvent.change(find('outline-instance-source'), { target: { value: '' } });
+        fireEvent.change(find('outline-instance-seed'), { target: { value: 'a brief of my own' } });
+        fireEvent.click(find('outline-instance-start'));
+
+        expect(starts).toEqual([['plotlines', { source: 'custom', text: 'a brief of my own' }]]);
+    });
+});
+
 describe('StoryOutline — the desk ships THREE kinds, so a legacy custom row is data, not surface (W-DESK C3)', () => {
     /**
      * A PRE-UPGRADE WORKSPACE, spelled as data: the catalog still answers the custom lane this book once added
@@ -335,11 +516,18 @@ describe('StoryOutline — the desk ships THREE kinds, so a legacy custom row is
         // paint here and open a pane `phraseSpecFor` had no spec for.
         expect(railRowLabels(rail)).toEqual([
             'Summary 1',
+            'Summary 2',
             'Plotlines 1',
             'Plotlines 2',
-            'Summary 2',
             'Plotlines 3',
             'narrative'
+        ]);
+        // B4 — the flat, KIND-GROUPED rail. The headings are the three kinds in `STORY_PHRASES` order, and they do not
+        // wear `.outline-name` (that span is a ROW's label, and `railRowLabels` above counts rows by it).
+        expect(railKindGroups(rail)).toEqual([
+            'outline-kind-summary',
+            'outline-kind-plotlines',
+            'outline-kind-narrative'
         ]);
         expect(railRowLabels(rail).some((label) => label.includes('World'))).toBe(false);
     });

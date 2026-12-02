@@ -14,6 +14,7 @@ import type {
     ApiClient,
     PhraseDetailView,
     PhraseEntryReviseResult,
+    PhraseInstanceRow,
     PhraseGroupLockResult,
     PhraseGroupReviseResult,
     PhraseGroupRow,
@@ -57,7 +58,7 @@ import {
 // T2 (2026-11-28) — the workspace knowledge rows, so the fake answers `GET /knowledge` and
 // `GET /knowledge/requests` with the same fixtures the pane tests assert against. One source for both, which is
 // the difference between a shell test that pins the wire and one that pins a fixture nobody shares.
-import { fixtureKnowledgeEntries, fixtureKnowledgeRequests } from './story-fixtures';
+import { fixtureKnowledgeEntries, fixtureKnowledgeRequests, fixturePhraseVersions } from './story-fixtures';
 import type { Goal, Story, WorkspaceKnowledgeCategory } from '../../types';
 
 /** One STORIES-panel row with §4.1-plausible defaults; override what the test cares about. */
@@ -670,8 +671,9 @@ export function narrativeDetailView(storyId: string, overrides: Partial<PhraseDe
         seed_head: seed.slice(0, 400),
         seed_chars: seed.length,
         seed,
-        // The compiled arm is the ONLY arm this phrase has (T3's pin #5), so the fixture cannot answer `'custom'`:
-        // there is no brief the Author could have typed.
+        // B4 — the compiled arm is this fixture's DEFAULT arm, not the only one the phrase accepts: a Narrative start
+        // may copy any started phrase's clean version or the Author's own text. The read's own `seed_source` records
+        // the start that happened, and `overrides` is how a test asks for the custom arm.
         seed_source: 'compiled',
         brief: null,
         ...overrides
@@ -1163,12 +1165,17 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
                 // from an upstream instance sends, and a receipt that relabelled it `'compiled'` would let a test pass
                 // while the desk sent a body the route would answer differently.
                 source: input?.source === 'custom' ? 'custom' : input?.source === 'phrase' ? 'phrase' : 'compiled',
+                // B4 (2026-12-02) — the receipt is the 13-key shape the route answers: the NEW row's ordinal and its
+                // lineage edge, and a BOOLEAN `started` (the journal object is not part of this contract).
+                instance: 2,
+                parent_phrase_id: input?.source === 'phrase' ? (input.from_phrase_id ?? null) : null,
+                seed_from_vector_hash: input?.source === 'phrase' ? (input.from_vector_hash ?? null) : null,
                 seed_chars: 67,
                 seed_head:
                     input?.source === 'custom'
                         ? (input.text ?? '')
                         : 'A smuggler pays the tide to cross the salt road, and the road collects.',
-                started: { phrase_id: 'phrase_plotlines_1', key, started_at: '2026-11-09T10:00:00.000Z' },
+                started: true,
                 // R11 / T1 — THE TWO POINTER FIELDS ARE ON THE WIRE, so the fake that stands in for the route has to
                 // carry them too, and T7 re-points them at what the route ACTUALLY answers now: a Phrase ② start
                 // signs the unsigned phase below it (`routes.ts:lockAndOpenPhaseOnStart` → `engine.signOffPhase`),
@@ -1455,6 +1462,39 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         // response fails visibly instead of pinning a shape the contract does not promise.
         stopPhrase: vi.fn(async () => undefined),
         resumePhrase: vi.fn(async () => undefined),
+        // B4 (2026-12-02) — the per-instance sign-off and hard delete, and the version read. The sign-off edits the
+        // fake's MUTABLE instance row the way `routes.ts` edits the row (idempotent: signing twice is the same row
+        // back), so a test can press Sign off, watch the store's re-read, and see the badge stay signed off. Delete
+        // removes the row and answers `{deleted}`; a row the fake does not carry is the route's 404.
+        signOffPhrase: vi.fn(async (_storyId: string, phraseId: string): Promise<PhraseInstanceRow> => {
+            const index = instanceRows.findIndex((row) => row.id === phraseId);
+
+            if (index < 0) throw new ApiError(404, `Phrase instance not found: ${phraseId}`, _storyId);
+
+            const row: PhraseInstanceRow = {
+                ...instanceRows[index]!,
+                signed_off: true,
+                signed_off_at: '2026-11-09T10:00:00.000Z',
+                signed_off_by: 'author'
+            };
+
+            instanceRows.splice(index, 1, row);
+
+            return { ...row };
+        }),
+        deletePhraseInstance: vi.fn(async (_storyId: string, phraseId: string) => {
+            const index = instanceRows.findIndex((row) => row.id === phraseId);
+
+            if (index < 0) throw new ApiError(404, `Phrase instance not found: ${phraseId}`, _storyId);
+
+            instanceRows.splice(index, 1);
+
+            return { deleted: phraseId };
+        }),
+        // The B1 versions route: newest first, only selectable clean versions. The default list is the shared fixture
+        // so the Seed pane and the rail's start form can be driven from one answer; a case that wants "No clean
+        // version yet" overrides this verb with `vi.fn(async () => ({ phrase_id, versions: [] }))`.
+        getPhraseVersions: vi.fn(async (_storyId: string, phraseId: string) => fixturePhraseVersions(phraseId)),
         stopKnowledge: vi.fn(async () => undefined),
         resumeKnowledge: vi.fn(async () => undefined),
         // T11 — the entry DELETE answers the id it removed, like the route. A test that wants a refusal

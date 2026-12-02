@@ -1286,15 +1286,22 @@ export function createDashboardStore(client: ApiClient = api) {
             // render — the mis-slot R5 removed, arriving again the moment the desk grew a third phrase.
             const surface = surfaceOfLockView(result.view);
 
-            commit({
+            commit((current) => ({
                 ...phraseViewPatch(storyId, result.view, surface),
+                // B4 (2026-12-02) — THE NEW INSTANCE BECOMES THE FRAME'S FOCUS. A start mints a row; the rail and
+                // every focused read (`?phrase=`) must name THAT row, or the pane behind a successful start shows
+                // the kind's default instance while the Author watches their new phrase appear. The receipt carries
+                // the id (`PhraseStartResult.phrase_id`), so the focus is the server's answer rather than a guess.
+                ...(result.phrase_id.trim().length === 0
+                    ? {}
+                    : { activePhraseIds: { ...current.activePhraseIds, [storyId]: result.phrase_id } }),
                 // The failure slot that kind owns is cleared by the success, on the standing rule: a read that
                 // has just answered is not a read that failed, and a stale sentence would keep the pane saying
                 // "the read failed" over rows that are on screen.
                 ...(surface === 'narrative'
-                    ? { narrativeErrors: withoutKey(snapshot.narrativeErrors, storyId) }
-                    : { phraseDetailErrors: withoutKey(snapshot.phraseDetailErrors, storyId) })
-            });
+                    ? { narrativeErrors: withoutKey(current.narrativeErrors, storyId) }
+                    : { phraseDetailErrors: withoutKey(current.phraseDetailErrors, storyId) })
+            }));
 
             return result;
         }, storyId);
@@ -1757,6 +1764,77 @@ export function createDashboardStore(client: ApiClient = api) {
             mutate(() => client.stopPhrase(storyId, phraseId), storyId),
         resumePhrase: (storyId: string, phraseId: string) =>
             mutate(() => client.resumePhrase(storyId, phraseId), storyId),
+        /**
+         * B4 (2026-12-02) — SIGN ONE PHRASE INSTANCE OFF (`POST …/phrases/:phraseId/signoff`).
+         *
+         * THE ROW IS THE WHOLE ADDRESS. Two Summary instances are two sign-offs, and signing one moves no pointer,
+         * locks no sibling and writes no `Story.phase` (the route says so; the store must not invent a phase change
+         * here). The refreshed row is committed straight away — the rail's badge reads it in the frame the Author
+         * pressed Sign off in — and `mutate`'s fan-out re-reads the Story and the instance list so every other
+         * surface agrees. `null` is the refusal, on the standing `mutate` contract.
+         */
+        signOffPhrase: (storyId: string, phraseId: string) =>
+            mutate(async () => {
+                const row = await client.signOffPhrase(storyId, phraseId);
+
+                commit((current) => {
+                    const rows = current.phraseInstances[storyId];
+
+                    // No cache row means no rail to update; `mutate`'s re-read is what files the answer. Inventing a
+                    // one-row list here would claim a rail the read never answered (the rename verb's same rule).
+                    if (rows === undefined || !rows.some((existing) => existing.id === row.id)) return {};
+
+                    return {
+                        phraseInstances: {
+                            ...current.phraseInstances,
+                            [storyId]: rows.map((existing) => (existing.id === row.id ? row : existing))
+                        }
+                    };
+                });
+
+                return row;
+            }, storyId),
+        /**
+         * B4 (2026-12-02) — HARD-DELETE ONE PHRASE INSTANCE (`DELETE …/phrases/:phraseId`).
+         *
+         * NOT `deletePhrase(key)`: that is the workspace CATALOG's remove of a phrase KIND (`DELETE /phrases/:key`).
+         * This deletes one row of this Story and nothing else — no sibling, no kind, no workspace. The store drops
+         * the row and the focus that named it from the cache BEFORE `mutate`'s re-read, so a deleted focus can never
+         * be sent as `?phrase=` for a row the server no longer has (a 404 on every phrase read); the re-read then
+         * confirms the list the server now holds.
+         */
+        deletePhraseInstance: (storyId: string, phraseId: string) =>
+            mutate(async () => {
+                const result = await client.deletePhraseInstance(storyId, phraseId);
+
+                commit((current) => {
+                    const rows = current.phraseInstances[storyId];
+                    const focused = (current.activePhraseIds[storyId] ?? '').trim();
+
+                    return {
+                        ...(rows === undefined
+                            ? {}
+                            : {
+                                  phraseInstances: {
+                                      ...current.phraseInstances,
+                                      [storyId]: rows.filter((existing) => existing.id !== phraseId)
+                                  }
+                              }),
+                        ...(focused === phraseId ? { activePhraseIds: withoutKey(current.activePhraseIds, storyId) } : {})
+                    };
+                });
+
+                return result;
+            }, storyId),
+        /**
+         * B4 (2026-12-02) — THE CLEAN COMPILED VERSIONS a source phrase hands on (`GET …/phrases/:phraseId/versions`).
+         *
+         * A READ, NOT A WRITE, and it commits NOTHING — the same division `loadPhraseSeedText` follows: the pane
+         * holds its own loading/error state for the list beside its select, and filing another instance's versions
+         * into a Story cache would move a surface the Author is not standing on (the D-71 mis-slot class). The
+         * promise's value IS the answer; a rejection is the quiet line the pane prints.
+         */
+        loadPhraseVersions: (storyId: string, phraseId: string) => client.getPhraseVersions(storyId, phraseId),
         stopKnowledge: (storyId: string, kind: WorkspaceKnowledgeCategory) =>
             mutate(() => client.stopKnowledge(storyId, kind), storyId),
         resumeKnowledge: (storyId: string, kind: WorkspaceKnowledgeCategory) =>

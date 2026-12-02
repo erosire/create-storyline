@@ -4,16 +4,16 @@
 // WHY THIS FILE EXISTS BESIDE the shared `PhraseEntries` suite: the rows, the badges, the locks and the finding chips
 // are the SHARED components driven by `NARRATIVE_SURFACE`, and `SummaryGroupPane.*`/`PlotlinesPhrasePane.test.tsx`
 // already pin them per surface. What only Phrase ③ owns, and what breaks if it drifts, is:
-//   1. the Open card's FOUR frames, and the compiled-arm-only verb — the one press whose body has no text field
-//      because the route has no custom arm (T3's pin #5);
-//   2. the refusal copy per frame, including the classic-lane sentence that says NO verb is owed (T3's pin #4) — a
-//      shut control with no sentence is the U-16 defect, and a classic book offered a verb is a promise the server
-//      refuses;
+//   1. the Open card's states and its DOOR to the Seed pane — B4 (2026-12-02) removed the card's own
+//      `{source:'compiled'}` press, because it bypassed the source + clean-version choice that is now the one start
+//      surface (`InstanceStartForm` in the rail, and the phrase's Seed pane);
+//   2. the statement's per-state clauses, including the classic-lane sentence that says NO composed Seed exists
+//      (T3's pin #4) — a card with no control and no sentence is the U-16 defect;
 //   3. the surface's own id namespace (`narrative-*`) — the ids the rail, the store's cache and the pane share;
 //   4. the ONE hand write this phrase has: chapter PROSE through the generic group verb, with no contract editor
 //      beside it (the beats are Phrase ②'s artifact), the reading copy rendered and the editor starting EMPTY
 //      (R-T2/F6).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import { NarrativeEntryPane, NarrativeOpenCard, NarrativeOverviewPane } from './NarrativePhrasePane';
@@ -70,97 +70,115 @@ function paneView(view: StoryViewData): StoryViewData {
 }
 
 describe('NarrativePhrasePane — the card that opens Phrase ③, and the frames that shut it', () => {
-    it("offers the compiled-arm verb on the one frame the handoff did not cover, and sends only `{source:'compiled'}`", () => {
-        const harness = fixtureActions();
-        const { container } = render(<NarrativeOpenCard view={readyFrame()} actions={harness.actions} />);
+    it("offers the door to the Seed pane — the source/version choice — on the frame the handoff did not cover (B4)", () => {
+        const onOpenSeed = vi.fn();
+        const { container } = render(<NarrativeOpenCard view={readyFrame()} onOpenSeed={onOpenSeed} />);
 
+        // B4 — THE CARD NO LONGER STARTS ANYTHING. Its old press fired `{source:'compiled'}` and bypassed the
+        // source + clean-version choice; the door below opens the Seed pane where that choice lives.
         expect(container.querySelector('[data-testid="narrative-open-card"]')?.getAttribute('data-state')).toBe(
             'ready'
         );
         const badge = screen.getByTestId('narrative-open-state');
 
-        expect(badge.textContent).toBe('ready to open');
+        expect(badge.textContent).toBe('not started yet');
         expect(badge.getAttribute('data-tone')).toBe('ready');
-        // THE STATEMENT IS THE CONTRACT'S, and C5 (2026-11-29) moved its last clause. It used to end "there is no
-        // brief of your own to type: this phrase has the compiled arm only", which the route no longer backs
-        // (`routes.ts` S3 takes `custom`/`phrase` on a derived kind); the sentence now names THIS press's Seed and
-        // points at the other two arms, which live on the phrase's Seed row (`PhraseSeedPane`).
-        expect(screen.getByTestId('narrative-open-statement').textContent).toBe(
-            'Opening Narrative composes this phrase’s Seed out of its Plotlines sign-off — the accepted Summary that sign-off froze, then every chapter’s contract, in chapter order — and writes one chapter entry per chapter the contracts declare, each expanded into full prose beat for beat, so the Seed the prose is written from carries the Overview AND the contracts; the Critic verifies every chapter against that whole Seed, so the prose has to hold the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). The plotlines are signed off, so this press only opens the phrase and moves the loop’s pointer into phase 3. That composed Seed is the default, not the only Seed: the phrase’s Seed row offers the other two arms as well — start the phrase from another phrase’s text, or write a Seed of your own (S3).'
-        );
-        // THE CONTROL, and the absence of every paste arm Phrase ②'s card has (T3's pin #5): one press, one body.
-        const button = screen.getByTestId('narrative-open');
+        // THE STATEMENT IS THE CONTRACT'S, and B4-C1 (2026-12-02) replaced its phase-coupled arms. The old copy said
+        // a Start signed Plotlines off and moved the loop's pointer into phase 3; a Start now mints one independent
+        // instance from the chosen Seed and touches nothing else. B4-C2 removed the false claim C1 left behind — that
+        // a start leaves Plotlines signed off — and the statement now says Plotlines is untouched in BOTH arms.
+        const statement = screen.getByTestId('narrative-open-statement').textContent ?? '';
 
-        expect(button.textContent).toBe('Open Narrative from the Summary and contracts');
+        expect(statement).toBe(
+            'Opening Narrative starts an independent Narrative instance from the Seed you choose — any started phrase and one of its clean compiled versions, or a Seed you write. The prose loop writes the chapters from that Seed, each expanded into full prose beat for beat, and the Critic verifies every chapter against it — holding the beats in order, the guardrails exactly, and the active-voice story format (L-25a, D-72). Starting Narrative leaves the Plotlines and every other phrase untouched: a Plotlines sign-off is your own act, never this press, and Plotlines keeps refining until you stop or sign it off. This instance opens on its own from the Seed you chose — it moves no loop pointer — and stays refinable until you stop or sign it off. You can start another instance at any time.'
+        );
+        // THE RETIRED CLAIMS ARE ABSENT: no sign-off of another phrase, no claim Plotlines is signed off, no global
+        // pointer move, no "phase 3".
+        expect(statement).not.toContain('The plotlines are signed off');
+        expect(statement).not.toContain('plotlines are signed off');
+        expect(statement).not.toContain('signs them off');
+        expect(statement).not.toContain('moves the loop’s pointer');
+        expect(statement).not.toContain('phase 3');
+        // THE CONTROL, and the absence of every start verb on the card (B4): no `narrative-open`, no textarea, no
+        // compiled body — the one press below only navigates.
+        const button = screen.getByTestId('narrative-open-seed');
+
+        expect(button.textContent).toBe('Choose a Seed and a clean version');
         expect(button.hasAttribute('disabled')).toBe(false);
         expect(button.getAttribute('title')).toBe(
-            'Open Narrative from the Seed its Plotlines sign-off composes — the accepted Summary plus every chapter contract (L-25a / D-72).'
+            'Open Narrative’s Seed pane: choose any started phrase and one of its clean compiled versions, or write a Seed of your own.'
         );
+        expect(screen.queryByTestId('narrative-open')).toBeNull();
         expect(container.querySelectorAll('textarea')).toHaveLength(0);
-        expect(screen.queryByTestId('narrative-open-refusal')).toBeNull();
 
         fireEvent.click(button);
 
-        // THE ARGUMENTS, not a boolean: the phrase key, and a body with ONE key. A `text` field here would be the
-        // desk inventing an arm the route refuses.
-        expect(harness.calls.startPhrase).toEqual([['s1', 'narrative', { source: 'compiled' }]]);
+        expect(onOpenSeed).toHaveBeenCalledTimes(1);
+        // The rail notice names the same surface for a new INSTANCE, so the card has one story about starting.
+        expect(screen.getByTestId('narrative-open-rail').textContent).toBe(
+            'Start a Narrative instance with the + beside Narrative in the Phrases rail: choose any started phrase and one of its clean compiled versions, or write a Seed of your own. Every start is independent — it stops and signs off nothing else.'
+        );
     });
 
-    it('names the missing shell verb when the start route is not bound (U-16)', () => {
-        const { container } = render(
-            <NarrativeOpenCard view={readyFrame()} actions={{ ...fixtureActions().actions, startPhrase: undefined }} />
-        );
-        const button = screen.getByTestId('narrative-open');
+    it('names the missing navigation when the card has no way to open the Seed pane (U-16)', () => {
+        render(<NarrativeOpenCard view={readyFrame()} />);
+        const button = screen.getByTestId('narrative-open-seed');
 
         expect(button.hasAttribute('disabled')).toBe(true);
         expect(button.getAttribute('title')).toBe(
-            'The phrase start route is not available in this shell, so Narrative cannot be opened from here.'
+            'This pane was rendered without the rail’s navigation, so there is no Seed pane to open.'
         );
-        // The sentence is PRINTED, not only parked in a tooltip: the wait is above the card, and a grey rectangle
-        // does not tell the Author which wait this is.
-        expect(screen.getByTestId('narrative-open-refusal').textContent).toBe(
-            'The phrase start route is not available in this shell, so Narrative cannot be opened from here.'
-        );
-        expect(container.querySelector('[data-testid="narrative-open-card"]')?.getAttribute('data-state')).toBe(
-            'ready'
-        );
+        // The rail notice is still printed: the + route exists even when this instance has no door.
+        expect(screen.getByTestId('narrative-open-rail')).toBeTruthy();
+        expect(screen.queryByTestId('narrative-open-refusal')).toBeNull();
     });
 
-    it('waits on the Plotlines accept, and says which artifact has to exist first (L-7)', () => {
-        const { container } = render(<NarrativeOpenCard view={frame()} actions={fixtureActions().actions} />);
+    it('waits on the Plotlines accept in the card’s state, while the Seed door stays open (L-7)', () => {
+        const onOpenSeed = vi.fn();
+        const { container } = render(<NarrativeOpenCard view={frame()} onOpenSeed={onOpenSeed} />);
 
         expect(container.querySelector('[data-testid="narrative-open-card"]')?.getAttribute('data-state')).toBe(
             'waiting'
         );
-        expect(screen.getByTestId('narrative-open-state').textContent).toBe('waiting on the Plotlines');
-        expect(screen.getByTestId('narrative-open-state').getAttribute('data-tone')).toBe('pending');
-        expect(screen.getByTestId('narrative-open').hasAttribute('disabled')).toBe(true);
-        expect(screen.getByTestId('narrative-open-refusal').textContent).toBe(
-            'Accept the final Plotlines first: opening Narrative composes its Seed out of the accepted Summary and the chapter contracts that sign-off leaves behind, so there is nothing to hand over until the plotlines are signed off (L-7).'
+        // B4 — THE BADGE IS THE STARTED/UNSTARTED WORD ONLY: the wait lives in the card's `data-state` and the
+        // statement's unsigned clause, not in a second state vocabulary on the badge.
+        expect(screen.getByTestId('narrative-open-state').textContent).toBe('not started yet');
+        expect(screen.getByTestId('narrative-open-state').getAttribute('data-tone')).toBe('ready');
+        // THE UNSIGNED ARM (B4-C1, corrected by B4-C2): the Start leaves Plotlines untouched and signs nothing off.
+        const statement = screen.getByTestId('narrative-open-statement').textContent ?? '';
+
+        expect(statement).toContain(
+            'Starting Narrative leaves the Plotlines and every other phrase untouched: this Start signs nothing off, stops nothing, pauses nothing and kills no runs, and Plotlines keeps refining until you stop or sign it off.'
         );
-        // THE UNSIGN-OFF CLAUSE rides the statement too (T1 / R-T1b): this press would sign the phase below it.
-        expect(screen.getByTestId('narrative-open-statement').textContent).toContain(
-            'The plotlines are not signed off yet, so this press signs them off in its own act as well'
-        );
+        expect(statement).not.toContain('The plotlines are signed off');
+        expect(statement).not.toContain('plotlines are signed off');
+        expect(statement).not.toContain('signs them off in its own act');
+        expect(statement).not.toContain('moves the loop’s pointer');
+        expect(statement).not.toContain('phase 3');
+        // THE DOOR IS NOT GATED HERE. The Seed pane owns the source/version rules, and the route still refuses the
+        // composed arm on an unsigned book; the card states the wait rather than removing the way to the surface.
+        expect(screen.getByTestId('narrative-open-seed').hasAttribute('disabled')).toBe(false);
+        expect(screen.queryByTestId('narrative-open-refusal')).toBeNull();
     });
 
-    // S2 (2026-11-29) — THE OPEN CARD ON AN OPEN PHRASE IS A SPAWN, NOT A DEAD BUTTON. A kind is a family now
-    // ("Narrative 1, Narrative 2"), so the press below is live and creates the next instance from the same Plotlines
-    // sign-off. What the card must NOT do is print a bare "Open Narrative" over a phrase that is open - the Author
-    // would read a re-open of the same phrase, and D-72 says a copied Seed never moves. So the state word, the
-    // title and the notice all say "another one", and no refusal line renders at all.
-    it('offers the verb on an open phrase and says it starts ANOTHER Narrative phrase (S2 / D-72)', () => {
-        render(<NarrativeOpenCard view={startedFrame()} actions={fixtureActions().actions} />);
+    // S2 (2026-11-29) — THE CARD ON AN OPEN PHRASE POINTS AT THE NEXT INSTANCE, NOT A DEAD BUTTON. A kind is a family
+    // now ("Narrative 1, Narrative 2"), so the + below starts the next instance from a chosen clean version. What the
+    // card must NOT do is print a bare "Open Narrative" over a phrase that is open - the Author would read a re-open
+    // of the same phrase, and D-72 says a copied Seed never moves. So the state word, the title and the notice all say
+    // "another one", and no refusal line renders at all.
+    it('says the phrase is open and points at the + for ANOTHER instance (S2 / D-72)', () => {
+        render(<NarrativeOpenCard view={startedFrame()} onOpenSeed={vi.fn()} />);
 
         expect(screen.getByTestId('narrative-open-card').getAttribute('data-state')).toBe('started');
         expect(screen.getByTestId('narrative-open-state').textContent).toBe('open — start another');
-        expect(screen.getByTestId('narrative-open').hasAttribute('disabled')).toBe(false);
-        expect(screen.getByTestId('narrative-open').getAttribute('title')).toContain(
-            'Open ANOTHER Narrative phrase from the Seed its Plotlines sign-off composes'
-        );
+        expect(screen.getByTestId('narrative-open-seed').hasAttribute('disabled')).toBe(false);
         expect(screen.queryByTestId('narrative-open-refusal')).toBeNull();
-        expect(screen.getByTestId('narrative-open-another').textContent).toContain(
-            'This press starts a SECOND Narrative phrase beside it'
+        expect(screen.getByTestId('narrative-open-another').textContent).toBe(
+            'Narrative is open on this Story already. The rail’s + starts a SECOND Narrative instance beside it; the one that is open keeps its own Seed and its chapter entries (D-72).'
+        );
+        // The door names the same choice as the +: any started phrase and one of its clean compiled versions.
+        expect(screen.getByTestId('narrative-open-rail').textContent).toContain(
+            'choose any started phrase and one of its clean compiled versions'
         );
     });
 });
@@ -193,9 +211,12 @@ describe('NarrativePhrasePane — the overview answers the three read questions 
         const pending = frame({ started: { narrative: true } });
 
         render(<NarrativeOverviewPane view={paneView(pending)} actions={fixtureActions().actions} />);
+        // B4-C2 — the line names "the Seed this Narrative copied", not a Plotlines seed: a Narrative may be seeded
+        // from any started phrase or the Author's own text, and the entry list is not a Plotlines fact.
         expect(screen.getByTestId('narrative-overview-pending').textContent).toContain(
-            'This Narrative phrase is written as one chapter entry per chapter of the Plotlines seed. The prose arrives with the phrase read.'
+            'This Narrative phrase is written as one chapter entry per chapter the Seed this Narrative copied declares. The prose arrives with the phrase read.'
         );
+        expect(screen.getByTestId('narrative-overview-pending').textContent).not.toContain('Plotlines seed');
 
         // FAILED: the store's cached sentence, verbatim, plus the notice that says the chapters exist anyway.
         const failed = frame({
@@ -226,7 +247,7 @@ describe('NarrativePhrasePane — the overview answers the three read questions 
             entry.id === 'entry-narrative_chapter_3' ? { ...entry, revision: 0 } : entry
         );
 
-        render(
+        const { container } = render(
             <NarrativeOverviewPane
                 view={paneView(startedFrame({ groups: unwritten, review: { ...NARRATIVE.review, written_groups: 2 } }))}
                 actions={fixtureActions().actions}
@@ -235,6 +256,12 @@ describe('NarrativePhrasePane — the overview answers the three read questions 
         );
 
         expect(screen.getByTestId('narrative-overview')).toBeTruthy();
+        // B4-C2 — THE OVERVIEW'S PROVENANCE SENTENCE NAMES THE COPIED SEED. The chapters are one entry per chapter
+        // that Seed declares, each one a chapter contract from it; only a Plotlines-seeded Narrative could claim the
+        // Plotlines seed / Plotlines contracts, and this phrase may be seeded from any started phrase or custom text.
+        expect(container.querySelector('.sv-pane-subtitle')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+            'The chapters below are the Narrative surface: one entry per chapter the Seed this Narrative copied declares, each one a chapter contract from that Seed expanded BEAT FOR BEAT in active voice and story format, verified by the Critic against that whole Seed for consistency and contradiction, and scored by the Reader like every phrase before it. Each chapter is its own pane in the rail: its revisions, its findings, its marks and its lock live there.'
+        );
         // THE SERVER'S OWN COUNT, not a count this pane took off the rows.
         expect(screen.getByTestId('narrative-written').textContent).toBe('2 of 3 chapters written');
         expect(
@@ -460,6 +487,25 @@ describe('NarrativePhrasePane — one chapter, and the ONE write its Author has'
 
         expect(screen.getByTestId('narrative-pane-stale').textContent).toContain(NARRATIVE_SURFACE.staleLine);
         expect(screen.getByTestId('narrative-pane-stale').textContent).toContain(NARRATIVE_SURFACE.staleAction);
+    });
+
+    it("prints the surface's pending line while the prose read is in flight (B4-C2)", () => {
+        // The entry pane is reachable on a started phrase whose read has not landed (the rail's `narrative-group:`
+        // ref resolves before the read does), and it is the only Narrative surface that prints this line WITHOUT an
+        // override — so this is where `NARRATIVE_SURFACE.pendingLine` reaches the Author.
+        const { container } = render(
+            <NarrativeEntryPane
+                view={paneView(frame({ started: { narrative: true } }))}
+                actions={fixtureActions().actions}
+                selection={{ panel: 'narrative', ref: narrativeGroupRef('entry-narrative_chapter_2') }}
+            />
+        );
+
+        expect(screen.getByTestId('narrative-pane-pending')).toBeTruthy();
+        expect(container.textContent).toBe(
+            'This Narrative phrase is written as one chapter entry per chapter the Seed this Narrative copied declares. Their prose arrives with the phrase read.'
+        );
+        expect(container.textContent).not.toContain('Plotlines seed');
     });
 
     it('names the missing shell verb rather than a dead editor, when the shell binds no revise route', () => {

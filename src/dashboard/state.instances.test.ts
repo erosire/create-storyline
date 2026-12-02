@@ -24,7 +24,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError, type ApiClient } from './api';
 import { fakeHarness, storyRow } from './testing/shell-fakes';
-import { fixturePhraseInstances } from './testing/story-fixtures';
+import { fixturePhraseInstances, fixturePhraseVersions } from './testing/story-fixtures';
 
 /** The call list of one mocked client method, as plain argument tuples. */
 function callsOf(client: ApiClient, method: keyof ApiClient): unknown[][] {
@@ -228,5 +228,121 @@ describe('the store — starting an instance grows the rail (S2)', () => {
         expect(callsOf(client, 'getStoryPhraseInstances')).toEqual([['s1']]);
         expect(store.getSnapshot().phraseCatalog ?? null).toBeNull();
         expect(store.getSnapshot().phraseInstances.s1).toHaveLength(5);
+    });
+});
+
+describe('the store — the per-instance sign-off, hard delete and version read (B4)', () => {
+    /** The fake's own mutable row list: sign-off edits it and delete removes from it, exactly as the route does. */
+    function liveHarness() {
+        return fakeHarness([storyRow('s1')]);
+    }
+
+    it('signs off the row by id, patches the cache from the answer, and re-reads the rail', async () => {
+        const { client, store } = liveHarness();
+
+        await store.openStory('s1');
+        await flush();
+        const readsBefore = callsOf(client, 'getStoryPhraseInstances').length;
+        const signed = await store.signOffPhrase('s1', 'ph_plotlines_1');
+        await flush();
+
+        expect(callsOf(client, 'signOffPhrase')).toEqual([['s1', 'ph_plotlines_1']]);
+        // The answer is the row the route wrote, and the store files it into the rail's cache before `mutate`'s
+        // re-read confirms the list.
+        expect(signed?.id).toBe('ph_plotlines_1');
+        expect(signed?.signed_off).toBe(true);
+        expect(
+            store.getSnapshot().phraseInstances.s1?.find((row) => row.id === 'ph_plotlines_1')?.signed_off
+        ).toBe(true);
+        // The rail is re-read: a sign-off is a row change, and P1 keeps the server's answer authoritative.
+        expect(callsOf(client, 'getStoryPhraseInstances').length).toBe(readsBefore + 1);
+    });
+
+    it('deletes the row by id, drops it from the cache, and clears the focus it named', async () => {
+        const { client, store } = liveHarness();
+
+        await store.openStory('s1');
+        await flush();
+        await store.setActivePhrase('s1', 'ph_plotlines_1');
+        await flush();
+
+        expect(store.getSnapshot().activePhraseIds.s1).toBe('ph_plotlines_1');
+
+        const deleted = await store.deletePhraseInstance('s1', 'ph_plotlines_1');
+        await flush();
+
+        expect(callsOf(client, 'deletePhraseInstance')).toEqual([['s1', 'ph_plotlines_1']]);
+        expect(deleted).toEqual({ deleted: 'ph_plotlines_1' });
+        // The row is gone from the rail's cache, and the focus that named it with it: `?phrase=` for a deleted row
+        // would 404 every phrase read of the book.
+        expect(store.getSnapshot().phraseInstances.s1?.map((row) => row.id)).toEqual([
+            'ph_summary_1',
+            'ph_plotlines_2',
+            'ph_plotlines_3'
+        ]);
+        expect(store.getSnapshot().activePhraseIds.s1).toBeUndefined();
+        // The re-read confirms it: the fake's own list no longer carries the row either.
+        expect(lastCall(client, 'getStoryPhraseInstances')).toEqual(['s1']);
+    });
+
+    it('leaves an UNRELATED focus alone when another row is deleted', async () => {
+        const { store } = liveHarness();
+
+        await store.openStory('s1');
+        await flush();
+        await store.setActivePhrase('s1', 'ph_plotlines_2');
+        await flush();
+        await store.deletePhraseInstance('s1', 'ph_plotlines_1');
+        await flush();
+
+        // Deleting a sibling is not a focus change: `ph_plotlines_2` still names a live row.
+        expect(store.getSnapshot().activePhraseIds.s1).toBe('ph_plotlines_2');
+    });
+
+    it('reads one source’s clean versions and commits nothing — the pane owns the picker’s own state', async () => {
+        const versions = fixturePhraseVersions('ph_summary_1');
+        const { client, store } = liveHarness();
+
+        await store.openStory('s1');
+        await flush();
+
+        expect(await store.loadPhraseVersions('s1', 'ph_summary_1')).toEqual(versions);
+        expect(callsOf(client, 'getPhraseVersions')).toEqual([['s1', 'ph_summary_1']]);
+        // No cache write: the versions belong to a row the Author is not standing on, and filing them into a
+        // phrase read would move the pane under the cursor (the D-71 mis-slot class).
+        expect(store.getSnapshot().phraseInstances.s1?.map((row) => row.id)).toEqual([
+            'ph_summary_1',
+            'ph_plotlines_1',
+            'ph_plotlines_2',
+            'ph_plotlines_3'
+        ]);
+    });
+});
+
+describe('the store — a start focuses the NEW instance (B4)', () => {
+    it('commits the receipt’s row id as the frame’s focus, so the pane behind the start is the row it minted', async () => {
+        const { client, store } = harness();
+
+        await store.openStory('s1');
+        await flush();
+
+        await store.startPhrase('s1', 'plotlines', {
+            source: 'phrase',
+            from_phrase_id: 'ph_summary_1',
+            from_vector_hash: 'vhash_clean_2'
+        });
+        await flush();
+
+        // The body keeps the chosen hash (the route names the exact compiled combination)...
+        expect(callsOf(client, 'startPhrase')).toEqual([
+            [
+                's1',
+                'plotlines',
+                { source: 'phrase', from_phrase_id: 'ph_summary_1', from_vector_hash: 'vhash_clean_2' }
+            ]
+        ]);
+        // ...and the receipt's `phrase_id` is the focus, never the kind's default row: the server named the new
+        // instance, and a desk that kept its old focus would show another row's groups behind a successful start.
+        expect(store.getSnapshot().activePhraseIds.s1).toBe('phrase_plotlines_1');
     });
 });

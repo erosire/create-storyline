@@ -20,7 +20,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PhraseSeedPane } from './PhraseSeedPane';
 import {
-    customSeedRefusal
+    customSeedRefusal,
+    phraseInstanceStarted
 } from './story-contract';
 import { ALL_STORY_PHRASES, phraseInstanceSpec } from './story-nav';
 import {
@@ -44,9 +45,9 @@ const PHRASE_TWO: StoryPhraseSpec = ALL_STORY_PHRASES[1]!;
  *
  * T6 (2026-11-28) — NAMED BY KEY, NOT BY POSITION. This row used to be `ALL_STORY_PHRASES[2]`, which was the third
  * phrase before Phrase ③ existed; the rail's third row is now `narrative`, and that phrase DOES have a copied Seed
- * (its Start copies the Summary-plus-contracts package its Plotlines sign-off composed, and the desk reads that phrase's read). The phrase with no
- * Start route of its own is the classic lane's `chapters` row, and that is the absence this suite pins — so the
- * lookup says the reason rather than betting on an index.
+ * (its Start copies whichever Seed the Author chooses — a clean version of any started phrase or their own text —
+ * and the desk reads that phrase's read). The phrase with no Start route of its own is the classic lane's `chapters`
+ * row, and that is the absence this suite pins — so the lookup says the reason rather than betting on an index.
  */
 const PHRASE_NO_SEED: StoryPhraseSpec = ALL_STORY_PHRASES.find((row) => row.key === 'chapters')!;
 
@@ -73,7 +74,13 @@ function seedView(
     // asking for nothing) is the fixture's own pending book.
     const view = fixtureView({
         ...(over.phrase === null ? {} : { phrase: over.phrase ?? fixturePhrase() }),
-        ...(over.instances === undefined ? {} : { phraseInstances: over.instances })
+        // B4 — a STARTED kind's receipt needs the row it is about. `started:true` supplies the branched fixture unless
+        // the case names its own rows; the pane derives `started` from that ROW now, never from the kind flag alone.
+        ...(over.instances === undefined
+            ? over.started === true
+                ? { phraseInstances: fixturePhraseInstances() }
+                : {}
+            : { phraseInstances: over.instances })
     });
 
     if (over.phrase === null) {
@@ -154,7 +161,19 @@ function mount(
 
     if (submit !== undefined) actions.submitPhraseSeed = submit;
 
-    const rendered = render(<PhraseSeedPane view={view} actions={withActions ? actions : {}} phrase={phrase} />);
+    // B4 — A KIND SPEC OF A STARTED KIND RESOLVES TO ITS ROW. The old pane read `phrase_started.<key>` and printed a
+    // receipt for the KIND; the new rule is row-derived. These cases provide the started row through `seedView`, so
+    // the default kind spec is upgraded to that row's instance spec here — while a case that passes `{panel}` with no
+    // started row (the "kind placeholder stays startable" case) keeps the kind spec and gets the live start form.
+    const row =
+        phrase.id === undefined && view.phrase_started?.[phrase.key] === true
+            ? (view.phraseInstances ?? []).find(
+                  (candidate) => candidate.key === phrase.key && phraseInstanceStarted(candidate)
+              )
+            : undefined;
+    const spec = row === undefined ? phrase : phraseInstanceSpec(row);
+
+    const rendered = render(<PhraseSeedPane view={view} actions={withActions ? actions : {}} phrase={spec} />);
 
     return { ...rendered, actions, calls };
 }
@@ -225,7 +244,10 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
             // The pinned sentence is byte-for-byte what `real-server-seed.test.tsx` and spec §18.13 pin (those
             // strings are outside this wave's scope); R3's honesty lives in the block below it, and `R6`'s
             // preview notice only prints for a read that carries the prefix and nothing more.
-            `plotlines started on its own Seed: these 71 characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`
+            // B4 — THE NAME IS THE ROW'S: the default spec is the `plotlines` KIND, and `mount` upgrades a started
+            // kind to the fixture's own `ph_plotlines_1` row (`label: 'Plotlines 1'`), so the sentence prints that
+            // label. The unlabeled arm is pinned above by passing the row itself.
+            `Plotlines 1 started on its own Seed: these 71 characters, copied once at Start — the compiled Summary Overview, or the words you typed instead.`
         );
         expect(screen.getByTestId('phrase-seed-head').textContent).toBe(
             'A smuggler pays the tide to cross the salt road, and the road collects.'
@@ -280,9 +302,9 @@ describe('PhraseSeedPane — a started phrase’s Seed is its own text, read-onl
         mount(seedView({ compiled: true, started: true }));
 
         // `phraseDetail === undefined` is "on its way", and it is NOT renderable as "no Seed": the pane prints the
-        // projected fact alone, with no invented prefix.
+        // projected fact alone, with no invented prefix. B4 — the row's own label, as above.
         expect(screen.getByTestId('phrase-seed-chars').textContent).toBe(
-            `plotlines has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).`
+            `Plotlines 1 has started on this Story: its Seed is copied, and every chapter entry, revision and claim key is written against it (D-72).`
         );
         expect(screen.getByTestId('phrase-seed-pending').textContent).toBe('reading this phrase’s Seed…');
         expect(screen.queryByTestId('phrase-seed-head')).toBeNull();
@@ -809,30 +831,63 @@ describe('PhraseSeedPane — the Seed arms belong to the phrase, on every kind a
         ]);
     });
 
-    it('starts a classic-lane Narrative from another phrase’s text', async () => {
+    it('starts a classic-lane Narrative from another phrase’s clean version', async () => {
         const { calls } = mount(narrativeView('classic'), NARRATIVE);
 
-        // SEED PICKER (2026-12-01) — THE PICK IS A READ: selecting a row fills the field from that row's text and the
-        // ONE submit then sends the route's phrase arm. A pick that started anything directly would be the "start
-        // immediately" the requirement forbids.
+        // SEED PICKER (2026-12-01) + B4 (2026-12-02) — THE PICK IS TWO READS, NEVER A START: choosing a source
+        // fetches its SELECTABLE clean versions, the second select names one, and choosing it fills the field with
+        // that version's text for review. A pick that started anything directly would be the "start immediately" the
+        // requirement forbids.
         fireEvent.change(screen.getByTestId('phrase-seed-source'), { target: { value: 'ph_plotlines_1' } });
+
+        // The source read is the versions route and names the chosen ROW, not its kind.
+        await waitFor(() => expect(calls.loadPhraseVersions).toEqual([['s1', 'ph_plotlines_1']]));
+        // Nothing started on the source pick, and the old text read is gone from this path.
+        expect(calls.startPhrase).toBeUndefined();
+        expect(calls.loadPhraseSeedText).toBeUndefined();
+
+        // THE SECOND SELECT names the clean versions the route answered, newest first, and stays shut until one is
+        // chosen (the placeholder is the "choose" state, not a version).
+        const version = screen.getByTestId('phrase-seed-version') as HTMLSelectElement;
+
+        await waitFor(() =>
+            expect(
+                Array.from(version.querySelectorAll('option')).map((option) => [option.value, option.textContent ?? ''])
+            ).toEqual([
+                ['', 'Choose a clean version…'],
+                ['vhash_clean_2', 'Premise v2 · Promise v1 — chosen'],
+                ['vhash_clean_1', 'Premise v1 · Promise v1']
+            ])
+        );
+
+        fireEvent.change(version, { target: { value: 'vhash_clean_2' } });
 
         const field = screen.getByTestId('phrase-seed-custom-text') as HTMLTextAreaElement;
 
-        await waitFor(() => expect(field.value).toBe(PICKED_TEXT));
-        expect(calls.loadPhraseSeedText).toEqual([['s1', 'plotlines', 'ph_plotlines_1']]);
-        expect(calls.startPhrase).toBeUndefined();
+        // Choosing the version puts THAT version's bytes in the field; the press is now live.
+        expect(field.value).toBe('## Premise\nThe clean compiled text of the version.');
 
         const submit = screen.getByTestId('phrase-seed-custom-submit');
 
-        // The field still holds that row's text, so the press NAMES it — and the label says WHICH text will be copied.
+        // The field still holds that version's text, so the press NAMES the source row — and the label says WHICH
+        // text will be copied.
         expect(submit.textContent).toBe('Start Narrative from Plotlines · Plotlines 1');
         expect(submit.hasAttribute('disabled')).toBe(false);
 
         fireEvent.click(submit);
 
+        // ONE PHRASE ARM, WITH THE VERSION HASH: the Start copies that exact clean compiled version and records the
+        // lineage (`from_phrase_id` + `from_vector_hash`).
         expect(calls.startPhrase).toEqual([
-            ['s1', 'narrative', { source: 'phrase', from_phrase_id: 'ph_plotlines_1' }]
+            [
+                's1',
+                'narrative',
+                {
+                    source: 'phrase',
+                    from_phrase_id: 'ph_plotlines_1',
+                    from_vector_hash: 'vhash_clean_2'
+                }
+            ]
         ]);
     });
 
@@ -902,7 +957,9 @@ describe('PhraseSeedPane — the Summary Seed leaf on a name-only workspace (SEE
      * `story-contract.isFirstSummarySeedPress` answers YES to. `fixtureView`'s defaults are the opposite of every
      * one of those, so each is written down here rather than assumed.
      */
-    function nameOnly(over: { idea?: string; summaryStarted?: boolean } = {}): StoryViewData {
+    function nameOnly(
+        over: { idea?: string; summaryStarted?: boolean; instances?: PhraseInstanceRow[] } = {}
+    ): StoryViewData {
         const base = fixtureView();
 
         return {
@@ -910,7 +967,9 @@ describe('PhraseSeedPane — the Summary Seed leaf on a name-only workspace (SEE
             story: { ...base.story, idea: over.idea ?? '' },
             plotlines: [],
             chapters: [],
-            phraseInstances: [],
+            // B4 — a STARTED Summary's receipt is row-derived, so a case that asks for the started state must hand
+            // in the row it is about (`phrase_started.summary` alone is no longer the question the pane asks).
+            phraseInstances: over.instances ?? [],
             phrase_started: { summary: over.summaryStarted === true, plotlines: false },
             summary_compiled: false
         };
@@ -1044,17 +1103,41 @@ describe('PhraseSeedPane — the Summary Seed leaf on a name-only workspace (SEE
         expect(calls.submitPhraseSeed).toEqual([['s1', 'summary', { source: 'custom', text: WRITTEN }]]);
     });
 
-    it('prints the receipt instead of the field once the Summary has started (R4)', () => {
-        mount(nameOnly({ idea: WRITTEN, summaryStarted: true }), PHRASE_ONE);
+    it('prints the receipt instead of the field once a started Summary ROW is under the cursor (R4, B4)', () => {
+        // B4 — THE RECEIPT BELONGS TO THE ROW, so the frame carries the Summary instance row and `mount` upgrades
+        // the kind spec to it. The row's own `seed_source` decides the provenance clause (`'custom'` here: the
+        // Author pressed Start on the premise), which is why the receipt no longer says "the premise you wrote" —
+        // that sentence belonged to the kind flag, and a kind flag is not an instance.
+        mount(
+            nameOnly({
+                idea: WRITTEN,
+                summaryStarted: true,
+                instances: [{ ...PHRASE_INSTANCE_ROWS[0], label: 'summary' }]
+            }),
+            PHRASE_ONE
+        );
 
         // The word the pane used to withhold from a started Summary: `copyable` is false for this kind, and it used
         // to read "a Seed you supply" over a finished book and an empty one alike.
         expect(screen.getByTestId('phrase-seed-state').textContent).toBe('started');
         expect(screen.getByTestId('phrase-seed-receipt').textContent).toBe(
-            'summary has started on the premise you wrote — its 46 characters, printed below, and the Editor works from that text now. A Seed is copied ONCE, and every group, chapter entry, revision and claim key of this instance is written against it (D-72).'
+            'summary has started on the Seed you supplied, and the Editor works from that text now. A Seed is copied ONCE, and every group, chapter entry, revision and claim key of this instance is written against it (D-72).'
         );
         // D-72: a started instance has no Seed to write, so the field is not sitting there waiting for a 409.
         expect(screen.queryByTestId('phrase-seed-custom-text')).toBeNull();
         expect(screen.queryByTestId('phrase-seed-custom-submit')).toBeNull();
+    });
+
+    it('does not print a receipt for a kind flag without a row — the kind placeholder stays startable (B4)', () => {
+        // THE OLD DEFECT, pinned as the absence that retires it: `phrase_started.summary` true with no instance row
+        // used to print a receipt and refuse the live Start, so a NEW Summary instance could never begin. The
+        // row-derived rule says this surface is the start form, because `Summary 1`'s started state is its own row's
+        // fact and not the kind's.
+        mount(nameOnly({ idea: WRITTEN, summaryStarted: true }), PHRASE_ONE);
+
+        expect(screen.queryByTestId('phrase-seed-state')).toBeNull();
+        expect(screen.queryByTestId('phrase-seed-receipt')).toBeNull();
+        expect(screen.getByTestId('phrase-seed-custom-text')).toBeTruthy();
+        expect(screen.getByTestId('phrase-seed-custom-submit').textContent).toBe('Start Summary from this Seed');
     });
 });

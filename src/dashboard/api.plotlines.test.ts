@@ -89,7 +89,10 @@ describe('api — POST /stories/:id/phrases/plotlines/start (R5 / D-76)', () => 
         source: 'compiled' as const,
         seed_chars: 67,
         seed_head: 'A smuggler pays the tide to cross the salt road, and the road collects.',
-        started: { id: 'start_1', at: '2026-11-09T12:00:00.000Z' },
+        instance: 1,
+        parent_phrase_id: null,
+        seed_from_vector_hash: null,
+        started: true,
         view: phraseDetailView('story_1')
     };
 
