@@ -198,8 +198,8 @@ export function TopBar() {
                 </span>
                 <div className="topbar__title-block">
                     <h1 className="topbar__title">Storyline</h1>
-                    {/* The pinned single-source version (vite.config.ts `__APP_VERSION__` define). */}
-                    <span className="topbar__version">v{__APP_VERSION__}</span>
+                    {/* The build's release moment (vite.config.ts `__APP_BUILD_STAMP__` define). */}
+                    <span className="topbar__version">{__APP_BUILD_STAMP__}</span>
                 </div>
             </div>
 

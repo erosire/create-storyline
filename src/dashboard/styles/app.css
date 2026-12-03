@@ -605,10 +605,6 @@
     font-weight: 700;
 }
 
-.home__panel--create {
-    display: block;
-}
-
 .region__body--stack {
     display: flex;
     flex-direction: column;

@@ -4893,8 +4893,60 @@
     color: var(--urgent);
 }
 
-.sv-setting--danger .button--delete {
+/* Direct child only: the trigger gets the note's breathing room, while the dialog's own Delete stays on the
+   actions row (the dialog is rendered inside this section). */
+.sv-setting--danger > .button--delete {
     margin-top: 0.45rem;
+}
+
+/* 2026-12-03 — the workspace Delete confirmation. It is the desk's modal shape (`sv-finding-dialog`,
+   `workspace-dialog`: dimmed backdrop, centred panel, Escape and a click outside close it), but the ask is one
+   question, so the panel is narrower and carries only the title, a short sentence and the two presses. */
+.sv-confirm-dialog__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    background: rgb(6 8 10 / 72%);
+}
+
+.sv-confirm-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    width: min(420px, 100%);
+    padding: 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    color: var(--text);
+}
+
+.sv-confirm-dialog__title {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+.sv-confirm-dialog__message {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+    line-height: 1.5;
+}
+
+.sv-confirm-dialog__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
+}
+
+.sv-confirm-dialog__actions .button {
+    padding: 4px 12px;
+    font-size: 0.7rem;
 }
 
 /* ---- T11 structured knowledge: fields, links, provenance and the two new controls

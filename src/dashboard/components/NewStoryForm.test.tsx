@@ -1,9 +1,9 @@
 // T7 / C1 — THE CENTRAL CREATE IS NAME-ONLY, and this file is the pin for that.
 //
-// The desk has two create surfaces, and after C1 they make the same promise with the same body: `POST /stories` with
-// EXACTLY `{ title }`. `NewWorkspaceDialog.tsx` (the rail's ask) already did; this form — the HomeDesk "Create New
-// Workspace" tab — was still collecting a Seed, a chapter count and an Editor proofread, which is the contradiction
-// the review named. The tests below therefore assert FOUR things, all of them exact:
+// The desk's create surfaces make the same promise with the same body: `POST /stories` with EXACTLY `{ title }`.
+// `NewWorkspaceDialog.tsx` (the rail's ask) already did; this form — formerly the HomeDesk "Create New Workspace" tab —
+// was still collecting a Seed, a chapter count and an Editor proofread, which is the contradiction the review named.
+// The tab is gone and this form remains exported, so the tests below still assert FOUR things, all of them exact:
 //
 //   1. THE BODY. One key, `title`, trimmed — no `idea`, no `chapter_count`, no `start_phrase`, whatever the phrase
 //      catalog answers (the catalog is overridden with a different `starts_on_create` row to prove the form reads

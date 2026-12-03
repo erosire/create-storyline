@@ -71,8 +71,7 @@ describe('DirectiveBar — one line of Author intent (U-9 / D-19)', () => {
     it('starts a Story from the prompt and sends it to that Story’s Editor (U-9 / U-12)', async () => {
         const { client, container } = await renderShell(<DirectiveBar />, rows());
 
-        // C4 — the default `homeTab` is 'requests' and the label is STILL the create: with no workspace open the
-        // press opens one, and the label has to say what the press does rather than which tab is showing.
+        // C4 — with no workspace open the press opens one, and the label has to say what the press does.
         expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Create New Workspace');
         expect((screen.getByTestId('directive-input') as HTMLInputElement).disabled).toBe(false);
 
@@ -90,30 +89,22 @@ describe('DirectiveBar — one line of Author intent (U-9 / D-19)', () => {
         expect(container.querySelectorAll('ul, ol, [data-transcript], [data-thread]')).toHaveLength(0);
     });
 
-    it('labels the prompt with the home action it will perform, on EITHER home tab, and starts no phrase (U-9 / U-12, C4)', async () => {
-        // C4 — the two tabs are the two home VIEWS; the bar's press is the same act on both, so its label is the
-        // same words on both. A reader of this pin should not be able to move the default tab back to 'requests'
-        // and still call the bar honest.
-        for (const tab of ['create', 'requests'] as const) {
-            const { client, container } = await renderShell(<DirectiveBar homeTab={tab} />, rows());
+    it('labels the prompt with the home action it will perform, and starts no phrase (U-9 / U-12, C4)', async () => {
+        const { client, container } = await renderShell(<DirectiveBar />, rows());
 
-            // Scoped to THIS mount: the loop renders twice into the same document, and a bar whose workspace the
-            // previous iteration opened would otherwise answer for the one under test.
-            expect(container.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe(
-                'Create New Workspace'
-            );
-            expect(container.querySelector<HTMLElement>('.directive-bar')?.dataset.homeTab).toBe(tab);
+        expect(container.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe(
+            'Create New Workspace'
+        );
 
-            await type(container.querySelector('[data-testid="directive-input"]') as HTMLTextAreaElement, `a Seed typed on the ${tab} tab`);
-            await click(container.querySelector('[data-testid="directive-send"]') as HTMLElement);
+        await type(container.querySelector('[data-testid="directive-input"]') as HTMLTextAreaElement, 'a Seed typed on the home desk');
+        await click(container.querySelector('[data-testid="directive-send"]') as HTMLElement);
 
-            // WORKSPACE (2026-11-29) — the home action is the workspace create, and NOTHING else: no
-            // `start_phrase` in the body, and no call to the phrase-start route. A sentence cannot start a phrase
-            // before it has become a Seed.
-            expect(client.createStory).toHaveBeenCalledWith({ idea: `a Seed typed on the ${tab} tab` });
-            expect(client.startPhrase).not.toHaveBeenCalled();
-            expect(client.sendDirective).toHaveBeenCalledWith('story_new', `a Seed typed on the ${tab} tab`, []);
-        }
+        // WORKSPACE (2026-11-29) — the home action is the workspace create, and NOTHING else: no `start_phrase` in
+        // the body, and no call to the phrase-start route. A sentence cannot start a phrase before it has become a
+        // Seed.
+        expect(client.createStory).toHaveBeenCalledWith({ idea: 'a Seed typed on the home desk' });
+        expect(client.startPhrase).not.toHaveBeenCalled();
+        expect(client.sendDirective).toHaveBeenCalledWith('story_new', 'a Seed typed on the home desk', []);
     });
 
     // U-25 — THE SEED IS A PHRASE CHILD, AND THE BAR SPEAKS FOR THE ONE THE RAIL IS ON. The two rows the rail now

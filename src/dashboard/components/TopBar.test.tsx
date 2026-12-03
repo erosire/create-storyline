@@ -233,4 +233,12 @@ describe('TopBar — one word, and the dialog behind it (U-3 / U-11)', () => {
         expect(store.getSnapshot().error).toBeNull();
         expect(screen.queryByRole('alert')).toBeNull();
     });
+
+    it('prints the release date and time under the wordmark, not a version', async () => {
+        const { container } = await renderShell(<TopBar />, []);
+
+        expect(container.querySelector<HTMLElement>('.topbar__version')?.textContent).toMatch(
+            /^\d{2}\.\d{2}\.\d{6}$/
+        );
+    });
 });

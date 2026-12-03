@@ -11,9 +11,9 @@
 // them in the rail keeps the content area to the one question the Author is asking.
 import { useEffect, useState } from 'react';
 import { CostDistributionPanel } from './story-cost-distribution';
-// R1 (2026-12-02) — the same inline ask-once primitive the workspace row used for Delete, reused in Settings so
-// the destructive sentence is readable, styled and assertable (L-32).
-import { ConfirmButton } from './story-phase-controls';
+// R1 (2026-12-02) — Delete asks once, now in the desk's modal shape: the trigger in Settings opens a dialog that
+// names the workspace and the consequence, and nothing is sent until that dialog's confirm (L-32).
+import { ConfirmDialog } from './story-phase-controls';
 // T4 (AC1) — the per-phrase findings filter and the phrase-title rule, both the RAIL's vocabulary: a pane's
 // heading and the rail's lit row must be one fact (`phraseTitleFor`), and the pane's list and the rail's badge
 // must be one filter (`phraseFindings`).
@@ -156,6 +156,8 @@ export function SettingsPane({ view, actions }: SettingsPaneProps) {
     const deleteNote =
         'Deleting a workspace removes every record, its knowledge directory, its sessions and its threads — this cannot be undone.' +
         (fullyStopped ? ' The workspace is completely stopped: no run is still live.' : '');
+    // The modal is mounted only while it is open: a closed dialog is not a second Delete the keyboard can reach.
+    const [deleteOpen, setDeleteOpen] = useState(false);
 
     return (
         <section className="sv-pane sv-settings" aria-label="Settings">
@@ -323,28 +325,42 @@ export function SettingsPane({ view, actions }: SettingsPaneProps) {
                 the last place an accidental press should be able to destroy a workspace. It is the Settings'
                 destructive section, and it stays SHUT until the workspace is completely stopped — the status is
                 `stopped` AND no live run remains — with the reason in the button's title (U-16). The confirm is
-                still two presses (L-32): the sentence names every record, the knowledge directory, the sessions
-                and the threads before anything is sent.
+                still two presses (L-32), but the second one is in a dialog: the trigger only opens the ask.
 
                 SUCCESS NEEDS NO NAVIGATION HERE. `state.ts:deleteStory` clears `activeStoryId` when the open
                 workspace goes, and `StorylineApp`'s reset of the selection is what returns the desk home.
 
-                BOTH HALVES ARE REQUIRED before the confirm can be armed: a live workspace must not reach it, and a
-                shell with no verb must not render a button that sends nothing. */}
+                BOTH HALVES ARE REQUIRED before the dialog can confirm: a live workspace must not reach it, and a
+                shell with no verb must not offer a button that sends nothing. */}
             <div className="sv-setting sv-setting--danger" data-testid="setting-delete-workspace">
                 <span className="sv-setting-name">Delete workspace</span>
                 <p className="sv-setting-note" data-testid="delete-workspace-note">
                     {deleteNote}
                 </p>
-                <ConfirmButton
+                <button
+                    type="button"
                     className="button button--delete"
-                    label="Delete workspace"
-                    confirmText={`Delete "${story.title}" and everything it owns — every record, its knowledge, sessions and threads? This cannot be undone.`}
+                    data-testid="delete-workspace-trigger"
                     disabled={deleteDisabled}
-                    disabledReason={deleteRefusal}
+                    title={
+                        deleteDisabled
+                            ? deleteRefusal
+                            : `Delete "${story.title}"? This cannot be undone.`
+                    }
+                    onClick={() => setDeleteOpen(true)}
+                >
+                    Delete workspace
+                </button>
+                <ConfirmDialog
+                    open={deleteOpen}
+                    title="Delete workspace"
+                    message={`Delete "${story.title}"? This cannot be undone.`}
+                    confirmLabel="Delete"
                     onConfirm={
                         fullyStopped && deleteBound ? () => void actions.deleteStory?.(story.id) : undefined
                     }
+                    onClose={() => setDeleteOpen(false)}
+                    testId="delete-workspace"
                 />
             </div>
         </section>

@@ -3,18 +3,18 @@
 // on distribution/chat-assistant/vite.config.ts — the repo's only other
 // dashboard+harness app — with the mount contract and the dev port/proxy swapped
 // for this package's decisions.
-import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { formatBuildStamp } from './src/dashboard/build-stamp.ts';
 
-// Application version: read once from this package's package.json and injected
-// as the `__APP_VERSION__` define, so the UI never carries a hardcoded duplicate
-// of the "version" field (same single-source trick as chat-assistant's
-// src/version.ts). A plain global define — not `import.meta.env.APP_VERSION` —
+// Build identity for the topbar brand: the date and time this UI was built,
+// formatted MM.DD.HHMMSS. Composed ONCE per build because the stamp names the
+// artifact that was produced — a clock read in the browser would show the
+// visitor's time instead. A plain global define — not `import.meta.env` —
 // because vitest's runtime rewrites `import.meta.env` access and silently
 // swallows env-scoped defines during test runs, whereas esbuild substitutes a
 // plain identifier identically in the vite build, the dev server, and vitest.
-const APP_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')).version as string;
+const APP_BUILD_STAMP = formatBuildStamp(new Date());
 
 // The dev proxy target: the @underload/service GATEWAY (port 5000), not a
 // private harness listener like chat-assistant's :5181. Storyline reaches its
@@ -25,11 +25,11 @@ const DEV_API_TARGET = process.env.STORYLINE_DEV_TARGET ?? 'http://127.0.0.1:500
 
 export default defineConfig({
     plugins: [react()],
-    // Pin the package.json version into the bundle (see the APP_VERSION note
-    // above) — mirrored by the define in vitest.config.ts so tests assert the
-    // same value the shipped UI renders.
+    // Pin the build stamp into the bundle (see the APP_BUILD_STAMP note above) —
+    // mirrored by the define in vitest.config.ts so tests resolve the same
+    // global the shipped UI renders.
     define: {
-        __APP_VERSION__: JSON.stringify(APP_VERSION)
+        __APP_BUILD_STAMP__: JSON.stringify(APP_BUILD_STAMP)
     },
     // Relative assets keep the build servable from any path, including a host
     // that mounts the UI under a prefix (e.g. served behind the gateway).

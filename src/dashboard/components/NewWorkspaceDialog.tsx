@@ -21,9 +21,9 @@
 // rides the shell's error line (`state.ts:mutate`), which this component prints under the field while a press in THIS
 // dialog has failed. Closing on failure would throw away the name they just typed and hide the sentence.
 //
-// A CANCELLED DIALOG DROPS ITS DRAFT. The HomeDesk create tab keeps its draft across a failure because it is the
-// screen the Author is parked on; this one is a two-second ask opened from a list, and a name left behind a closed
-// dialog is a name the Author cannot see, about to be sent by a press they did not mean.
+// A CANCELLED DIALOG DROPS ITS DRAFT. A create form parked on a screen keeps its draft across a failure because it
+// is the screen the Author is sitting on; this one is a two-second ask opened from a list, and a name left behind a
+// closed dialog is a name the Author cannot see, about to be sent by a press they did not mean.
 import { useEffect, useRef, useState } from 'react';
 import { useDashboard, useDashboardStore } from '../state';
 

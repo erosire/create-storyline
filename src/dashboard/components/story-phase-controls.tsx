@@ -7,10 +7,14 @@
 // legacy route, but no new control calls it.
 //
 // WHAT SURVIVES IS THE SAFETY MECHANISM. Every destructive or final press in this desk is ask-once: the first click
-// swaps the control for the sentence plus a confirm pair, and nothing is sent until the second click. Keeping the
-// primitive in this file (rather than beside any one pane) is what lets every destructive control — the phrase
-// detail pane's Sign off / Delete today — behave identically: the Author learns one confirmation shape, not four.
-import { useState } from 'react';
+// asks for confirmation and nothing is sent until the second click. Keeping the primitive in this file (rather than
+// beside any one pane) is what lets every destructive control behave identically: the Author learns one confirmation
+// shape, not four.
+//
+// TWO SHAPES, ONE RULE. `ConfirmButton` asks inline (a control that only the pane it sits in can explain), while
+// `ConfirmDialog` asks over the desk in the modal shape `NewWorkspaceDialog` and the finding dialog already use. The
+// Settings pane's Delete workspace uses the dialog so the destructive sentence is not permanently printed in the pane.
+import { useEffect, useRef, useState } from 'react';
 
 /**
  * The ask-once button: the first click swaps the control for the destructive sentence plus a
@@ -75,6 +79,107 @@ export function ConfirmButton({
         >
             {label}
         </button>
+    );
+}
+
+/**
+ * A one-question modal: a title, a short sentence, and Cancel / confirm.
+ *
+ * WHY IT EXISTS. Some destructive presses (the workspace's Delete) should not print their whole consequence sentence
+ * in the pane: the pane holds the settings, and the ask belongs over the desk while it is open. The dialog follows
+ * the desk's modal shape (`role="dialog"` + `aria-modal`, the heading is the accessible name, the backdrop and Escape
+ * close it), and it traps nothing: the Author may leave with Escape, the backdrop or Cancel.
+ */
+export function ConfirmDialog({
+    open,
+    title,
+    message,
+    confirmLabel = 'Delete',
+    onConfirm,
+    onClose,
+    testId
+}: {
+    open: boolean;
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    onConfirm?: () => void;
+    onClose: () => void;
+    /** Prefix for the dialog's stable test ids (`<testId>-dialog`, `-backdrop`, `-message`, `-confirm`, `-cancel`). */
+    testId: string;
+}) {
+    const cancel = useRef<HTMLButtonElement>(null);
+    const titleId = `${testId}-title`;
+    const messageId = `${testId}-message`;
+
+    // Escape closes, and the safe control takes the keyboard on open. The listener is bound only while the dialog is
+    // on screen and is torn down with it.
+    useEffect(() => {
+        if (!open) return undefined;
+
+        const onKeyDown = (event: KeyboardEvent): void => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                onClose();
+            }
+        };
+
+        window.addEventListener('keydown', onKeyDown);
+        cancel.current?.focus();
+
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [open, onClose]);
+
+    if (!open) return null;
+
+    return (
+        <div
+            className="sv-confirm-dialog__backdrop"
+            data-testid={`${testId}-backdrop`}
+            onClick={(event) => {
+                if (event.target === event.currentTarget) onClose();
+            }}
+        >
+            <div
+                className="sv-confirm-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={titleId}
+                aria-describedby={messageId}
+                data-testid={`${testId}-dialog`}
+                onClick={(event) => event.stopPropagation()}
+            >
+                <h2 className="sv-confirm-dialog__title" id={titleId}>
+                    {title}
+                </h2>
+                <p className="sv-confirm-dialog__message" id={messageId} data-testid={`${testId}-message`}>
+                    {message}
+                </p>
+                <div className="sv-confirm-dialog__actions">
+                    <button
+                        ref={cancel}
+                        type="button"
+                        className="button button--ghost"
+                        data-testid={`${testId}-cancel`}
+                        onClick={onClose}
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        className="button button--delete"
+                        data-testid={`${testId}-confirm`}
+                        disabled={!onConfirm}
+                        onClick={() => {
+                            onClose();
+                            onConfirm?.();
+                        }}
+                    >
+                        {confirmLabel}
+                    </button>
+                </div>
+            </div>
+        </div>
     );
 }
 

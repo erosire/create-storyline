@@ -29,7 +29,6 @@ import { AgentThreadsView } from './components/AgentThreadsView';
 import { DirectiveBar } from './components/DirectiveBar';
 import { AgentsPanel } from './components/AgentsPanel';
 import { HomeDesk } from './components/HomeDesk';
-import type { HomeTab } from './components/HomeDesk';
 import { StoriesPanel } from './components/StoriesPanel';
 import { StoryOutline } from './components/StoryOutline';
 import { StoryView } from './components/StoryView';
@@ -122,19 +121,6 @@ function Shell() {
      * pending. A press on the ALREADY active row never sets it: there is nothing to wait for.
      */
     const [settingsStoryId, setSettingsStoryId] = useState<string | null>(null);
-    /**
-     * The home desk's tab: it labels the input when no workspace is open.
-     *
-     * C4 / WORKSPACE (2026-11-29) — IT OPENS ON CREATE. The comment above this line has promised that since the
-     * upgrade, and the initializer did not keep the promise: `requests` was the first render, so an Author who had
-     * never made a workspace landed on an empty queue with a bar labelled "Directive" and the one act that makes
-     * the desk usable hidden behind a tab. The queue is still one click away, and it stays the desk's only
-     * cross-workspace surface: a workspace the Author closed can still be waiting on a decision, and a hold with
-     * no open workspace has nowhere else to be seen. What did NOT change is the tab order or the create's meaning:
-     * the press makes a WORKSPACE, and it starts no phrase.
-     */
-    const [homeTab, setHomeTab] = useState<HomeTab>('create');
-
     // A Story opens on its Summary; a different book must not keep the last one's pane.
     useEffect(() => {
         setSelection(DEFAULT_STORY_SELECTION);
@@ -537,17 +523,12 @@ function Shell() {
                     ) : (
                         <>
                             <div className="region__body region__body--home">
-                                {/* WORKSPACE (2026-11-29) — THE CREATE GATE, AND THE TRIAGE SHELF BESIDE IT. The desk
-                                    OPENS on the form: no workspace, no Seed, no phrase, so the first thing on screen
-                                    is the one act that makes the others possible (`homeTab` starts at 'create').
-                                    The Requests tab stays, and the queue keeps its rows: a workspace the Author
-                                    closed can still be waiting on a finding approval, an escalation or a tool-gap
-                                    request, and the queue is this desk's only cross-workspace surface, so the
-                                    upgrade kept it and moved the default tab. It is NOT where an Idea is answered
-                                    any more — that row is gone from the queue and from the server's projection
-                                    (`AuthorQueue.tsx`, `server/api/projections.ts:queueItems`), so no hold needs
-                                    this shelf for a decision nobody owes. */}
-                                <HomeDesk tab={homeTab} onTab={setHomeTab} />
+                                {/* U-10 — THE HOME DESK IS THE REQUESTS QUEUE. The queue keeps its rows: a
+                                    workspace the Author closed can still be waiting on a finding approval, an
+                                    escalation or a tool-gap request, and it is this desk's only cross-workspace
+                                    surface. Creating a workspace is the Workspaces rail's `+ New workspace` dialog
+                                    (or the directive bar's prompt); the old create tab is gone. */}
+                                <HomeDesk />
                             </div>
                         </>
                     )}
@@ -565,7 +546,7 @@ function Shell() {
                         row (a Seed leaf, a kind landing). The wire accepts that body (the directive route requires
                         only non-blank text), so a Seed with no Phrase row yet is STILL a reachable conversation:
                         the Editor may not author the Seed from it, but the channel is live. */}
-                    <DirectiveBar selection={selection} homeTab={homeTab} />
+                    <DirectiveBar selection={selection} />
                 </main>
 
                 {/* Region 3 — the GLOBAL AGENTS. The phrase/thread history is not a rail panel:

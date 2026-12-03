@@ -31,55 +31,25 @@ function harness() {
 }
 
 describe('StorylineApp — the four regions (§10.1)', () => {
-    it("opens on the Create gate, with the workspace's one act in front and the bar labelled for it (U-10, C4)", async () => {
+    it('opens on Requests, with no Create New Workspace tab and the bar labelled for its prompt path (U-10 / U-12)', async () => {
         const { store } = harness();
         await store.reload();
         await mount(store);
 
         expect(screen.getAllByTestId('station')).toHaveLength(1);
         expect(document.querySelectorAll('[data-region]')).toHaveLength(3);
-        // C4 — THE DESK OPENS ON CREATE. The queue is still a tab, and it is still one click away; what is no
-        // longer true is that an Author with no workspace lands on an empty list with a bar labelled "Directive".
         expect(screen.getByTestId('home-desk')).toBeTruthy();
-        expect(screen.getByTestId('home-create')).toBeTruthy();
-        expect(screen.getByTestId('new-story-form')).toBeTruthy();
-        expect(screen.queryByTestId('author-queue')).toBeNull();
-        expect(screen.getByRole('tab', { name: /Create New Workspace/ }).getAttribute('aria-selected')).toBe('true');
-        expect(screen.getByRole('tab', { name: /Requests/ }).getAttribute('aria-selected')).toBe('false');
+        expect(screen.getByTestId('home-requests')).toBeTruthy();
+        expect(screen.getByTestId('author-queue')).toBeTruthy();
+        expect(screen.queryByTestId('home-create')).toBeNull();
+        expect(screen.queryByTestId('new-story-form')).toBeNull();
+        expect(screen.queryByRole('tab', { name: 'Create New Workspace' })).toBeNull();
+        expect(screen.getByRole('tab', { name: /Requests/ }).getAttribute('aria-selected')).toBe('true');
         // The phrases/thread history is not a rail panel; the agents roster is.
         expect(screen.getByTestId('agents-panel')).toBeTruthy();
         expect(screen.getAllByTestId('agents-panel')).toHaveLength(1);
-        // The input is always there; with no Story it is the home prompt path — and its label names that path
-        // (C4), on either tab, because opening a workspace is the only thing a home press can do.
+        // The input is always there; with no Story it is the home prompt path, and its label names that path.
         expect(screen.getByTestId('directive-bar')).toBeTruthy();
-        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Create New Workspace');
-        expect(document.querySelector<HTMLElement>('.directive-bar')?.dataset.homeTab).toBe('create');
-
-        // And Requests is still reachable from its explicit tab, with its rows intact.
-        await click(screen.getByRole('tab', { name: /Requests/ }));
-
-        expect(screen.getByTestId('author-queue')).toBeTruthy();
-        expect(document.querySelector<HTMLElement>('.directive-bar')?.dataset.homeTab).toBe('requests');
-        // C4 — the tab changed; the action did not, so neither did the label.
-        expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Create New Workspace');
-    });
-
-    it('switches to the Create New Workspace tab for the form and labels the prompt (U-12)', async () => {
-        const { store } = harness();
-        await store.reload();
-        await mount(store);
-
-        // WORKSPACE (2026-11-29) — the tab, the form's heading and the prompt's label all name the same act: the
-        // press makes a WORKSPACE. The bar stays on the home desk because its home action IS the create — one
-        // sentence writes the workspace's Seed — and what the upgrade removed is the promise that the same press
-        // also started a phrase. C4 moved the default tab here, so the round trip is now Requests → Create.
-        await click(screen.getByRole('tab', { name: 'Requests' }));
-        await click(screen.getByRole('tab', { name: 'Create New Workspace' }));
-
-        expect(screen.getByTestId('home-create')).toBeTruthy();
-        expect(screen.getByTestId('new-story-form')).toBeTruthy();
-        expect(screen.getByText('Create a Workspace')).toBeTruthy();
-        expect(screen.queryByTestId('author-queue')).toBeNull();
         expect(document.querySelector<HTMLElement>('.directive-bar__label')?.textContent).toBe('Create New Workspace');
     });
 
@@ -102,9 +72,7 @@ describe('StorylineApp — the four regions (§10.1)', () => {
         expect(document.querySelector<HTMLElement>('.directive-bar')?.dataset.story).toBe('story_1');
 
         await click(screen.getByRole('button', { name: 'Dismiss' }));
-        // C4 — home is the CREATE gate on first render, so the queue is the tab it has always been: the desk
-        // returns to whichever home tab the Author last chose, and the queue's rows are on Requests.
-        await click(screen.getByRole('tab', { name: /Requests/ }));
+        // The desk returns to the queue, which is its one home view now that the create tab is gone.
         expect(screen.getByTestId('author-queue')).toBeTruthy();
     });
 

@@ -19,7 +19,8 @@
 //
 // IT SPEAKS FOR THE PANE (U-4 / U-9): on a Story the label and artifact refs follow the rail's
 // selection, so "make it colder" while looking at chapter 4 reaches the Editor as a direction
-// about chapter 4. On the home desk the label is the action: `Create New Story` on the create tab.
+// about chapter 4. On the home desk the label is the action: "Create New Workspace", because the
+// line opens a workspace.
 //
 // WHERE IT SITS: the bar is the last child of the content region, so it is the bottom of the
 // content rather than a window-wide footer, and it exists on every view (including Requests).
@@ -45,13 +46,10 @@ import { useDashboard, useDashboardStore } from '../state';
 import { WORKSPACE_KNOWLEDGE_CATEGORIES, type WorkspaceKnowledgeCategory } from '../../types';
 import { DEFAULT_STORY_SELECTION, directiveFocus, knowledgeCategoryTitle } from './story-nav';
 import type { DirectiveFocusView, StorySelection } from './story-nav';
-import type { HomeTab } from './HomeDesk';
 
 export interface DirectiveBarProps {
     /** The phrase or folder the Author is reading; omitted means the Summary, a Story's opening pane. */
     selection?: StorySelection;
-    /** The home desk's tab; only used while no Story is open. */
-    homeTab?: HomeTab;
 }
 
 // Vertical thickness of the field's frame (1px top + 1px bottom, matching `app.css`). It is a
@@ -86,7 +84,7 @@ export const resizeDirectiveField = (element: HTMLTextAreaElement): void => {
     element.style.height = `${Math.min(contentHeight, maxHeight)}px`;
 };
 
-export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'requests' }: DirectiveBarProps) {
+export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION }: DirectiveBarProps) {
     const store = useDashboardStore();
     // T4 — `phraseCatalog` rides the focus view so `directiveFocus` can title a CUSTOM phrase's sentence;
     // with the catalog unread the bar prints the key, which is the word the routes address anyway.
@@ -137,11 +135,9 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
     // not started (SEED-ONE-PRESS / R4) and the shell hid it there (R2b). Both are gone: the directive route requires
     // only non-blank text, so an Author standing on an unstarted Seed can still talk to the Editor. The only things
     // that shut the send now are an empty draft and a write already in flight.
-    // C4 / W-DESK (2026-11-29) — WITH NO WORKSPACE OPEN THE BAR'S VERB IS ALWAYS "CREATE NEW WORKSPACE", whichever
-    // home tab the Author is looking at. The label used to follow `homeTab`, so the Requests tab printed
-    // "Directive" over a field whose send opens a workspace (`store.createStory`) — a control labelled as a command
-    // to the Editor on a screen that has no Editor addressable yet. The tab still decides which PANE sits under the
-    // bar; the label states what the SEND does, which is the only action this frame has.
+    // C4 / W-DESK (2026-11-29) — WITH NO WORKSPACE OPEN THE BAR'S VERB IS ALWAYS "CREATE NEW WORKSPACE". The home
+    // desk has no create tab any more, but its prompt path remains: a sentence on this line opens a workspace
+    // (`store.createStory`), so the label states what the SEND does rather than what the pane is called.
     const label = activeStoryId ? (focus?.label ?? 'Directive') : 'Create New Workspace';
     // What the empty well says. The label above already names what the line is ADDRESSED to; the
     // placeholder says what to put in it, and with no Story open the line opens one (U-12), so the
@@ -240,9 +236,6 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION, homeTab = 'r
             data-testid="directive-bar"
             data-story={activeStoryId ?? ''}
             data-focus={focus?.label ?? ''}
-            // C4 — the home tab is carried on the element rather than read by the label: the bar's home ACTION no
-            // longer depends on it (both tabs create a workspace), and the attribute is what lets a test pin that.
-            data-home-tab={activeStoryId ? '' : homeTab}
             onSubmit={(event) => {
                 event.preventDefault();
                 void send();

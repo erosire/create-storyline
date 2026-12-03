@@ -1,13 +1,13 @@
-// §10.2 U-12 — the central create, and (T7 / C1, 2026-11-30) the desk's NAME-ONLY workspace create.
+// §10.2 U-12 — the standalone name-only workspace create (T7 / C1, 2026-11-30).
 //
-// WHY IT SITS ON THE HOME VIEW. U-12 requires the Dashboard to work with zero harnesses running, and the first thing
-// that is true of a brand-new workspace is that nothing runs on it yet. So the entry point to the whole product is
-// the one act that cannot fail for a reason the Author cannot act on: naming a book.
+// WHY IT STILL EXISTS. U-12 requires the Dashboard to work with zero harnesses running, and the first thing that is
+// true of a brand-new workspace is that nothing runs on it yet. So the entry point to the whole product is the one
+// act that cannot fail for a reason the Author cannot act on: naming a book.
 //
-// NAME-ONLY, IN THE ORIGINAL AGREED DESIGN. The desk has two create surfaces, and they now make the same promise with
-// the same body — `POST /stories` with exactly `{ title }`:
-//   · `NewWorkspaceDialog.tsx` — the left rail's two-second ask, opened from the Workspaces list;
-//   · this form — the HomeDesk "Create New Workspace" tab, the screen an Author who has nowhere to go lands on.
+// THE LIVE CREATE SURFACES ARE ELSEWHERE. The HomeDesk create tab was removed; `+ New workspace` in the Workspaces
+// rail opens `NewWorkspaceDialog`, and the directive bar can open a workspace from a sentence. This form stays
+// exported as the name-only create control, and makes the same promise with the same body as the dialog —
+// `POST /stories` with exactly `{ title }`.
 // The Seed is not part of the create. It belongs to a PHRASE (U-25), so it arrives on that phrase's own Seed pane
 // (`PhraseSeedPane`), beside the source picker and the Editor's proofread — the surfaces every phrase uses, started or
 // not. Everything this form used to carry around the Seed is elsewhere on the desk and unchanged:

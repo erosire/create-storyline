@@ -16,8 +16,8 @@
 // survives a monochrome screen.
 
 // WORKSPACE CREATE (2026-11-30) — the panel that lists the workspaces is where the Author decides to make one, so
-// it is where the press lives. `NewWorkspaceDialog` is the desk's name-only create; the HomeDesk tab keeps its full
-// Seed form for an Author who arrives with the brief already written.
+// it is where the press lives. `NewWorkspaceDialog` is the desk's name-only create now that the HomeDesk create tab
+// is gone.
 import { useState } from 'react';
 import { useDashboard, useDashboardStore } from '../state';
 import type { StoryRow } from '../api';
