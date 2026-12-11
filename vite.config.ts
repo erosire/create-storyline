@@ -17,7 +17,7 @@ import { formatBuildStamp } from './src/dashboard/build-stamp.ts';
 const APP_BUILD_STAMP = formatBuildStamp(new Date());
 
 // The dev proxy target: the @underload/service GATEWAY (port 5000), not a
-// private harness listener like chat-assistant's :5181. Storyline reaches its
+// private harness listener like chat-assistant's :5182. Storyline reaches its
 // harness through a gateway endpoint module mounted at `/v1/storyline`, so the
 // browser dev server has to front the gateway. Overridable for a developer who
 // runs the gateway elsewhere.
