@@ -1,7 +1,8 @@
-// Vitest configuration uses jsdom because the package ships a React dashboard.
+// Vitest configuration uses happy-dom because the package ships a React dashboard.
 // Mirrors distribution/chat-assistant/vitest.config.ts.
 import { defineConfig } from 'vitest/config';
 import { formatBuildStamp } from './src/dashboard/build-stamp.ts';
+import { fileURLToPath } from 'node:url';
 
 // Mirror vite.config.ts's `__APP_BUILD_STAMP__` define so tests resolve the same
 // global the shipped bundle renders. The value is the test run's clock; no test
@@ -18,7 +19,8 @@ export default defineConfig({
         __APP_BUILD_STAMP__: JSON.stringify(APP_BUILD_STAMP)
     },
     test: {
-        environment: 'jsdom',
+        setupFiles: [fileURLToPath(new URL('../../../vitest.setup.ts', import.meta.url))],
+        environment: 'happy-dom',
         globals: true,
         include: ['src/**/*.{test,spec}.{ts,tsx}'],
         passWithNoTests: true,
