@@ -1,0 +1,118 @@
+# Deploys the Storyline UI (the @erosire/create-storyline dashboard) to GitHub
+# Pages on every push to main.
+#
+# WHY THE WORKFLOW LIVES HERE (not in the noobscript monorepo root):
+# this directory is its own git repository
+# (git@github.com:erosire/create-storyline.git). Inside the noobscript monorepo
+# it is an embedded repo, so the root repo never sees anything under it and a
+# root-level workflow could neither trigger on these files nor upload an
+# artifact built from them. GitHub Actions only reads .github/workflows/ from
+# the standalone repo root, so this repo ships its own workflow — the same
+# layout as the sibling standalone repos
+# (packages/underload/nexus/.github/workflows/deploy-pages.yml,
+# packages/rightless/dashboards/.github/workflows/deploy-pages.yml,
+# packages/underload/bench/.github/workflows/deploy-pages.yml).
+#
+# Every dependency in package.json is published to the public registry
+# (@presource/core, React, react-markdown, remark-gfm, remark-breaks), so the
+# standalone install needs no unpublished workspace package and no dependency
+# stripping.
+#
+# ARTIFACT FLOW: the official artifact-based Pages flow (configure-pages →
+# upload-pages-artifact → deploy-pages), same as the other repos. Pushing dist/
+# onto a gh-pages branch is NOT used — see distribution/story-generator's
+# workflow for the stale-site failure that branch flow produced.
+#
+# ONE-TIME REPO SETTING (required once, not per deploy — already configured):
+#   Settings → Pages → Build and deployment → Source: "GitHub Actions"
+#
+# BASE PATH: vite.config.ts already builds with base: './' (relative asset
+# URLs), so the bundle is servable from the project Pages subpath
+# (https://erosire.github.io/create-storyline/) with no --base override.
+#
+# YARN 1, PINNED, THROUGH A GLOBAL NPM INSTALL — same reasoning as
+# packages/underload/nexus/.github/workflows/deploy-pages.yml:
+#   - Why not npm: npm 11 (bundled with Node 24) fails structurally on a clean
+#     standalone install of this dependency tree — @npmcli/arborist throws
+#     "Cannot read properties of undefined (reading 'edgesOut')" while
+#     resolving the vitest 4 peer graph.
+#   - Why Yarn 1: it is the host/CI toolchain of the noobscript monorepo
+#     (root package.json "packageManager": "yarn@1.22.22").
+#   - Why an explicit global install instead of corepack: corepack is on its way
+#     out of Node and needs COREPACK_ENABLE_DOWNLOAD_PROMPT=0 in CI;
+#     `npm install --global yarn@1.22.22` is one command, one exact version.
+#
+# LOCKFILE: this repo commits no yarn.lock (standalone lockfiles are generated
+# only inside the runner's ephemeral checkout). `yarn install` is therefore
+# plain — no --frozen-lockfile — and setup-node's `cache:` stays off because
+# there is no lockfile to hash.
+
+name: Deploy Storyline UI to GitHub Pages
+
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+# configure-pages runs in `build`, so `build` also needs pages: write +
+# id-token; deploy-pages@v4 needs the same. contents stays read (nothing here
+# pushes to git).
+permissions:
+    contents: read
+    pages: write
+    id-token: write
+
+# One deploy at a time. cancel-in-progress is FALSE on purpose: cancelling a run
+# mid-deploy can leave the Pages environment half-published; a newer push queues.
+concurrency:
+    group: pages
+    cancel-in-progress: false
+
+jobs:
+    build:
+        # Pinned while ubuntu-latest migrates to Ubuntu 26 (runner-images #14748),
+        # matching the sibling Pages workflows.
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v5
+
+            # Node first: `npm install --global yarn@...` below needs this Node/npm.
+            - name: Setup Node
+              uses: actions/setup-node@v5
+              with:
+                  node-version: 24
+
+            - name: Setup Yarn 1 (pinned)
+              run: npm install --global yarn@1.22.22
+
+            - name: Install dependencies
+              run: yarn install --non-interactive
+
+            - name: Typecheck
+              run: yarn typecheck
+
+            - name: Test
+              run: yarn test
+
+            - name: Build
+              run: yarn build
+
+            - name: Configure Pages
+              uses: actions/configure-pages@v5
+
+            - name: Upload Pages artifact
+              uses: actions/upload-pages-artifact@v3
+              with:
+                  path: dist
+
+    deploy:
+        needs: build
+        runs-on: ubuntu-24.04
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        steps:
+            - name: Deploy to GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@v4
