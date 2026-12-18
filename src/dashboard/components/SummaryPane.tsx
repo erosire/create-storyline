@@ -15,6 +15,9 @@
 // contract still offers (`story-nav.summaryRevisionUnit`) carries the review's recommendation and the
 // Author's "Use Revision" (U-13, D-24), because R1 leaves the overview holding only the accepted row.
 import { useEffect, useState } from 'react';
+// RIGHTLESS ICONS — the ready-for-review tick is the icon package's Check now
+// (the inline SVG copy retired; same path geometry, same 14px box).
+import { CheckIcon } from '@rightless/icons';
 import { ConfirmButton } from './story-phase-controls';
 // §4.2's prose fields are Author text on the same footing as every other Summary surface, so they are
 // printed as Markdown. `className` keeps `.sv-summary-text` (the field's flex sizing) on the wrapper.
@@ -557,16 +560,8 @@ export function SummaryPane({
                 <h3 className="sv-pane-title">{paneTitle}</h3>
                 {readyForReview ? (
                     <span className="sv-summary-ready" title="ready for review">
-                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                            <path
-                                d="M3.2 8.4 6.4 11.6 12.8 5.2"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                        </svg>
+                        {/* Decorative — the span's own words are the accessible name. */}
+                        <CheckIcon size={14} />
                         ready for review
                     </span>
                 ) : null}

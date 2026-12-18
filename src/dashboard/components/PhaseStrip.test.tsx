@@ -17,8 +17,11 @@ describe('PhaseStrip — where the Story stands (U-12a)', () => {
         );
         const items = container.querySelectorAll('.sv-phase-item');
 
-        // Order is load-bearing: the strip is the pipeline, not a set of tabs.
-        expect(Array.from(items).map((item) => item.textContent)).toEqual(['Summary🔒', 'Plotlines🔒', 'Chapters']);
+        // Order is load-bearing: the strip is the pipeline, not a set of tabs. The lock is the
+        // @rightless/icons LockIcon now (svg[data-icon="lock"]), so the text carries no glyph.
+        expect(Array.from(items).map((item) => item.textContent)).toEqual(['Summary', 'Plotlines', 'Chapters']);
+        expect(items[0].querySelector('.sv-phase-lock svg[data-icon="lock"]')).not.toBeNull();
+        expect(items[1].querySelector('.sv-phase-lock svg[data-icon="lock"]')).not.toBeNull();
 
         const current = items[2];
         expect(current.getAttribute('aria-current')).toBe('step');

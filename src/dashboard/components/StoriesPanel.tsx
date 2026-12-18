@@ -19,6 +19,9 @@
 // it is where the press lives. `NewWorkspaceDialog` is the desk's name-only create now that the HomeDesk create tab
 // is gone.
 import { useState } from 'react';
+// RIGHTLESS ICONS — the settings gear is the workspace icon package's gear now
+// (the local inline SVG copy retired; 24-grid stroke family, same 14px box).
+import { SettingsIcon } from '@rightless/icons';
 import { useDashboard, useDashboardStore } from '../state';
 import type { StoryRow } from '../api';
 import type { PendingKind, StoryStatus } from '../../types';
@@ -141,33 +144,14 @@ export function sortStories(stories: StoryRow[]): StoryRow[] {
     return [...stories].sort((a, b) => storyRank(a) - storyRank(b) || a.id.localeCompare(b.id));
 }
 
-/**
- * The gear that opens the workspace's Settings pane.
- *
- * WORKSPACE SETTINGS (2026-11-30) — Settings used to be a worded row at the foot of the rail. It configures the
- * WORKSPACE, so it belongs on the workspace's own row, in the corner the status badge used to share. A gear needs no
- * word: the row is already named by its title, and the destination is the same `{panel:'settings'}` the old row
- * emitted. Accessible, not decorative — the button around it carries the name.
- */
-function SettingsGear() {
-    return (
-        <svg
-            viewBox="0 0 24 24"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            focusable="false"
-        >
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-        </svg>
-    );
-}
+// The gear that opens the workspace's Settings pane is `SettingsIcon` from
+// @rightless/icons (the local inline-SVG `SettingsGear` retired — same 24-grid
+// stroke geometry, same 14px box, decorative defaults identical).
+//
+// WORKSPACE SETTINGS (2026-11-30) — Settings used to be a worded row at the foot of the rail. It configures the
+// WORKSPACE, so it belongs on the workspace's own row, in the corner the status badge used to share. A gear needs no
+// word: the row is already named by its title, and the destination is the same `{panel:'settings'}` the old row
+// emitted. Accessible, not decorative — the button around it carries the name.
 
 export interface StoriesPanelProps {
     /**
@@ -337,7 +321,7 @@ export function StoriesPanel({ onOpenSettings, settingsOpen = false }: StoriesPa
                                             title={`${row.title} settings — the auto-approve dial, the Editor lock and the Plotlines pipeline`}
                                             onClick={() => onOpenSettings(row.id)}
                                         >
-                                            <SettingsGear />
+                                            <SettingsIcon size={14} />
                                         </button>
                                     )}
                                 </span>

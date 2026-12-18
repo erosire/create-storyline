@@ -2,6 +2,9 @@
 // the Author has signed it. It is the first thing on the Story view and the Author must be able
 // to read where a Story is in the pipeline from across the room, so the current phase is marked
 // with `aria-current` AND a colour, never colour alone (L-34's "distinguishable at a glance").
+// RIGHTLESS ICONS — the signed-phase lock is the icon package's Lock now (the
+// 🔒 stand-in retired; 12px matches the .sv-phase-lock font-size the emoji drew at).
+import { LockIcon } from '@rightless/icons';
 import { PHASE_LABELS, PHASE_ORDER } from './story-contract';
 import type { StoryPhase } from '../../types';
 
@@ -38,8 +41,9 @@ export function PhaseStrip({ phase, locked, onSelect }: PhaseStripProps) {
                     >
                         <span className="sv-phase-name">{PHASE_LABELS[candidate]}</span>
                         {isLocked ? (
+                            // The span is the accessible name (role="img" + label); the icon itself stays decorative.
                             <span className="sv-phase-lock" role="img" aria-label={`${PHASE_LABELS[candidate]} locked`}>
-                                🔒
+                                <LockIcon size={12} />
                             </span>
                         ) : null}
                     </button>

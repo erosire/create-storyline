@@ -37,6 +37,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
+// RIGHTLESS ICONS — the send chevron is the icon package's ChevronRight now
+// (the local inline-SVG copy retired; same 14px box, stroke family defaults).
+import { ChevronRightIcon } from '@rightless/icons';
 // WORKSPACE (2026-11-29) — the unread frame, so the focus view below names the workspace's frame rather than the
 // whole `story_id -> frame` record the store keeps.
 import { UNREAD_WORKSPACE_KNOWLEDGE } from '../api';
@@ -305,16 +308,8 @@ export function DirectiveBar({ selection = DEFAULT_STORY_SELECTION }: DirectiveB
                     }
                     disabled={busy || text.trim().length === 0}
                 >
-                    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                        <path
-                            d="M6 3.5 10.5 8 6 12.5"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                        />
-                    </svg>
+                    {/* The button carries the accessible name (aria-label above); the icon is decorative. */}
+                    <ChevronRightIcon size={14} />
                 </button>
             </div>
         </form>

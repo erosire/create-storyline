@@ -44,6 +44,11 @@
 // every started phrase and whose second select names a specific clean compiled version.
 
 import { Fragment, useEffect, useRef, useState, type ChangeEvent } from 'react';
+// RIGHTLESS ICONS — the ready tick is the icon package's Check now; the local
+// `CheckIcon` function (same 16-grid path, 13px box, `.outline-check` class)
+// is gone and its name is the import's. The class rides through as a prop so
+// the stylesheet's display:block rule still lands on the svg.
+import { CheckIcon } from '@rightless/icons';
 import {
     STORY_KNOWLEDGE,
     // T6 (2026-12-01) — THE CROSS-KIND RESEARCH DESTINATION under the same heading. It is a SEPARATE table from
@@ -138,21 +143,6 @@ import {
     type PhraseLockActor,
     type StoryViewData
 } from './story-contract';
-
-function CheckIcon() {
-    return (
-        <svg className="outline-check" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-            <path
-                d="M3.2 8.4 6.4 11.6 12.8 5.2"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-            />
-        </svg>
-    );
-}
 
 function isActive(selection: StorySelection, panel: StorySelection['panel'], ref?: string): boolean {
     return selection.panel === panel && (selection.ref ?? undefined) === ref;
@@ -1590,7 +1580,7 @@ export function StoryOutline({
                                     {phraseAttention ? <AttentionMark attention={phraseAttention} /> : null}
                                     {isFocusedRow && phrase.key === 'summary' && ready ? (
                                         <span className="outline-ready" title="ready for review">
-                                            <CheckIcon />
+                                            <CheckIcon className="outline-check" size={13} />
                                             <span className="sr-only">ready for review</span>
                                         </span>
                                     ) : null}
