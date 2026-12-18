@@ -44,7 +44,7 @@
 #
 # LOCKFILE: this repo commits no yarn.lock (standalone lockfiles are generated
 # only inside the runner's ephemeral checkout). `yarn install` is therefore
-# plain — no --frozen-lockfile — and setup-node's `cache:` stays off because
+# plain — and setup-node's `cache:` stays off because
 # there is no lockfile to hash.
 
 name: Deploy Storyline UI to GitHub Pages
